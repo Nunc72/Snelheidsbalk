@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '244';
+const VERSION = '245';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5007,6 +5007,14 @@ const bft = kmh => BFT.findIndex(v => kmh < v) < 0 ? 12 : BFT.findIndex(v => kmh
 const compassNL = d => ['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'][Math.round(((d % 360) + 360) % 360 / 45) % 8];
 const UV_LEVELS = [[3, 'laag', 'uv1'], [6, 'matig', 'uv2'], [8, 'hoog', 'uv3'], [11, 'zeer hoog', 'uv4'], [99, 'extreem', 'uv5']];
 const uvLevel = uv => UV_LEVELS.find(([m]) => uv < m);
+// Kleur bij een temperatuur: paars bij strenge vorst, blauw rond nul, groen bij 10°, oranje bij 20°, rood bij 30°
+const WX_HUES = [[-10, [123, 97, 255]], [0, [94, 160, 255]], [10, [52, 199, 89]], [20, [242, 157, 11]], [30, [229, 72, 77]]];
+function wxColor(t) {
+  const k = WX_HUES.findIndex(([v]) => t < v);
+  if (k <= 0) return `rgb(${WX_HUES[k < 0 ? WX_HUES.length - 1 : 0][1]})`;
+  const [[v0, c0], [v1, c1]] = [WX_HUES[k - 1], WX_HUES[k]], f = (t - v0) / (v1 - v0);
+  return `rgb(${c0.map((c, i) => Math.round(c + (c1[i] - c) * f))})`;
+}
 const wxDeg = t => `${Math.round(t) === 0 ? 0 : Math.round(t)}°`;
 
 // Wat een waarschuwing waard is, per uur: gladheid, veel regen, storm, onweer
@@ -5120,7 +5128,7 @@ async function openWeather() {
     const warn = (di >= 0 && wxAlerts(d, k === 0 ? now : di, di + 24).length) || day.precipitation_sum[k] >= 25;
     const a = (day.temperature_2m_min[k] - lo) / span * 100, b = (hi - day.temperature_2m_max[k]) / span * 100;
     html += `<div class="wxday"><div class="wxdr"><span class="wxdn">${name}</span>${wxIcon(day.weather_code[k], 1)}`
-      + `<span class="wxlo">${wxDeg(day.temperature_2m_min[k])}</span><span class="wxbar"><i style="left:${a}%;right:${b}%"></i></span>`
+      + `<span class="wxlo">${wxDeg(day.temperature_2m_min[k])}</span><span class="wxbar"><i style="left:${a}%;right:${b}%;background:linear-gradient(90deg,${wxColor(day.temperature_2m_min[k])},${wxColor((day.temperature_2m_min[k] + day.temperature_2m_max[k]) / 2)},${wxColor(day.temperature_2m_max[k])})"></i></span>`
       + `<span class="wxhi">${wxDeg(day.temperature_2m_max[k])}</span><span class="wxw">${warn ? '<i class="ti ti-alert-triangle" aria-hidden="true"></i>' : ''}</span></div>`
       + `<div class="wxdx"><span><i class="ti ti-wind" aria-hidden="true"></i>${bft(day.wind_speed_10m_max[k])} Bft ${compassNL(day.wind_direction_10m_dominant[k])}</span>`
       + `<span><i class="ti ti-uv-index" aria-hidden="true"></i>UV ${Math.round(day.uv_index_max[k])}</span>`

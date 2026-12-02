@@ -981,7 +981,7 @@ body.driving .wx, body.planning .wx, body.menuopen .wx, body:has(#bottom-idle[hi
 .wxlo { color: #8a8a8a; text-align: right; }
 .wxhi { font-weight: 600; }
 .wxbar { height: 5px; border-radius: 3px; background: #ECEBE6; position: relative; }
-.wxbar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #5EA0FF, #F29D0B); }
+.wxbar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
 .wxw .ti { font-size: 15px; color: #E8590C; }
 .wxdx { display: flex; gap: 12px; padding-left: 68px; margin-top: 3px; font-size: 12px; color: #8a8a8a; }
 .wxdx span { display: flex; align-items: center; gap: 3px; }
