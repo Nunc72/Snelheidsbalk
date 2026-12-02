@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '245';
+const VERSION = '246';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4037,13 +4037,16 @@ function lookAt() {
   stopFollowing();
   showFound(cleanPlace(p));
 }
+const LOOK_OUT = 1.5;
 function lookPin(p, fly = true) {
   const el = document.createElement('div');
   el.className = 'lookpin';
   el.innerHTML = '<svg viewBox="0 0 36 48" aria-hidden="true"><path d="M18 46.5C18 46.5 34 28.5 34 17A16 16 0 0 0 2 17C2 28.5 18 46.5 18 46.5Z"/><circle cx="18" cy="17" r="6"/></svg>';
   clearLook();
   lookMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(map);
-  if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: p.z || 16, bearing: 0, pitch: camPitch(), padding: camPadding(), duration: 1600, essential: true });
+  // Iets verder uitgezoomd dan de plek zelf, voor wat stad of bergen eromheen (land en provincie blijven zo)
+  const z = p.z || 16;
+  if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: z >= 10 ? z - LOOK_OUT : z, bearing: 0, pitch: camPitch(), padding: camPadding(), duration: 1600, essential: true });
 }
 
 async function computePreview(note) {
