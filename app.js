@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '247';
+const VERSION = '248';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -52,6 +52,9 @@ function luminance(c) {
 
 const $ = id => document.getElementById(id);
 
+// Zonder route op je eigen positie (en bij het openen): ruim uitgezoomd, met de buurt eromheen
+const HOME_ZOOM = 14.5;
+
 const state = {
   fix: null,          // laatste GPS-positie {lat, lon, speed, heading, acc, t}
   speedKmh: 0,
@@ -59,7 +62,7 @@ const state = {
   limit: null,        // geldende maximumsnelheid (km/u) of null
   limitCand: undefined,
   following: true,
-  zoom: 16,
+  zoom: HOME_ZOOM,
   pitch: 30,          // kanteling tijdens het navigeren; met twee vingers aan te passen
   concept: null,      // getoonde route vanaf een ander vertrekpunt: { nav, stops, mode }
   nav: null,          // actieve route
@@ -700,7 +703,7 @@ const map = new maplibregl.Map({
   maxTileCacheSize: 80,
   transformRequest,
   center: [5.1214, 52.0907],
-  zoom: 15,
+  zoom: HOME_ZOOM,
   pitch: 0,
   attributionControl: false,
   dragRotate: false,
@@ -1064,11 +1067,11 @@ function follow() {
 }
 $('recenter').addEventListener('click', follow);
 
-// Hoeveel verder uitgezoomd buiten het navigeren (na zoeken en op je eigen positie)
+// Hoeveel verder uitgezoomd na zoeken
 const LOOK_OUT = 1.5;
 function targetZoom(kmh) {
-  // Stilstaand of lopend zonder route: wat verder uitgezoomd, net als na zoeken
-  if (kmh < 25) return state.nav ? 17 : 17 - LOOK_OUT;
+  // Stilstaand of lopend zonder route: ruimer, met de buurt eromheen
+  if (kmh < 25) return state.nav ? 17 : HOME_ZOOM;
   if (kmh < 55) return 16.3;
   if (kmh < 85) return 15.6;
   if (kmh < 110) return 15;
