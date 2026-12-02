@@ -931,3 +931,78 @@ body:not(.planning) .plantag { display: none; }
 }
 /* Eigen iconen (trein, vliegtuig) naast die uit de iconenset: even groot, in de tekstkleur */
 svg.mi { width: 1em; height: 1em; fill: currentColor; flex: none; display: inline-block; vertical-align: -0.125em; }
+
+/* Weer linksboven op de kaart (alleen op het beginscherm, niet tijdens rijden of plannen) */
+.wx { position: absolute; left: 16px; top: calc(env(safe-area-inset-top) + 14px); z-index: 6; display: flex; align-items: center; gap: 4px;
+  height: 32px; padding: 0 10px 0 8px; border-radius: 16px; background: rgba(255,255,255,.94); color: #1c1c1e;
+  font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; box-shadow: 0 1px 4px rgba(0,0,0,.14); }
+.wx .ti { font-size: 19px; color: #6b6b6b; }
+.wx .sun { color: #F29D0B; }
+.wx .wet { color: #1F6FE0; }
+.wx .ti.wxalert { font-size: 15px; color: #E8590C; margin-left: 1px; }
+body.driving .wx, body.planning .wx, body.menuopen .wx, body:has(#bottom-idle[hidden]) .wx { display: none; }
+/* Weerblad */
+.wxbig .ti { font-size: 34px; color: #6b6b6b; }
+.wxsheet .ti.sun { color: #F29D0B; }
+.wxsheet .ti.wet { color: #1F6FE0; }
+.wxnow { display: flex; align-items: center; gap: 12px; margin: 10px 0 12px; }
+.wxtemp { font-size: 46px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
+.wxdesc { font-size: 17px; font-weight: 600; }
+.wxfeel { font-size: 13.5px; color: #6b6b6b; margin-top: 2px; }
+.wxwarn { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; padding: 9px 12px; border-radius: 12px; background: #FFF1E0; color: #A34A00; font-size: 14px; font-weight: 600; }
+.wxwarn .ti { font-size: 18px; }
+.wxtiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.wxtile { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 12px 4px 10px; border-radius: 16px; background: #F4F3EF; }
+.wxti { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+.wxti .ti { font-size: 19px; transition: transform .3s; }
+.wxti.wind { background: #E3ECF9; color: #2A5FA8; }
+.wxti.rain { background: #E1EEFD; color: #1F6FE0; }
+.wxti.uv1 { background: #E6F4EA; color: #1E7B3A; }
+.wxti.uv2 { background: #FFF4CC; color: #9A6B00; }
+.wxti.uv3 { background: #FFE8D4; color: #C2410C; }
+.wxti.uv4 { background: #FDE2E1; color: #C8102E; }
+.wxti.uv5 { background: #EFE3FB; color: #6E3AB8; }
+.wxl { font-size: 12px; color: #6b6b6b; }
+.wxv { font-size: 22px; font-weight: 700; line-height: 1.15; margin-top: 1px; }
+.wxv small { font-size: 13px; font-weight: 600; color: #6b6b6b; }
+.wxs { font-size: 11.5px; color: #6b6b6b; margin-top: 2px; line-height: 1.25; }
+.wxhours { display: flex; gap: 2px; overflow-x: auto; margin: 4px -16px 6px; padding: 4px 16px 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.wxhours::-webkit-scrollbar { display: none; }
+.wxh { flex: none; width: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; border-radius: 12px; font-size: 13px; color: #6b6b6b; }
+.wxh .ti { font-size: 20px; color: #6b6b6b; }
+.wxh b { font-size: 15px; color: #1c1c1e; }
+.wxh .wxp { font-size: 11px; color: #1F6FE0; min-height: 13px; }
+.wxh.risk { background: #FFF1E0; }
+.wxdays { border-top: 1px solid #f0f0f0; }
+.wxday { padding: 9px 0 8px; border-bottom: 1px solid #f0f0f0; }
+.wxdr { display: grid; grid-template-columns: 62px 24px 30px 1fr 30px 18px; align-items: center; gap: 6px; font-size: 15px; }
+.wxdn { font-weight: 600; text-transform: capitalize; }
+.wxdr > .ti { font-size: 20px; color: #6b6b6b; }
+.wxlo { color: #8a8a8a; text-align: right; }
+.wxhi { font-weight: 600; }
+.wxbar { height: 5px; border-radius: 3px; background: #ECEBE6; position: relative; }
+.wxbar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, #5EA0FF, #F29D0B); }
+.wxw .ti { font-size: 15px; color: #E8590C; }
+.wxdx { display: flex; gap: 12px; padding-left: 68px; margin-top: 3px; font-size: 12px; color: #8a8a8a; }
+.wxdx span { display: flex; align-items: center; gap: 3px; }
+.wxdx .ti { font-size: 14px; }
+@media (prefers-color-scheme: dark) {
+  .wx { background: rgba(28,28,30,.94); color: #f2f2f7; }
+  .wx .ti, .wxbig .ti, .wxh .ti, .wxdr > .ti { color: #a1a1a6; }
+  .wx .sun, .wxsheet .ti.sun { color: #FFB340; }
+  .wx .wet, .wxsheet .ti.wet, .wxh .wxp { color: #5EA0FF; }
+  .wxfeel, .wxl, .wxs, .wxv small, .wxh { color: #a1a1a6; }
+  .wxh b { color: #f2f2f7; }
+  .wxwarn, .wxh.risk { background: #3A2614; color: #FFB066; }
+  .wxtile { background: #2c2c2e; }
+  .wxti.wind { background: #1E2F4D; color: #8AB8FF; }
+  .wxti.rain { background: #1E2F4D; color: #5EA0FF; }
+  .wxti.uv1 { background: #173322; color: #4CC46F; }
+  .wxti.uv2 { background: #3A3112; color: #F2C94C; }
+  .wxti.uv3 { background: #3A2614; color: #FF9A4D; }
+  .wxti.uv4 { background: #3D1A1A; color: #FF6B6B; }
+  .wxti.uv5 { background: #2E1F45; color: #C39BFF; }
+  .wxdays, .wxday { border-color: #2c2c2e; }
+  .wxbar { background: #3a3a3c; }
+  .wxlo, .wxdx { color: #8e8e93; }
+}

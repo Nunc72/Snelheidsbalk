@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=243">
+<link rel="stylesheet" href="style.css?v=244">
 </head>
 <body>
 <div id="map"></div>
@@ -35,6 +35,9 @@
     <div class="instr-sub" id="instr-sub"></div>
   </div>
 </div>
+
+<!-- Linksboven op de kaart: het weer in het midden van de kaart (niet tijdens rijden of navigeren) -->
+<button class="wx" id="wx" hidden aria-label="Weer"><i class="ti" id="wxic" aria-hidden="true"></i><span id="wxt"></span><i class="ti ti-alert-triangle wxalert" id="wxalert" hidden aria-hidden="true"></i></button>
 
 <!-- Rechtsboven op de kaart: kaartsoort (verhuist naar het zoekscherm zolang dat open is) en kompas -->
 <div class="mapctl" id="mapctl">
@@ -206,6 +209,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=243"></script>
+<script src="app.js?v=244"></script>
 </body>
 </html>
