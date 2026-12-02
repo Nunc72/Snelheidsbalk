@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '246';
+const VERSION = '247';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1064,8 +1064,11 @@ function follow() {
 }
 $('recenter').addEventListener('click', follow);
 
+// Hoeveel verder uitgezoomd buiten het navigeren (na zoeken en op je eigen positie)
+const LOOK_OUT = 1.5;
 function targetZoom(kmh) {
-  if (kmh < 25) return 17;
+  // Stilstaand of lopend zonder route: wat verder uitgezoomd, net als na zoeken
+  if (kmh < 25) return state.nav ? 17 : 17 - LOOK_OUT;
   if (kmh < 55) return 16.3;
   if (kmh < 85) return 15.6;
   if (kmh < 110) return 15;
@@ -4037,7 +4040,6 @@ function lookAt() {
   stopFollowing();
   showFound(cleanPlace(p));
 }
-const LOOK_OUT = 1.5;
 function lookPin(p, fly = true) {
   const el = document.createElement('div');
   el.className = 'lookpin';
