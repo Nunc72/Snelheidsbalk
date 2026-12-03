@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '252';
+const VERSION = '253';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1041,6 +1041,7 @@ map.on('pitchstart', e => { if (e.originalEvent && !state.nav) stopFollowing(); 
 
 function follow() {
   state.following = true;
+  syncWake();
   $('recenter').hidden = true;
   peek(false);
   showCar();
@@ -1295,19 +1296,27 @@ function startGps() {
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
 
-// Scherm aan houden
-let wakeLock = null;
-async function requestWakeLock() {
-  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* niet ondersteund */ }
+// Scherm alleen aan houden tijdens navigeren op het live scherm; verder volgt de telefoon zijn eigen instelling
+let wakeLock = null, wakeBusy = false;
+async function syncWake() {
+  const want = !!state.nav && state.following && document.visibilityState === 'visible';
+  if (want === !!wakeLock || wakeBusy || !('wakeLock' in navigator)) return;
+  wakeBusy = true;
+  try {
+    if (want) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else {
+      const w = wakeLock; wakeLock = null; await w.release();
+    }
+  } catch (e) { /* niet ondersteund */ }
+  wakeBusy = false;
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.started) requestWakeLock();
-});
+document.addEventListener('visibilitychange', syncWake);
 
 $('startbtn').addEventListener('click', () => {
   state.started = true;
   $('start').hidden = true;
-  requestWakeLock();
   startGps();
 });
 
@@ -4986,6 +4995,7 @@ $('mscompass').addEventListener('click', () => map.easeTo({ bearing: 0, duration
 // Weer en instellingen verdwijnen pas na 5 seconden rijden, en alleen als de kaart je volgt
 let driveTimer = 0;
 function syncDriving() {
+  syncWake();
   const was = document.body.classList.contains('driving');
   const fast = state.following && state.speedKmh > (was || driveTimer ? 3 : 8);
   if (!fast) {
@@ -7419,6 +7429,7 @@ async function reroute() {
 // stay: de kaart blijft waar hij is (en wordt plat), in plaats van terug naar je positie
 function stopRoute(stay = false) {
   state.nav = null;
+  syncWake();
   $('injam').hidden = true;
   hideJamToast();
   drawNavJams();
