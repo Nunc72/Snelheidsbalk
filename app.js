@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '248';
+const VERSION = '249';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4982,12 +4982,18 @@ $('compass').addEventListener('click', () => map.easeTo({ bearing: 0, pitch: 0, 
 $('mscompass').addEventListener('click', () => map.easeTo({ bearing: 0, duration: 400 }));
 
 // Tijdens het rijden weg, bij stilstand terug (met wat marge, zodat het niet knippert)
+// Weer en instellingen verdwijnen pas na 5 seconden rijden
+let driveTimer = 0;
 function syncDriving() {
   const was = document.body.classList.contains('driving');
-  const now = state.speedKmh > (was ? 3 : 8);
-  if (now === was) return;
-  document.body.classList.toggle('driving', now);
-  if (now) toggleMapMenu(false);
+  const fast = state.speedKmh > (was || driveTimer ? 3 : 8);
+  if (!fast) {
+    clearTimeout(driveTimer); driveTimer = 0;
+    if (was) document.body.classList.remove('driving');
+    return;
+  }
+  if (was || driveTimer) return;
+  driveTimer = setTimeout(() => { driveTimer = 0; document.body.classList.add('driving'); toggleMapMenu(false); }, 5000);
 }
 
 // ---------- Weer (Open-Meteo, wereldwijd, zonder sleutel) ----------
@@ -5026,6 +5032,19 @@ function wxColor(t) {
 const wxDeg = t => `${Math.round(t) === 0 ? 0 : Math.round(t)}°`;
 
 // Wat een waarschuwing waard is, per uur: gladheid, veel regen, storm, onweer
+// Wind: van lichtgrijs (stil) naar zwart (storm); regen: van leeg druppeltje naar heel donkerblauw
+const wxDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+function wxMix(a, b, f) {
+  f = Math.max(0, Math.min(1, f));
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  return '#' + [16, 8, 0].map(s => Math.round(((x >> s) & 255) + (((y >> s) & 255) - ((x >> s) & 255)) * f).toString(16).padStart(2, '0')).join('');
+}
+function wxWindCol(b) { return wxDark() ? wxMix('#55555a', '#ffffff', b / 9) : wxMix('#c7c7cc', '#000000', b / 9); }
+function wxRainCol(mm) { const f = Math.sqrt(Math.min(mm, 25) / 25); return wxDark() ? wxMix('#a9cbff', '#2f6bff', f) : wxMix('#a9cbff', '#0a2463', f); }
+function wxDrop(mm) {
+  return mm < 0.5 ? '<i class="ti ti-droplet-filled wxdry" aria-hidden="true"><i class="ti ti-droplet"></i></i>'
+    : `<i class="ti ti-droplet-filled" style="color:${wxRainCol(mm)}" aria-hidden="true"></i>`;
+}
 function wxRisk(h, i) {
   const t = h.temperature_2m[i], p = h.precipitation[i], code = h.weather_code[i], g = h.wind_gusts_10m[i];
   if ([56, 57, 66, 67].includes(code) || (t <= 1 && (p > 0.1 || [71, 73, 75, 77, 85, 86].includes(code)))) return 'Kans op gladheid';
@@ -5110,13 +5129,13 @@ async function openWeather() {
   let html = `<div class="wxnow"><span class="wxtemp">${wxDeg(cur.temperature_2m)}</span><div><div class="wxdesc">${c.text}</div>`
     + `<div class="wxfeel">Voelt als ${wxDeg(cur.apparent_temperature)} · ${wxDeg(day.temperature_2m_min[0])} tot ${wxDeg(day.temperature_2m_max[0])}</div></div></div>`;
   for (const a of alerts) html += `<div class="wxwarn"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>${a.what}, ${a.from}–${a.to}</span></div>`;
+  const rain = day.precipitation_sum[0];
   html += '<div class="wxtiles">'
-    + `<div class="wxtile"><span class="wxti wind"><i class="ti ti-arrow-up" style="transform: rotate(${cur.wind_direction_10m + 180}deg)" aria-hidden="true"></i></span>`
-    + `<div class="wxl">Wind</div><div class="wxv">${wind} <small>Bft</small></div><div class="wxs">uit het ${compassNL(cur.wind_direction_10m)}<br>stoten ${Math.round(cur.wind_gusts_10m)} km/u</div></div>`
-    + `<div class="wxtile"><span class="wxti ${lvl[2]}"><i class="ti ti-uv-index" aria-hidden="true"></i></span>`
-    + `<div class="wxl">UV</div><div class="wxv">${uv}</div><div class="wxs">${lvl[1]}<br>max. vandaag</div></div>`
-    + `<div class="wxtile"><span class="wxti rain"><i class="ti ti-droplet" aria-hidden="true"></i></span>`
-    + `<div class="wxl">Neerslag</div><div class="wxv">${Math.round(day.precipitation_sum[0])} <small>mm</small></div><div class="wxs">vandaag<br>${cur.precipitation > 0 ? `nu ${cur.precipitation.toFixed(1).replace('.', ',')} mm` : 'nu droog'}</div></div>`
+    + `<div class="wxtile"><div class="wxl">Wind</div><div class="wxv"><i class="ti ti-arrow-up" style="color:${wxWindCol(wind)};transform: rotate(${cur.wind_direction_10m + 180}deg)" aria-hidden="true"></i>${wind} <small>Bft</small></div>`
+    + `<div class="wxs">uit het ${compassNL(cur.wind_direction_10m)}<br>stoten ${Math.round(cur.wind_gusts_10m)} km/u</div></div>`
+    + `<div class="wxtile"><div class="wxl">UV</div><div class="wxv"><i class="ti ti-uv-index ${lvl[2]}" aria-hidden="true"></i>${uv}</div><div class="wxs">${lvl[1]}<br>max. vandaag</div></div>`
+    + `<div class="wxtile"><div class="wxl">Neerslag</div><div class="wxv">${wxDrop(rain)}${Math.round(rain)} <small>mm</small></div>`
+    + `<div class="wxs">vandaag<br>${cur.precipitation >= 0.05 ? `nu ${cur.precipitation.toFixed(1).replace('.', ',')} mm` : 'nu droog'}</div></div>`
     + '</div>';
   // De komende uren
   const h = d.hourly;
@@ -5138,9 +5157,9 @@ async function openWeather() {
     html += `<div class="wxday"><div class="wxdr"><span class="wxdn">${name}</span>${wxIcon(day.weather_code[k], 1)}`
       + `<span class="wxlo">${wxDeg(day.temperature_2m_min[k])}</span><span class="wxbar"><i style="left:${a}%;right:${b}%;background:linear-gradient(90deg,${wxColor(day.temperature_2m_min[k])},${wxColor((day.temperature_2m_min[k] + day.temperature_2m_max[k]) / 2)},${wxColor(day.temperature_2m_max[k])})"></i></span>`
       + `<span class="wxhi">${wxDeg(day.temperature_2m_max[k])}</span><span class="wxw">${warn ? '<i class="ti ti-alert-triangle" aria-hidden="true"></i>' : ''}</span></div>`
-      + `<div class="wxdx"><span><i class="ti ti-wind" aria-hidden="true"></i>${bft(day.wind_speed_10m_max[k])} Bft ${compassNL(day.wind_direction_10m_dominant[k])}</span>`
-      + `<span><i class="ti ti-uv-index" aria-hidden="true"></i>UV ${Math.round(day.uv_index_max[k])}</span>`
-      + `<span><i class="ti ti-droplet" aria-hidden="true"></i>${Math.round(day.precipitation_sum[k])} mm</span></div></div>`;
+      + `<div class="wxdx"><span><i class="ti ti-wind" style="color:${wxWindCol(bft(day.wind_speed_10m_max[k]))}" aria-hidden="true"></i>${bft(day.wind_speed_10m_max[k])} Bft ${compassNL(day.wind_direction_10m_dominant[k])}</span>`
+      + `<span><i class="ti ti-uv-index ${uvLevel(Math.round(day.uv_index_max[k]))[2]}" aria-hidden="true"></i>UV ${Math.round(day.uv_index_max[k])}</span>`
+      + `<span>${wxDrop(day.precipitation_sum[k])}${Math.round(day.precipitation_sum[k])} mm</span></div></div>`;
   });
   html += '</div><div class="vexpl">Weer van Open-Meteo, voor het midden van de kaart. Waarschuwingen zijn een eigen inschatting, geen officiële code.</div>';
   body.innerHTML = html;
