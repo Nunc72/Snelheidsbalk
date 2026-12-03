@@ -1017,12 +1017,32 @@ body.driving .wx { opacity: 0; pointer-events: none; }
 .wxv small { margin-left: -1px; }
 .wxsheet .ti.uv1 { color: #1E7B3A; } .wxsheet .ti.uv2 { color: #C99700; } .wxsheet .ti.uv3 { color: #E0620F; }
 .wxsheet .ti.uv4 { color: #C8102E; } .wxsheet .ti.uv5 { color: #6E3AB8; }
-/* Droog: wit druppeltje met grijze rand */
-.ti.wxdry { position: relative; color: #fff; }
-.ti.wxdry > .ti { position: absolute; left: 0; top: 0; color: #9a9aa0; }
 @media (prefers-color-scheme: dark) {
-  .ti.wxdry { color: #1c1c1e; }
-  .ti.wxdry > .ti { color: #8e8e93; }
   .wxsheet .ti.uv1 { color: #4CC46F; } .wxsheet .ti.uv2 { color: #F2C94C; } .wxsheet .ti.uv3 { color: #FF9A4D; }
   .wxsheet .ti.uv4 { color: #FF6B6B; } .wxsheet .ti.uv5 { color: #C39BFF; }
+}
+
+/* v250: week in staande kolommen; regen, UV, wind eronder */
+.wxweek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; border-top: 1px solid #f0f0f0; padding-top: 12px; }
+.wxcol { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.wxcol .wxdn { font-size: 12px; font-weight: 600; text-transform: capitalize; }
+.wxcol.today .wxdn { color: #1F6FE0; }
+.wxcol > .ti { font-size: 20px; color: #6b6b6b; margin-top: 5px; }
+.wxcol .wxw { height: 15px; line-height: 15px; }
+.wxcol .wxw .ti { font-size: 13px; }
+.wxcol .wxhi { font-size: 13px; }
+.wxcol .wxlo { font-size: 12px; text-align: center; }
+.wxvbar { position: relative; width: 6px; height: 84px; margin: 4px 0; border-radius: 3px; background: #ECEBE6; }
+.wxvbar i { position: absolute; left: 0; right: 0; border-radius: 3px; }
+.wxex { display: flex; flex-direction: column; align-items: center; font-size: 11px; color: #6b6b6b; line-height: 1.15; margin-top: 7px; white-space: nowrap; }
+.wxlo + .wxex { border-top: 1px solid #f0f0f0; padding-top: 8px; margin-top: 8px; align-self: stretch; }
+.wxex .ti { font-size: 16px; margin-bottom: 1px; }
+.ti.wxdry { color: #9a9aa0; }
+.ti.wxarrow { -webkit-text-stroke: 1.1px currentColor; }
+@media (prefers-color-scheme: dark) {
+  .wxweek, .wxlo + .wxex { border-color: #2c2c2e; }
+  .wxcol.today .wxdn { color: #5EA0FF; }
+  .wxcol > .ti, .wxex { color: #a1a1a6; }
+  .wxvbar { background: #3a3a3c; }
+  .ti.wxdry { color: #8e8e93; }
 }
