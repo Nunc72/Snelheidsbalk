@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '250';
+const VERSION = '251';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5122,8 +5122,8 @@ async function openWeather() {
   const body = parkSheetShell('Weer', `Bijgewerkt ${cur.time.slice(11, 16)}${there ? ' (tijd daar)' : ''}`, `<span class="wxbig">${wxIcon(cur.weather_code, cur.is_day)}</span>`);
   body.closest('.psheet').classList.add('wxsheet');
   const head = body.closest('.psheet').querySelector('.t1');
-  if (wx.name) head.textContent = `Weer bij ${wx.name}`;
-  else wxPlace(wx.c).then(n => { if (n && wx.data === d) { wx.name = n; head.textContent = `Weer bij ${n}`; } });
+  if (wx.name) head.textContent = wx.name;
+  else wxPlace(wx.c).then(n => { if (n && wx.data === d) { wx.name = n; head.textContent = n; } });
 
   const alerts = wxAlerts(d, now, now + 24);
   const wind = bft(cur.wind_speed_10m), uv = Math.round(day.uv_index_max[0]), lvl = uvLevel(uv);
@@ -5132,11 +5132,11 @@ async function openWeather() {
   for (const a of alerts) html += `<div class="wxwarn"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>${a.what}, ${a.from}–${a.to}</span></div>`;
   const rain = day.precipitation_sum[0];
   html += '<div class="wxtiles">'
-    + `<div class="wxtile"><div class="wxl">Wind</div><div class="wxv"><i class="ti ti-arrow-up wxarrow" style="color:${wxWindCol(wind)};transform: rotate(${cur.wind_direction_10m + 180}deg)" aria-hidden="true"></i>${wind} <small>Bft</small></div>`
-    + `<div class="wxs">uit het ${compassNL(cur.wind_direction_10m)}</div></div>`
-    + `<div class="wxtile"><div class="wxl">UV</div><div class="wxv"><i class="ti ti-uv-index ${lvl[2]}" aria-hidden="true"></i>${uv}</div><div class="wxs">${lvl[1]}</div></div>`
     + `<div class="wxtile"><div class="wxl">Neerslag</div><div class="wxv">${wxDrop(rain)}${Math.round(rain)} <small>mm</small></div>`
     + `<div class="wxs">${cur.precipitation >= 0.05 ? `nu ${cur.precipitation.toFixed(1).replace('.', ',')} mm` : 'nu droog'}</div></div>`
+    + `<div class="wxtile"><div class="wxl">UV</div><div class="wxv"><i class="ti ti-uv-index ${lvl[2]}" aria-hidden="true"></i>${uv}</div><div class="wxs">${lvl[1]}</div></div>`
+    + `<div class="wxtile"><div class="wxl">Wind</div><div class="wxv"><i class="ti ti-arrow-up wxarrow" style="color:${wxWindCol(wind)};transform: rotate(${cur.wind_direction_10m + 180}deg)" aria-hidden="true"></i>${wind} <small>Bft</small></div>`
+    + `<div class="wxs">uit het ${compassNL(cur.wind_direction_10m)}</div></div>`
     + '</div>';
   // De komende uren
   const h = d.hourly;
