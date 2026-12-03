@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '251';
+const VERSION = '252';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5041,7 +5041,18 @@ function wxMix(a, b, f) {
   return '#' + [16, 8, 0].map(s => Math.round(((x >> s) & 255) + (((y >> s) & 255) - ((x >> s) & 255)) * f).toString(16).padStart(2, '0')).join('');
 }
 function wxWindCol(b) { return wxDark() ? wxMix('#55555a', '#ffffff', b / 9) : wxMix('#c7c7cc', '#000000', b / 9); }
-function wxRainCol(mm) { const f = Math.sqrt(Math.min(mm, 25) / 25); return wxDark() ? wxMix('#a9cbff', '#2f6bff', f) : wxMix('#a9cbff', '#0a2463', f); }
+// Geleidelijk tot 40 mm, zodat 9 en 36 mm duidelijk verschillen
+function wxRainCol(mm) { const f = (Math.min(mm, 40) / 40) ** 0.7; return wxDark() ? wxMix('#b3d0fb', '#2f6bff', f) : wxMix('#b3d0fb', '#0a2463', f); }
+function wxSnowCol(cm) { const f = (Math.min(cm, 20) / 20) ** 0.7; return wxDark() ? wxMix('#c9d8f2', '#6f9be8', f) : wxMix('#b9cdee', '#2f5aa8', f); }
+// Soort neerslag op dag k: hagel (bij onweer), sneeuw (als er meer sneeuw dan regen valt) of regen
+function wxKind(day, k) {
+  if ([96, 99].includes(day.weather_code[k])) return 'hail';
+  const cm = day.snowfall_sum?.[k] || 0;
+  return cm >= 0.5 && cm * 0.7 > (day.rain_sum?.[k] || 0) + (day.showers_sum?.[k] || 0) ? 'snow' : 'rain';
+}
+const wxCm = cm => Math.max(1, Math.round(cm));
+const wxFlake = cm => `<i class="ti ti-snowflake" style="color:${wxSnowCol(cm)}" aria-hidden="true"></i>`;
+const WX_HAIL = '<i class="ti ti-circles wxhail" aria-hidden="true"></i>';
 function wxDrop(mm) {
   return mm < 0.5 ? '<i class="ti ti-droplet wxdry" aria-hidden="true"></i>'
     : `<i class="ti ti-droplet-filled" style="color:${wxRainCol(mm)}" aria-hidden="true"></i>`;
@@ -5049,7 +5060,8 @@ function wxDrop(mm) {
 function wxRisk(h, i) {
   const t = h.temperature_2m[i], p = h.precipitation[i], code = h.weather_code[i], g = h.wind_gusts_10m[i];
   if ([56, 57, 66, 67].includes(code) || (t <= 1 && (p > 0.1 || [71, 73, 75, 77, 85, 86].includes(code)))) return 'Kans op gladheid';
-  if ([95, 96, 99].includes(code)) return 'Kans op onweer';
+  if ([96, 99].includes(code)) return 'Kans op onweer met hagel';
+  if (code === 95) return 'Kans op onweer';
   if (g >= 75) return 'Storm';
   if (p >= 10) return 'Veel regen';
   return null;
@@ -5077,9 +5089,9 @@ async function wxFetch() {
   wx.busy = true;
   try {
     const q = new URLSearchParams({ latitude: c[1].toFixed(3), longitude: c[0].toFixed(3), timezone: 'auto', forecast_days: 7,
-      current: 'temperature_2m,apparent_temperature,weather_code,is_day,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m,uv_index',
+      current: 'temperature_2m,apparent_temperature,weather_code,is_day,precipitation,snowfall,wind_speed_10m,wind_gusts_10m,wind_direction_10m,uv_index',
       hourly: 'temperature_2m,weather_code,precipitation,wind_gusts_10m,is_day',
-      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant' });
+      daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,showers_sum,snowfall_sum,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant' });
     const d = await (await fetch(`${WX_URL}?${q}`)).json();
     if (!d.current) throw new Error(d.reason || 'geen weer');
     Object.assign(wx, { data: d, at: Date.now(), c, name: null });
@@ -5113,6 +5125,16 @@ async function wxPlace(c) {
   } catch (e) { return null; }
 }
 
+// De neerslagtegel: regen, sneeuw of hagel
+function wxPrecipTile(day, cur) {
+  const kind = wxKind(day, 0), rain = day.precipitation_sum[0], cm = day.snowfall_sum?.[0] || 0;
+  const nu = cur.snowfall >= 0.05 ? `nu ${cur.snowfall.toFixed(1).replace('.', ',')} cm`
+    : cur.precipitation >= 0.05 ? `nu ${cur.precipitation.toFixed(1).replace('.', ',')} mm` : 'nu droog';
+  if (kind === 'hail') return `<div class="wxtile hail"><div class="wxl">Hagel</div><div class="wxv">${WX_HAIL}kans</div><div class="wxs">bij onweer</div></div>`;
+  if (kind === 'snow') return `<div class="wxtile"><div class="wxl">Sneeuw</div><div class="wxv">${wxFlake(cm)}${wxCm(cm)} <small>cm</small></div><div class="wxs">${nu}</div></div>`;
+  return `<div class="wxtile"><div class="wxl">Neerslag</div><div class="wxv">${wxDrop(rain)}${Math.round(rain)} <small>mm</small></div><div class="wxs">${nu}</div></div>`;
+}
+
 async function openWeather() {
   const d = wx.data;
   if (!d) return;
@@ -5130,10 +5152,8 @@ async function openWeather() {
   let html = `<div class="wxnow"><span class="wxtemp">${wxDeg(cur.temperature_2m)}</span><div><div class="wxdesc">${c.text}</div>`
     + `<div class="wxfeel">Voelt als ${wxDeg(cur.apparent_temperature)} · ${wxDeg(day.temperature_2m_min[0])} tot ${wxDeg(day.temperature_2m_max[0])}</div></div></div>`;
   for (const a of alerts) html += `<div class="wxwarn"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>${a.what}, ${a.from}–${a.to}</span></div>`;
-  const rain = day.precipitation_sum[0];
   html += '<div class="wxtiles">'
-    + `<div class="wxtile"><div class="wxl">Neerslag</div><div class="wxv">${wxDrop(rain)}${Math.round(rain)} <small>mm</small></div>`
-    + `<div class="wxs">${cur.precipitation >= 0.05 ? `nu ${cur.precipitation.toFixed(1).replace('.', ',')} mm` : 'nu droog'}</div></div>`
+    + wxPrecipTile(day, cur)
     + `<div class="wxtile"><div class="wxl">UV</div><div class="wxv"><i class="ti ti-uv-index ${lvl[2]}" aria-hidden="true"></i>${uv}</div><div class="wxs">${lvl[1]}</div></div>`
     + `<div class="wxtile"><div class="wxl">Wind</div><div class="wxv"><i class="ti ti-arrow-up wxarrow" style="color:${wxWindCol(wind)};transform: rotate(${cur.wind_direction_10m + 180}deg)" aria-hidden="true"></i>${wind} <small>Bft</small></div>`
     + `<div class="wxs">uit het ${compassNL(cur.wind_direction_10m)}</div></div>`
@@ -5160,7 +5180,7 @@ async function openWeather() {
     html += `<div class="wxcol${k ? '' : ' today'}"><span class="wxdn">${name}</span>${wxIcon(day.weather_code[k], 1)}`
       + `<span class="wxw">${warn ? '<i class="ti ti-alert-triangle" aria-hidden="true"></i>' : ''}</span>`
       + `<b class="wxhi">${wxDeg(mx)}</b><span class="wxvbar"><i style="top:${top}%;bottom:${bot}%;background:linear-gradient(0deg,${wxColor(mn)},${wxColor((mn + mx) / 2)},${wxColor(mx)})"></i></span><span class="wxlo">${wxDeg(mn)}</span>`
-      + `<span class="wxex">${wxDrop(mm)}${Math.round(mm)}</span>`
+      + `<span class="wxex">${{ hail: `${WX_HAIL}hagel`, snow: `${wxFlake(day.snowfall_sum[k])}${wxCm(day.snowfall_sum[k])} cm` }[wxKind(day, k)] || `${wxDrop(mm)}${Math.round(mm)}`}</span>`
       + `<span class="wxex"><i class="ti ti-uv-index ${uvLevel(u)[2]}" aria-hidden="true"></i>${u}</span>`
       + `<span class="wxex"><i class="ti ti-arrow-up wxarrow" style="color:${wxWindCol(b)};transform:rotate(${day.wind_direction_10m_dominant[k] + 180}deg)" aria-hidden="true"></i>${b} ${compassNL(day.wind_direction_10m_dominant[k])}</span></div>`;
   });

@@ -1046,3 +1046,13 @@ body.driving .wx { opacity: 0; pointer-events: none; }
   .wxvbar { background: #3a3a3c; }
   .ti.wxdry { color: #8e8e93; }
 }
+
+/* v252: hagel als waarschuwing */
+.wxtile.hail { background: #FFF1E0; }
+.wxtile.hail .wxl, .wxtile.hail .wxs, .wxtile.hail .wxv { color: #A34A00; }
+.ti.wxhail { color: #E8590C; }
+@media (prefers-color-scheme: dark) {
+  .wxtile.hail { background: #3A2614; }
+  .wxtile.hail .wxl, .wxtile.hail .wxs, .wxtile.hail .wxv { color: #FFB066; }
+  .ti.wxhail { color: #FF9A4D; }
+}
