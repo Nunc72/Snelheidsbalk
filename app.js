@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '257';
+const VERSION = '258';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -7481,6 +7481,7 @@ async function reroute() {
   state.routing = true;
   state.lastRouteAt = Date.now();
   toast('Nieuwe route…', 2000);
+  if (voice.on) voicePlay(['herberekenen']);
   try {
     // Langs de punten van de gekozen andere weg die nog voor je liggen
     const ahead = n.legIdx === 0 ? (n.via || []).filter(v => v.at > (n.along || 0) + 300) : [];
@@ -7503,6 +7504,7 @@ async function reroute() {
 // stay: de kaart blijft waar hij is (en wordt plat), in plaats van terug naar je positie
 function stopRoute(stay = false) {
   state.nav = null;
+  voiceStop();
   syncWake();
   $('injam').hidden = true;
   hideJamToast();
@@ -7999,6 +8001,122 @@ function setInstrSub(sub) {
   el.replaceChildren(...[sub.exit, ...sub.refs].filter(Boolean).map(refSpan), t);
 }
 
+// ---------- Spraak: vaste, vooraf ingesproken zinnen (map stem/), aan te zetten in het menu ----------
+// Alleen de hoofdzin, nooit straatnamen. "Over 300 meter" + "sla linksaf" worden aan elkaar geplakt.
+const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-800m', 'over-1km', 'over-1500m', 'over-2km',
+  'linksaf', 'rechtsaf', 'flauw-linksaf', 'flauw-rechtsaf', 'scherp-linksaf', 'scherp-rechtsaf', 'rechtdoor',
+  'links-aanhouden', 'rechts-aanhouden', 'rechtdoor-aanhouden', 'afrit-links', 'afrit-rechts', 'oprit-links', 'oprit-rechts',
+  'invoegen', 'keer-om', 'rotonde-1', 'rotonde-2', 'rotonde-3', 'rotonde-4', 'rotonde-5', 'rotonde-rechtdoor',
+  'bestemming', 'bestemming-links', 'bestemming-rechts', 'daarna', 'veerpont', 'herberekenen'];
+const VOICE_DIST = [[2000, 'over-2km'], [1500, 'over-1500m'], [1000, 'over-1km'], [800, 'over-800m'], [500, 'over-500m'],
+  [300, 'over-300m'], [200, 'over-200m'], [100, 'over-100m']];
+// Zelfde woorden als op het scherm (flauw rechtsaf heet daar ook rechtsaf). "Ga verder" (alleen een andere
+// straatnaam) wordt niet uitgesproken.
+const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechtsaf', 10: 'rechtsaf',
+  11: 'scherp-rechtsaf', 12: 'keer-om', 13: 'keer-om', 14: 'scherp-linksaf', 15: 'linksaf', 16: 'linksaf',
+  17: 'rechtdoor-aanhouden', 18: 'oprit-rechts', 19: 'oprit-links', 20: 'afrit-rechts', 21: 'afrit-links',
+  22: 'rechtdoor-aanhouden', 23: 'rechts-aanhouden', 24: 'links-aanhouden', 25: 'invoegen', 37: 'invoegen', 38: 'invoegen',
+  28: 'veerpont' };
+const voice = { on: false, ac: null, bufs: null, loading: null, playing: [], said: new WeakMap() };
+try { voice.on = localStorage.getItem('voice') === '1'; } catch (e) { /* geen opslag */ }
+// Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
+function voiceWake() {
+  try {
+    if (!voice.ac) voice.ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (voice.ac.state !== 'running') voice.ac.resume();
+  } catch (e) { /* geen geluid */ }
+}
+function voiceLoad() {
+  if (voice.bufs || voice.loading || !voice.ac) return voice.loading;
+  voice.loading = Promise.all(VOICE_CLIPS.map(k => fetch(`stem/${k}.m4a`).then(r => r.arrayBuffer())
+    .then(b => new Promise((ok, no) => voice.ac.decodeAudioData(b, ok, no))).then(buf => [k, buf], () => [k, null])))
+    .then(list => { voice.bufs = new Map(list.filter(x => x[1])); })
+    .catch(() => { voice.loading = null; });
+  return voice.loading;
+}
+function voiceStop() {
+  voice.playing.forEach(s => { try { s.stop(); } catch (e) { /* al klaar */ } });
+  voice.playing = [];
+}
+// Zinnen achter elkaar, met een heel kort pauzetje; een nieuwe zin onderbreekt de vorige
+function voicePlay(keys) {
+  if (!voice.on || !voice.ac || !voice.bufs) return;
+  if (voice.ac.state !== 'running') voice.ac.resume();
+  voiceStop();
+  // Andere geluiden (muziek) even zachter tijdens de zin, waar de telefoon dat kan
+  try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) { /* niet ondersteund */ }
+  let t = voice.ac.currentTime + 0.05, last = null;
+  for (const k of keys) {
+    const buf = voice.bufs.get(k);
+    if (!buf) continue;
+    const s = voice.ac.createBufferSource();
+    s.buffer = buf;
+    s.connect(voice.ac.destination);
+    s.start(t);
+    t += buf.duration + 0.05;
+    voice.playing.push(s);
+    last = s;
+  }
+  if (last) last.onended = () => {
+    if (voice.playing.at(-1) !== last) return;
+    voice.playing = [];
+    try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) { /* niet ondersteund */ }
+  };
+}
+function voiceClip(m) {
+  if (m.type === 26) return m.roundabout_exit_count >= 1 && m.roundabout_exit_count <= 5 ? 'rotonde-' + m.roundabout_exit_count : null;
+  return VOICE_TYPE[m.type] || null;
+}
+// Momenten per instructie: op de snelweg al op 2 km, vooraf (zo'n 30 seconden ervoor, met afstand)
+// en vlak ervoor (zo'n 6 seconden).
+// Mijlen-landen: geen afstand (er zijn alleen meters ingesproken), alleen vlak ervoor.
+function voiceNav(n, next, d, via) {
+  if (!voice.on || !voice.bufs || !state.following) return;
+  const clip = via ? null : voiceClip(next);
+  if (!clip) return;
+  const v = Math.max(4, state.fix && state.fix.speed || 0);
+  const nowAt = Math.max(30, v * 6);
+  const said = voice.said.get(next) || 0;
+  if (d <= nowAt) {
+    // Bestemming: bij aankomst (zie updateNav), niet ook nog vlak ervoor
+    if (said >= 3 || next.type === 5 || next.type === 6) return;
+    voice.said.set(next, 3);
+    const keys = [clip];
+    // Vlak daarna nog een afslag: meteen meezeggen
+    const after = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && n.cum[m.begin_shape_index] > n.cum[next.begin_shape_index] + 1);
+    const gap = after ? n.cum[after.begin_shape_index] - n.cum[next.begin_shape_index] : Infinity;
+    const clip2 = after && voiceClip(after);
+    if (clip2 && gap < Math.max(150, v * 10)) { keys.push('daarna', clip2); voice.said.set(after, 2); }
+    voicePlay(keys);
+    return;
+  }
+  if (said >= 2 || imperial()) return;
+  if (v > 22 && said < 1 && d <= 2100) {
+    voice.said.set(next, 1);
+    if (d >= 1700) { voicePlay(['over-2km', clip]); return; }
+  }
+  const farAt = Math.max(100, v * 30);
+  if (d > farAt * 1.15) return;
+  // De afstand die net onder de werkelijke afstand ligt, en ruim voor het moment vlak ervoor
+  const step = VOICE_DIST.find(([m]) => m <= d * 1.05 && m >= nowAt * 1.6);
+  voice.said.set(next, 2);
+  if (step) voicePlay([step[1], clip]);
+}
+function syncVoice() {
+  $('voicemenu').setAttribute('aria-checked', String(voice.on));
+  if (voice.on) { voiceWake(); voiceLoad(); } else voiceStop();
+}
+$('voicemenu').addEventListener('click', e => {
+  e.stopPropagation();
+  voice.on = !voice.on;
+  try { localStorage.setItem('voice', voice.on ? '1' : '0'); } catch (e2) { /* geen opslag */ }
+  syncVoice();
+  toggleMapMenu(false);
+});
+// Spraak stond al aan: bij de eerste tik klaarzetten (iOS)
+document.addEventListener('pointerdown', () => { if (voice.on) syncVoice(); }, { once: true });
+$('voicemenu').setAttribute('aria-checked', String(voice.on));
+
 function updateNav(p) {
   const n = state.nav;
   if (!n) return;
@@ -8047,6 +8165,9 @@ function updateNav(p) {
     setInstrSub(state.dest ? state.dest.name : '');
     if (!n.arrivedAt) {
       n.arrivedAt = Date.now();
+      // Aan welke kant, als de route dat weet
+      const lastT = (n.maneuvers[n.maneuvers.length - 1] || {}).type;
+      if (voice.on) voicePlay([lastT === 5 ? 'bestemming-rechts' : lastT === 6 ? 'bestemming-links' : 'bestemming']);
       if (n.mode === 'auto') parkArrive(state.fix || state.dest);
     } else if (Date.now() - n.arrivedAt > 15000) stopRoute();
     return;
@@ -8061,6 +8182,7 @@ function updateNav(p) {
   $('instr-icon').className = 'ti ' + (via ? 'ti-map-pin' : icon);
   const what = via ? 'Tussenstop' : 'Bestemming';
   const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
+  voiceNav(n, next, d, via);
   if (simpleNav) {
     // Pijl en afstand; rechts het afritnummer, anders een A- of N-weg, of de afslag op de rotonde.
     // De E-weg en straat of richting blijven op de regel eronder.
