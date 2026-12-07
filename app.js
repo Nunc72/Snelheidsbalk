@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '259';
+const VERSION = '260';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8029,7 +8029,7 @@ const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechtsaf
   17: 'rechtdoor-aanhouden', 18: 'oprit-rechts', 19: 'oprit-links', 20: 'afrit-rechts', 21: 'afrit-links',
   22: 'rechtdoor-aanhouden', 23: 'rechts-aanhouden', 24: 'links-aanhouden', 25: 'invoegen', 37: 'invoegen', 38: 'invoegen',
   28: 'veerpont', 29: 'veerpont-verlaten' };
-const voice = { on: false, ac: null, bufs: null, loading: null, playing: [], endAt: 0, said: new WeakMap(),
+const voice = { on: false, ac: null, bufs: null, loading: null, playing: [], endAt: 0, msgEnd: 0, said: new WeakMap(),
   parkFor: null, wxFor: null, overSince: 0, fastAt: 0, gpsLost: false, visibleAt: Date.now() };
 try { voice.on = localStorage.getItem('voice') === '1'; } catch (e) { /* geen opslag */ }
 // Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
@@ -8051,12 +8051,14 @@ function voiceStop() {
   voice.playing.forEach(s => { try { s.stop(); } catch (e) { /* al klaar */ } });
   voice.playing = [];
 }
-// Zinnen achter elkaar, met een heel kort pauzetje. Een nieuwe instructie onderbreekt de vorige;
-// een melding (queue) wacht tot de vorige zin klaar is.
+// Zinnen achter elkaar, met een heel kort pauzetje. Een nieuwe instructie onderbreekt een vorige
+// instructie; een melding (queue) wacht tot de vorige zin klaar is, en een instructie wacht op een melding.
 function voicePlay(keys, queue = false) {
   if (!voice.on || !voice.ac || !voice.bufs) return;
   if (voice.ac.state !== 'running') voice.ac.resume();
   const busy = voice.playing.length && voice.endAt > voice.ac.currentTime;
+  const msg = queue;
+  if (busy && voice.msgEnd > voice.ac.currentTime) queue = true;
   if (!queue || !busy) voiceStop();
   // Andere geluiden (muziek) even zachter tijdens de zin, waar de telefoon dat kan
   try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) { /* niet ondersteund */ }
@@ -8072,7 +8074,7 @@ function voicePlay(keys, queue = false) {
     voice.playing.push(s);
     last = s;
   }
-  if (last) voice.endAt = t;
+  if (last) { voice.endAt = t; if (msg) voice.msgEnd = t; }
   if (last) last.onended = () => {
     if (voice.playing.at(-1) !== last) return;
     voice.playing = [];
