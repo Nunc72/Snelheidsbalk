@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '255';
+const VERSION = '256';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -115,7 +115,15 @@ function decodePolyline6(str) {
 }
 
 // ---------- Opmaak van getallen ----------
+// Het land waar je rijdt (bordkleuren en mijlen), zie syncCountry
+let roadCC = 'NL';
 function fmtDist(m) {
+  // VS en Verenigd Koninkrijk: mijlen; kort ervoor voet (VS) of yards (VK)
+  if (['US', 'GB', 'LR', 'MM'].includes(roadCC)) {
+    const mi = m / 1609.344;
+    if (mi >= 0.1) return (mi >= 10 ? Math.round(mi) : (Math.round(mi * 10) / 10).toString().replace('.', ',')) + ' mi';
+    return roadCC === 'GB' ? Math.max(10, Math.round(m / 0.9144 / 10) * 10) + ' yd' : Math.max(50, Math.round(m / 0.3048 / 50) * 50) + ' ft';
+  }
   if (m >= 1000) return (m >= 10000 ? Math.round(m / 1000) : (Math.round(m / 100) / 10).toString().replace('.', ',')) + ' km';
   if (m >= 100) return Math.round(m / 50) * 50 + ' m';
   return Math.max(10, Math.round(m / 10) * 10) + ' m';
@@ -1164,35 +1172,56 @@ function renderBar() {
 }
 
 // ---------- Huidige weg linksboven: A-, N- en E-nummers als bordje ----------
-// Kleur per land, zoals op de borden daar. rank: 0 snelweg, 1 andere hoofdweg, 2 E-weg.
-// a rood, n geel, e groen, b blauw, o oranje
-let roadCC = 'NL';
+// Wegnummers als bordje in de kleur van het land. Kleuren volgens OpenStreetMap Americana (CC0,
+// src/js/shield_defs.js); wat daar niet in staat krijgt een neutraal bordje.
+// Kleuren: a rood, n geel, e groen, b blauw, w wit, gy groen met gele cijfers, us Interstate, z neutraal.
+// Per land: voorletter(s) -> [kleur, rank, max. cijfers]; '#' = alleen cijfers. rank: 0 snelweg, 1 andere weg, 2 E-weg.
+const ROAD_SIGNS = {
+  NL: { A: ['a', 0], N: ['n', 1] },
+  BE: { A: ['w', 0], B: ['w', 1], R: ['w', 1], N: ['b', 1] },
+  LU: { A: ['b', 0], B: ['b', 0], N: ['a', 1], CR: ['n', 1] },
+  DE: { B: ['n', 1] },
+  FR: { A: ['a', 0], N: ['a', 1], D: ['n', 1], M: ['b', 1] },
+  ES: { A: ['b', 0, 2], AP: ['b', 0] },
+  PT: { N: ['b', 1], R: ['b', 1] },
+  IT: { A: ['e', 0] },
+  AT: { A: ['b', 0], S: ['b', 0] },
+  CH: { '#': ['b', 1] },
+  GB: { M: ['b', 0], A: ['gy', 1], B: ['w', 1] },
+  IE: { M: ['b', 0], N: ['gy', 1], R: ['w', 1] },
+  PL: { A: ['a', 0], S: ['a', 0], '#': ['a', 1] },
+  CZ: { D: ['a', 0], '#': ['b', 1] },
+  SK: { D: ['a', 0] },
+  SI: { A: ['e', 0] },
+  HR: { A: ['e', 0], D: ['b', 1], Ž: ['n', 1], L: ['w', 1] },
+  GR: { A: ['e', 0], ΕΟ: ['b', 1], EO: ['b', 1] },
+  RO: { A: ['e', 0] },
+  BG: { A: ['e', 0], I: ['b', 1], II: ['b', 1] },
+  EE: { '#': ['a', 1] },
+  LT: { A: ['a', 1], '#': ['a', 1] },
+  LV: { A: ['a', 1], P: ['b', 1] },
+  SE: { '#': ['b', 1] },
+  IS: { '#': ['w', 1] },
+  US: { I: ['us', 0], US: ['w', 1] },
+  MX: { MEX: ['w', 1] },
+};
+// Finland: hoofdwegen 1–39 rood, 40–99 geel, 100–999 wit
+const FI_SIGN = n => (n < 40 ? ['a', 1] : n < 100 ? ['n', 1] : n < 1000 ? ['w', 1] : null);
 function refOf(name) {
-  const m = name.trim().match(/^([A-Z]{1,3})([\s-]?)(\d+[a-z]?)$/i);
-  if (!m) return null;
-  const L = m[1].toUpperCase(), num = m[3], plain = L + num;
-  if (L === 'E') return { cls: 'e', text: plain, rank: 2 };
-  if (roadCC === 'ES' && m[2] === '-') {
-    // Autovía/autopista blauw, nationale weg rood, regionale weg oranje
-    const text = `${L}-${num}`;
-    if (L === 'AP' || (num.length <= 2 && ['A', 'M', 'B', 'V', 'Z', 'SE', 'MA', 'GR', 'CA', 'AL', 'MU', 'CS', 'TF', 'GC'].includes(L))) return { cls: 'b', text, rank: 0 };
-    if (L === 'N') return { cls: 'a', text, rank: 1 };
-    return { cls: 'o', text, rank: 1 };
-  }
-  if (roadCC === 'FR') {
-    if (L === 'A') return { cls: 'a', text: plain, rank: 0 };
-    if (L === 'N') return { cls: 'a', text: plain, rank: 1 };
-    if (L === 'D') return { cls: 'n', text: plain, rank: 1 };
-    return null;
-  }
-  if (roadCC === 'DE') {
-    if (L === 'A') return { cls: 'b', text: plain, rank: 0 };
-    if (L === 'B') return { cls: 'n', text: plain, rank: 1 };
-    return null;
-  }
-  if (L === 'A') return { cls: 'a', text: plain, rank: 0 };
-  if (L === 'N') return { cls: 'n', text: plain, rank: 1 };
-  return null;
+  // Rijrichting erachter (VS: "I 95 South") hoort niet op het bordje
+  const m = name.trim().replace(/\s+(North|South|East|West)$/i, '').match(/^([A-ZÀ-ŽΑ-Ω]{0,3})([\s/-]?)(\d+[a-z]?)$/iu);
+  if (!m || (!m[1] && m[2])) return null;
+  // E 04 en E4 zijn dezelfde weg (andere nummers houden hun nul, zoals BR-050)
+  const L = m[1].toUpperCase(), num = L === 'E' ? m[3].replace(/^0+(?=\d)/, '') : m[3];
+  const text = !L ? num : m[2] === '-' || m[2] === '/' ? L + m[2] + num : ['US', 'MX'].includes(roadCC) && m[2] ? `${L} ${num}` : L + num;
+  if (L === 'E') return { cls: 'e', text, rank: 2 };
+  const t = ROAD_SIGNS[roadCC];
+  let r = roadCC === 'FI' && !L ? FI_SIGN(parseInt(num, 10)) : t && t[L || '#'];
+  if (r && r[2] && parseInt(num, 10) >= 10 ** r[2]) r = null;
+  if (r) return { cls: r[0], text, rank: r[1] };
+  // Onbekend: alleen een nummer met letters ervoor wordt een (neutraal) bordje
+  if (!L) return null;
+  return { cls: 'z', text, rank: ['A', 'M', 'I', 'D'].includes(L) ? 0 : 1 };
 }
 // Het land waar je nu rijdt (voor de kleur van de wegnummers); opnieuw na elke 5 km
 let ccAt = null, ccBusy = false;

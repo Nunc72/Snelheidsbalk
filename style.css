@@ -56,7 +56,10 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .ref.e { background: #0C7A3C; color: #fff; }
 .ref.n { background: #F7C600; color: #111; border-color: #111; }
 .ref.b { background: #1259A8; color: #fff; }
-.ref.o { background: #F08A24; color: #111; border-color: #111; }
+.ref.w { background: #fff; color: #111; border-color: #111; }
+.ref.z { background: #fff; color: #111; border-color: #8a8a8a; }
+.ref.gy { background: #0C7A3C; color: #F7C600; }
+.ref.us { background: #1259A8; color: #fff; border-top: 4px solid #C8102E; border-radius: 6px 6px 8px 8px; }
 
 /* Autopijltje op 70% van de schermhoogte */
 .car {
