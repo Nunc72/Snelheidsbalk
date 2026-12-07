@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '256';
+const VERSION = '257';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -117,9 +117,11 @@ function decodePolyline6(str) {
 // ---------- Opmaak van getallen ----------
 // Het land waar je rijdt (bordkleuren en mijlen), zie syncCountry
 let roadCC = 'NL';
+// Landen met mijlen en mph
+const imperial = () => ['US', 'GB', 'LR', 'MM'].includes(roadCC);
 function fmtDist(m) {
   // VS en Verenigd Koninkrijk: mijlen; kort ervoor voet (VS) of yards (VK)
-  if (['US', 'GB', 'LR', 'MM'].includes(roadCC)) {
+  if (imperial()) {
     const mi = m / 1609.344;
     if (mi >= 0.1) return (mi >= 10 ? Math.round(mi) : (Math.round(mi * 10) / 10).toString().replace('.', ',')) + ' mi';
     return roadCC === 'GB' ? Math.max(10, Math.round(m / 0.9144 / 10) * 10) + ' yd' : Math.max(50, Math.round(m / 0.3048 / 50) * 50) + ' ft';
@@ -1150,7 +1152,9 @@ const barShown = () => !!(state.nav && state.nav.mode === 'auto') && !planning()
 function renderBar() {
   const bar = $('bar'), lim = $('lim');
   document.body.classList.toggle('nobar', !barShown());
-  $('spd').textContent = state.fix ? Math.round(state.speedKmh) : '–';
+  // In de VS en het Verenigd Koninkrijk in mph, net als de borden daar (de kleur blijft op km/u gerekend)
+  const mph = imperial();
+  $('spd').textContent = state.fix ? Math.round(mph ? state.speedKmh / 1.609344 : state.speedKmh) : '–';
   // Bij een route met tussenstops blijft de regel met de stop en de tijd ernaartoe staan
   $('destlbl').hidden = state.speedKmh > 10 && !(state.nav && state.nav.legs.length > 1);
   let bg = '#48484A', fg = '#fff';
@@ -1158,7 +1162,8 @@ function renderBar() {
     const c = scaleColor(state.speedKmh, state.limit);
     bg = `rgb(${c})`;
     fg = luminance(c) > 0.35 ? '#111' : '#fff';
-    lim.textContent = state.limit;
+    // Limieten daar zijn veelvouden van 5 mph
+    lim.textContent = mph ? Math.round(state.limit / 1.609344 / 5) * 5 : state.limit;
     lim.hidden = false;
   } else {
     lim.hidden = true;
@@ -1231,7 +1236,7 @@ async function syncCountry(lon, lat) {
   ccAt = [lon, lat];
   try {
     const p = (await (await fetch(`${PHOTON.replace('/api/', '/reverse')}?lat=${lat}&lon=${lon}&limit=1`)).json()).features[0].properties;
-    if (p.countrycode) roadCC = p.countrycode.toUpperCase();
+    if (p.countrycode && p.countrycode.toUpperCase() !== roadCC) { roadCC = p.countrycode.toUpperCase(); renderBar(); }
   } catch (e) { /* blijft het vorige land */ }
   ccBusy = false;
 }
