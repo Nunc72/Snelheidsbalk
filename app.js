@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '258';
+const VERSION = '259';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -6253,6 +6253,7 @@ async function parkArrive(p) {
   if (!info || !info.paid || info.mine) return;
   const now = new Date(), st = parkStatus(info.paid, info.special, now);
   if (st.kind === 'paid') {
+    if (voice.on && state.nav) voicePlay(['parkeren-starten'], true);
     parkToast({ kind: st.f.zn ? (st.f.lv === 3 ? 'plain' : 'zone') : '', title: 'Betaald parkeren\n' + rateText(st.f, true), at: p,
       sub: st.f.zn ? 'Tarief: zie de automaat'
         : [st.until - now >= 24 * 3600e3 ? 'De hele dag betaald' : `Tot ${fmtClock(st.until)}, daarna gratis`, maxText(st.f, 'uur')].filter(Boolean).join(' · ') });
@@ -6265,6 +6266,7 @@ async function parkAsk(p) {
   const info = await parkingAt(p);
   if (!info || !info.paid || info.mine) return;
   const ask = !loadPermits().length && !noPermit();
+  if (voice.on) voicePlay(['parkeren-stoppen'], true);
   parkToast({ kind: 'ask', title: 'Betaald parkeren afgerond?', sub: 'Je staat in een betaald parkeergebied', at: p, links: ask ? info : null });
 }
 
@@ -7088,6 +7090,9 @@ function trafficTick(n) {
   // In de file: hoe ver nog en ongeveer hoe lang
   const inside = jams.find(j => j.a <= here && here < j.b && j.delay >= 60);
   $('injam').hidden = !inside;
+  // Uit de file gereden
+  if (tr.inside && !inside && tr.inside.b <= here + 50 && voice.on) voicePlay(['file-einde'], true);
+  tr.inside = inside || null;
   // In de file: de waarschuwing heeft zijn werk gedaan
   if (inside && !$('jtoast').hidden && $('jtoast').classList.contains('warn')) hideJamToast();
   if (inside) {
@@ -7103,7 +7108,9 @@ function trafficTick(n) {
     tr.told.set(near.id, near.delay);
     const m = Math.max(100, Math.round((near.a - here) / 100) * 100);
     jamToast({ title: 'Langzaam verkeer', sub: 'over ' + fmtDist(m), cls: 'warn', icon: 'alert-triangle', ttl: 10000 });
-    beep();
+    // Met spraak de zin in plaats van de piep
+    if (voice.on && voice.bufs && !imperial()) voicePlay([voiceDist(near.a - here), near.mag >= 4 ? 'afsluiting' : near.mag >= 3 ? 'stilstand' : 'file'].filter(Boolean), true);
+    else beep();
     drawNavJams();
     return;
   }
@@ -7116,6 +7123,7 @@ function trafficTick(n) {
       tr.told.set(j.id, j.delay);
       jamToast({ title: `File over ${fmtDist(Math.round((j.a - here) / 100) * 100)}`,
         sub: [fmtDist(j.len), '+' + minText(j.delay), j.desc].filter(Boolean).join(' · ') });
+      if (voice.on) voicePlay([j.mag >= 4 ? 'afsluiting' : 'file-verderop'], true);
       break;
     }
     if (Math.abs(j.delay - was) >= JAM_CHANGE) {
@@ -8007,7 +8015,11 @@ const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-8
   'linksaf', 'rechtsaf', 'flauw-linksaf', 'flauw-rechtsaf', 'scherp-linksaf', 'scherp-rechtsaf', 'rechtdoor',
   'links-aanhouden', 'rechts-aanhouden', 'rechtdoor-aanhouden', 'afrit-links', 'afrit-rechts', 'oprit-links', 'oprit-rechts',
   'invoegen', 'keer-om', 'rotonde-1', 'rotonde-2', 'rotonde-3', 'rotonde-4', 'rotonde-5', 'rotonde-rechtdoor',
-  'bestemming', 'bestemming-links', 'bestemming-rechts', 'daarna', 'veerpont', 'herberekenen'];
+  'bestemming', 'bestemming-links', 'bestemming-rechts', 'daarna', 'veerpont', 'herberekenen',
+  'tussenstop', 'tussenstop-links', 'tussenstop-rechts', 'veerpont-verlaten', 'rotonde-6',
+  'betaald-parkeren', 'parkeren-starten', 'parkeren-stoppen',
+  'file-verderop', 'file', 'stilstand', 'file-einde', 'sneller', 'afsluiting',
+  'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug'];
 const VOICE_DIST = [[2000, 'over-2km'], [1500, 'over-1500m'], [1000, 'over-1km'], [800, 'over-800m'], [500, 'over-500m'],
   [300, 'over-300m'], [200, 'over-200m'], [100, 'over-100m']];
 // Zelfde woorden als op het scherm (flauw rechtsaf heet daar ook rechtsaf). "Ga verder" (alleen een andere
@@ -8016,8 +8028,9 @@ const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechtsaf
   11: 'scherp-rechtsaf', 12: 'keer-om', 13: 'keer-om', 14: 'scherp-linksaf', 15: 'linksaf', 16: 'linksaf',
   17: 'rechtdoor-aanhouden', 18: 'oprit-rechts', 19: 'oprit-links', 20: 'afrit-rechts', 21: 'afrit-links',
   22: 'rechtdoor-aanhouden', 23: 'rechts-aanhouden', 24: 'links-aanhouden', 25: 'invoegen', 37: 'invoegen', 38: 'invoegen',
-  28: 'veerpont' };
-const voice = { on: false, ac: null, bufs: null, loading: null, playing: [], said: new WeakMap() };
+  28: 'veerpont', 29: 'veerpont-verlaten' };
+const voice = { on: false, ac: null, bufs: null, loading: null, playing: [], endAt: 0, said: new WeakMap(),
+  parkFor: null, wxFor: null, overSince: 0, fastAt: 0, gpsLost: false, visibleAt: Date.now() };
 try { voice.on = localStorage.getItem('voice') === '1'; } catch (e) { /* geen opslag */ }
 // Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
 function voiceWake() {
@@ -8038,14 +8051,16 @@ function voiceStop() {
   voice.playing.forEach(s => { try { s.stop(); } catch (e) { /* al klaar */ } });
   voice.playing = [];
 }
-// Zinnen achter elkaar, met een heel kort pauzetje; een nieuwe zin onderbreekt de vorige
-function voicePlay(keys) {
+// Zinnen achter elkaar, met een heel kort pauzetje. Een nieuwe instructie onderbreekt de vorige;
+// een melding (queue) wacht tot de vorige zin klaar is.
+function voicePlay(keys, queue = false) {
   if (!voice.on || !voice.ac || !voice.bufs) return;
   if (voice.ac.state !== 'running') voice.ac.resume();
-  voiceStop();
+  const busy = voice.playing.length && voice.endAt > voice.ac.currentTime;
+  if (!queue || !busy) voiceStop();
   // Andere geluiden (muziek) even zachter tijdens de zin, waar de telefoon dat kan
   try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) { /* niet ondersteund */ }
-  let t = voice.ac.currentTime + 0.05, last = null;
+  let t = queue && busy ? voice.endAt + 0.4 : voice.ac.currentTime + 0.05, last = null;
   for (const k of keys) {
     const buf = voice.bufs.get(k);
     if (!buf) continue;
@@ -8057,14 +8072,16 @@ function voicePlay(keys) {
     voice.playing.push(s);
     last = s;
   }
+  if (last) voice.endAt = t;
   if (last) last.onended = () => {
     if (voice.playing.at(-1) !== last) return;
     voice.playing = [];
     try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) { /* niet ondersteund */ }
   };
 }
-function voiceClip(m) {
-  if (m.type === 26) return m.roundabout_exit_count >= 1 && m.roundabout_exit_count <= 5 ? 'rotonde-' + m.roundabout_exit_count : null;
+function voiceClip(m, via) {
+  if (via) return m.type === 5 ? 'tussenstop-rechts' : m.type === 6 ? 'tussenstop-links' : null;
+  if (m.type === 26) return m.roundabout_exit_count >= 1 && m.roundabout_exit_count <= 6 ? 'rotonde-' + m.roundabout_exit_count : null;
   return VOICE_TYPE[m.type] || null;
 }
 // Momenten per instructie: op de snelweg al op 2 km, vooraf (zo'n 30 seconden ervoor, met afstand)
@@ -8072,13 +8089,13 @@ function voiceClip(m) {
 // Mijlen-landen: geen afstand (er zijn alleen meters ingesproken), alleen vlak ervoor.
 function voiceNav(n, next, d, via) {
   if (!voice.on || !voice.bufs || !state.following) return;
-  const clip = via ? null : voiceClip(next);
+  const clip = voiceClip(next, via);
   if (!clip) return;
   const v = Math.max(4, state.fix && state.fix.speed || 0);
   const nowAt = Math.max(30, v * 6);
   const said = voice.said.get(next) || 0;
   if (d <= nowAt) {
-    // Bestemming: bij aankomst (zie updateNav), niet ook nog vlak ervoor
+    // Bestemming of tussenstop: bij aankomst (zie updateNav), niet ook nog vlak ervoor
     if (said >= 3 || next.type === 5 || next.type === 6) return;
     voice.said.set(next, 3);
     const keys = [clip];
@@ -8102,6 +8119,63 @@ function voiceNav(n, next, d, via) {
   voice.said.set(next, 2);
   if (step) voicePlay([step[1], clip]);
 }
+// Weer onderweg, in volgorde van belang: de eerste die in de komende uren voorkomt
+function voiceWx(h, i) {
+  const r = wxRisk(h, i) || '', code = h.weather_code[i];
+  if (r === 'Kans op gladheid') return 'gladheid';
+  if (/hagel/.test(r)) return 'hagel';
+  if (r === 'Kans op onweer') return 'onweer';
+  if (r === 'Storm') return 'windstoten';
+  if (r === 'Veel regen') return 'zware-regen';
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return 'sneeuw';
+  if (code === 45 || code === 48) return 'mist';
+  return null;
+}
+const VOICE_WX_ORDER = ['gladheid', 'hagel', 'onweer', 'windstoten', 'zware-regen', 'sneeuw', 'mist'];
+// Meldingen tijdens het navigeren (bij elke positie): parkeren, weer, te hard, GPS terug
+function voiceExtras(n, remaining, totalSec) {
+  if (!voice.on || !voice.bufs) return;
+  if (voice.gpsLost) { voice.gpsLost = false; voicePlay(['gps-terug'], true); }
+  const dest = state.dest;
+  // Weer: één keer per bestemming, voor de uren van de rit
+  if (dest && voice.wxFor !== dest && wx.data && wx.data.hourly) {
+    voice.wxFor = dest;
+    const h = wx.data.hourly, i0 = wxNowIdx(wx.data), i1 = i0 + Math.ceil(totalSec / 3600) + 1;
+    const found = new Set();
+    for (let i = Math.max(0, i0); i < Math.min(i1, h.time.length); i++) { const k = voiceWx(h, i); if (k) found.add(k); }
+    const k = VOICE_WX_ORDER.find(x => found.has(x));
+    if (k) voicePlay([k], true);
+  }
+  // Betaald parkeren op de bestemming: op zo'n 2 km, één keer per bestemming
+  if (dest && n.mode === 'auto' && voice.parkFor !== dest && remaining < 2000 && remaining > 100) {
+    voice.parkFor = dest;
+    parkingAt(dest).then(info => {
+      if (!info || !info.paid || info.mine || state.dest !== dest) return;
+      const st = parkStatus(info.paid, info.special, new Date());
+      if (st.kind === 'paid' || st.kind === 'soon') voicePlay(['betaald-parkeren'], true);
+    }).catch(() => {});
+  }
+  // Te hard: 8 seconden lang ruim boven de limiet; hooguit eens per 3 minuten
+  const over = state.limit && state.speedKmh > state.limit * 1.1 + 3;
+  if (!over) voice.overSince = 0;
+  else if (!voice.overSince) voice.overSince = Date.now();
+  else if (Date.now() - voice.overSince > 8000 && Date.now() - voice.fastAt > 180000) {
+    voice.fastAt = Date.now();
+    voicePlay(['te-hard'], true);
+  }
+}
+// GPS weg: 20 seconden geen positie tijdens het navigeren (niet net na terugkomen in de app)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) voice.visibleAt = Date.now(); });
+setInterval(() => {
+  if (!voice.on || !voice.bufs || !state.nav || !state.following || document.hidden || !state.fix || voice.gpsLost) return;
+  const now = Date.now();
+  if (now - (state.fix.t || now) > 20000 && now - voice.visibleAt > 20000) {
+    voice.gpsLost = true;
+    voicePlay(['gps-weg'], true);
+  }
+}, 5000);
+// Afstand als woorden: de ingesproken afstand die net onder m ligt
+const voiceDist = m => (VOICE_DIST.find(([d]) => d <= m * 1.05) || [])[1];
 function syncVoice() {
   $('voicemenu').setAttribute('aria-checked', String(voice.on));
   if (voice.on) { voiceWake(); voiceLoad(); } else voiceStop();
@@ -8148,7 +8222,10 @@ function updateNav(p) {
   }
 
   // Bij een tussenstop (binnen 30 m) door naar de volgende etappe
-  while (n.legIdx < n.legs.length - 1 && n.along >= n.legs[n.legIdx].end - 30) n.legIdx++;
+  while (n.legIdx < n.legs.length - 1 && n.along >= n.legs[n.legIdx].end - 30) {
+    n.legIdx++;
+    if (voice.on) voicePlay(['tussenstop']);
+  }
   if (endsFor !== n || endsLeg !== n.legIdx) drawRouteEnds();
   const leg = n.legs[n.legIdx];
   const legLen = leg.end - leg.begin, legLeft = Math.max(0, leg.end - n.along);
@@ -8157,6 +8234,7 @@ function updateNav(p) {
   const remaining = Math.max(0, n.total - n.along);
   renderLegs(n, legSec, totalSec, remaining);
   trafficTick(n);
+  voiceExtras(n, remaining, totalSec);
 
   if (remaining < 30) {
     $('injam').hidden = true;
