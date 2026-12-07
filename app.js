@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '261';
+const VERSION = '262';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -6896,8 +6896,8 @@ function addJamLayer(m, w) {
   m.addLayer({ id: 'rjam', type: 'line', source: 'rjam', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['get', 'c'], 'line-width': w } });
 }
-// File-informatie kost TomTom-tegoed: alleen voor ritten van 10 km of meer, en alleen als je hem aanzet
-const jamWorth = d => d && d.routes && d.routes.some(r => r.total >= 10000);
+// File-informatie kost TomTom-tegoed: alleen als je hem aanzet (bij elke autorit, ook korte)
+const jamWorth = d => !!(d && d.routes && d.routes.length);
 function toggleJams() {
   plan.jams = !plan.jams;
   const d = previewData;
