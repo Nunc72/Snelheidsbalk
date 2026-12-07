@@ -55,6 +55,8 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .ref.a { background: #C8102E; color: #fff; }
 .ref.e { background: #0C7A3C; color: #fff; }
 .ref.n { background: #F7C600; color: #111; border-color: #111; }
+.ref.b { background: #1259A8; color: #fff; }
+.ref.o { background: #F08A24; color: #111; border-color: #111; }
 
 /* Autopijltje op 70% van de schermhoogte */
 .car {

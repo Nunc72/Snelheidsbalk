@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '254';
+const VERSION = '255';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1164,10 +1164,47 @@ function renderBar() {
 }
 
 // ---------- Huidige weg linksboven: A-, N- en E-nummers als bordje ----------
-const REF_ORDER = { a: 0, n: 1, e: 2 };
+// Kleur per land, zoals op de borden daar. rank: 0 snelweg, 1 andere hoofdweg, 2 E-weg.
+// a rood, n geel, e groen, b blauw, o oranje
+let roadCC = 'NL';
 function refOf(name) {
-  const m = name.trim().match(/^([AEN])\s?(\d+)$/i);
-  return m && { cls: m[1].toLowerCase(), text: m[1].toUpperCase() + m[2] };
+  const m = name.trim().match(/^([A-Z]{1,3})([\s-]?)(\d+[a-z]?)$/i);
+  if (!m) return null;
+  const L = m[1].toUpperCase(), num = m[3], plain = L + num;
+  if (L === 'E') return { cls: 'e', text: plain, rank: 2 };
+  if (roadCC === 'ES' && m[2] === '-') {
+    // Autovía/autopista blauw, nationale weg rood, regionale weg oranje
+    const text = `${L}-${num}`;
+    if (L === 'AP' || (num.length <= 2 && ['A', 'M', 'B', 'V', 'Z', 'SE', 'MA', 'GR', 'CA', 'AL', 'MU', 'CS', 'TF', 'GC'].includes(L))) return { cls: 'b', text, rank: 0 };
+    if (L === 'N') return { cls: 'a', text, rank: 1 };
+    return { cls: 'o', text, rank: 1 };
+  }
+  if (roadCC === 'FR') {
+    if (L === 'A') return { cls: 'a', text: plain, rank: 0 };
+    if (L === 'N') return { cls: 'a', text: plain, rank: 1 };
+    if (L === 'D') return { cls: 'n', text: plain, rank: 1 };
+    return null;
+  }
+  if (roadCC === 'DE') {
+    if (L === 'A') return { cls: 'b', text: plain, rank: 0 };
+    if (L === 'B') return { cls: 'n', text: plain, rank: 1 };
+    return null;
+  }
+  if (L === 'A') return { cls: 'a', text: plain, rank: 0 };
+  if (L === 'N') return { cls: 'n', text: plain, rank: 1 };
+  return null;
+}
+// Het land waar je nu rijdt (voor de kleur van de wegnummers); opnieuw na elke 5 km
+let ccAt = null, ccBusy = false;
+async function syncCountry(lon, lat) {
+  if (ccBusy || (ccAt && dist(ccAt, [lon, lat]) < 5000)) return;
+  ccBusy = true;
+  ccAt = [lon, lat];
+  try {
+    const p = (await (await fetch(`${PHOTON.replace('/api/', '/reverse')}?lat=${lat}&lon=${lon}&limit=1`)).json()).features[0].properties;
+    if (p.countrycode) roadCC = p.countrycode.toUpperCase();
+  } catch (e) { /* blijft het vorige land */ }
+  ccBusy = false;
 }
 function roadParts(names) {
   const refs = [];
@@ -1175,7 +1212,7 @@ function roadParts(names) {
     const r = refOf(n);
     if (r && !refs.some(x => x.text === r.text)) refs.push(r);
   }
-  refs.sort((x, y) => REF_ORDER[x.cls] - REF_ORDER[y.cls]);
+  refs.sort((x, y) => x.rank - y.rank);
   return refs.slice(0, 3);
 }
 
@@ -1194,7 +1231,7 @@ let lastE = { road: null, refs: [] };
 // Op korte stukken snelweg ontbreekt het E-nummer soms in de kaartgegevens;
 // zolang je op dezelfde A-weg blijft, blijft het laatst bekende E-nummer staan.
 function withStickyE(parts) {
-  const main = parts.find(p => p.cls === 'a');
+  const main = parts.find(p => p.rank === 0);
   if (!main) return parts;
   const es = parts.filter(p => p.cls === 'e');
   if (es.length) { lastE = { road: main.text, refs: es }; return parts; }
@@ -1271,6 +1308,7 @@ function onFix(f) {
   if (sp == null || sp < 0 || Number.isNaN(sp)) sp = 0;
   state.speedKmh = sp * 3.6 < 2 ? 0 : sp * 3.6;
   syncDriving();
+  syncCountry(f.lon, f.lat);
 
   let hd = (f.heading != null && !Number.isNaN(f.heading) && f.heading >= 0 && sp > 1.5) ? f.heading : null;
   if (hd == null && prev && sp > 1.5 && dist([prev.lon, prev.lat], p) > 8) hd = bearing([prev.lon, prev.lat], p);
@@ -7866,18 +7904,24 @@ function maneuverInfo(m) {
 // Onder de instructie: wegnummers als bordje (alleen als ze anders zijn dan de weg
 // waar je nu op rijdt), daarna straatnaam en richting als tekst
 function maneuverSub(m) {
-  const names = m.street_names || m.begin_street_names || [];
+  let names = m.street_names || m.begin_street_names || [];
+  // Rotonde zonder straatnaam: de naam staat alleen in de zin ("… 2e afslag naar Talmalaan.")
+  if (!names.length && m.type === 26) {
+    const to = (m.instruction || '').match(/ naar (.+?)\.?$/);
+    if (to) names = to[1].split('/').map(x => x.trim()).filter(Boolean);
+  }
   const toward = m.sign && m.sign.exit_toward_elements;
   const branch = (m.sign && m.sign.exit_branch_elements || []).map(e => e.text);
   const here = (roadKey || '').split('|');
   const refs = roadParts([...names, ...branch]).filter(r => !here.includes(r.text));
-  const words = [...names, ...branch].filter(n => !refOf(n) && !/^Rijksweg\b/i.test(n));
+  const words = [...new Set([...names, ...branch])].filter(n => !refOf(n) && !/^Rijksweg\b/i.test(n));
   const parts = [];
   if (words.length) parts.push(words.slice(0, 2).join(' / '));
   if (toward && toward.length) parts.push('richting ' + toward.map(e => e.text).slice(0, 2).join(', '));
   const exitNo = m.sign && m.sign.exit_number_elements && m.sign.exit_number_elements[0];
   const exit = exitNo ? { cls: 'x', text: exitNo.text, left: m.type === 21 || m.type === 19 } : null;
-  const text = parts.join(' · ') || (refs.length || exit ? '' : m.instruction || '');
+  // Geen straat of richting: leeg laten (de zin van de routedienst herhaalt alleen de hoofdregel)
+  const text = parts.join(' · ');
   return { refs, text, exit };
 }
 
@@ -7988,10 +8032,10 @@ function updateNav(p) {
     // De E-weg en straat of richting blijven op de regel eronder.
     let badge = null;
     if (typeof sub === 'object') {
-      badge = sub.exit || sub.refs.find(r => r.cls === 'a') || sub.refs.find(r => r.cls === 'n') || null;
+      badge = sub.exit || sub.refs.find(r => r.rank < 2) || null;
       if (!badge && next.type === 26 && next.roundabout_exit_count) badge = { cls: 'rbt', text: String(next.roundabout_exit_count) };
       setInstrTitle(d < 30 ? 'Nu' : fmtDist(d), badge);
-      setInstrSub({ refs: sub.refs.filter(r => r !== badge && r.cls === 'e'), text: sub.text });
+      setInstrSub({ refs: sub.refs.filter(r => r !== badge && r.rank === 2), text: sub.text });
     } else {
       setInstrTitle(d < 30 ? 'Nu' : fmtDist(d));
       setInstrSub(sub);
