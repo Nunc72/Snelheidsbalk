@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '262';
+const VERSION = '263';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4029,6 +4029,7 @@ function selectAlt(i) {
   plan.altPicked = true;
   drawPreview();
   previewSummary(d.note, previewNav.time, previewNav.total);
+  previewWx();
   syncStopBtn();
 }
 
@@ -4151,6 +4152,8 @@ async function computePreview(note) {
     drawPreview();
     $('psum').textContent = msg;
     $('pjamrow').hidden = true;
+    previewWxSeq++;
+    $('pwx').hidden = true;
     hideParkChip();
   };
   syncOk();
@@ -4170,6 +4173,7 @@ async function computePreview(note) {
     drawPreview();
     previewSummary(note, tp.time, tp.total);
     $('pjamrow').hidden = true;
+    previewWx();
     $('qok').disabled = false;
     return;
   }
@@ -4196,6 +4200,7 @@ async function computePreview(note) {
     drawPreview();
     for (const r of routes) r.jams = plan.jams;
     previewSummary(note, previewNav.time, previewNav.total);
+    previewWx();
     $('qok').disabled = false;
     previewJams();
   } catch (e) {
@@ -5150,7 +5155,57 @@ function wxRisk(h, i) {
   if (code === 95) return 'Kans op onweer';
   if (g >= 75) return 'Storm';
   if (p >= 10) return 'Veel regen';
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return 'Sneeuw';
+  if (code === 45 || code === 48) return 'Dichte mist';
   return null;
+}
+// Per waarschuwing: de ingesproken zin en het icoontje (in volgorde van belang)
+const WX_WARN = { 'Kans op gladheid': ['gladheid', 'snowflake'], 'Kans op onweer met hagel': ['hagel', 'cloud-storm'],
+  'Kans op onweer': ['onweer', 'cloud-storm'], 'Storm': ['windstoten', 'wind'], 'Veel regen': ['zware-regen', 'cloud-rain'],
+  'Sneeuw': ['sneeuw', 'cloud-snow'], 'Dichte mist': ['mist', 'mist'] };
+const WX_ORDER = Object.keys(WX_WARN);
+
+// ---------- Weer langs de route ----------
+// Op een paar plekken langs de route het weer op het uur dat je daar langskomt (vertrek nu).
+// Eén vraag aan Open-Meteo voor alle plekken. Uitkomst: [{ what, at }], belangrijkste eerst.
+const routeWxMemo = new WeakMap();
+function routeWx(n) {
+  if (!n || !n.cum || !n.shape || n.shape.length < 2) return Promise.resolve([]);
+  if (routeWxMemo.has(n)) return routeWxMemo.get(n);
+  const fr = n.total > 20000 ? [0, 0.25, 0.5, 0.75, 1] : n.total > 3000 ? [0, 0.5, 1] : [0];
+  const pts = fr.map(f => pointAlong(n, n.total * f).pt);
+  const t0 = Date.now();
+  const q = new URLSearchParams({ latitude: pts.map(p => p[1].toFixed(3)).join(','), longitude: pts.map(p => p[0].toFixed(3)).join(','),
+    timezone: 'auto', forecast_days: 3, hourly: 'temperature_2m,weather_code,precipitation,wind_gusts_10m' });
+  const p = fetch(`${WX_URL}?${q}`).then(r => r.json()).then(res => {
+    const list = Array.isArray(res) ? res : [res], found = new Map();
+    list.forEach((d, k) => {
+      if (!d.hourly) return;
+      const at = new Date(t0 + (n.time || 0) * 1000 * fr[k]);
+      const key = new Date(at.getTime() + (d.utc_offset_seconds || 0) * 1000).toISOString().slice(0, 13) + ':00';
+      const i = d.hourly.time.indexOf(key);
+      const what = i >= 0 && wxRisk(d.hourly, i);
+      if (what && !found.has(what)) found.set(what, { what, at });
+    });
+    return WX_ORDER.filter(w => found.has(w)).map(w => found.get(w));
+  });
+  p.catch(() => routeWxMemo.delete(n));
+  routeWxMemo.set(n, p);
+  return p;
+}
+// Overzicht: één regel met het weer onderweg, alleen als er iets is om op te letten
+let previewWxSeq = 0;
+function previewWx() {
+  const el = $('pwx'), n = previewNav, seq = ++previewWxSeq;
+  el.hidden = true;
+  if (!n) return;
+  routeWx(n).then(list => {
+    if (seq !== previewWxSeq || previewNav !== n || !list.length) return;
+    const [a, b] = list;
+    el.innerHTML = `<i class="ti ti-${WX_WARN[a.what][1]}" aria-hidden="true"></i><span></span>`;
+    el.lastChild.textContent = `${a.what} onderweg` + (b ? ` · ${b.what.replace('Kans op ', '').toLowerCase()}` : '');
+    el.hidden = false;
+  }).catch(() => {});
 }
 // Waarschuwingen in een reeks uren, met van–tot
 function wxAlerts(d, from, to) {
@@ -8126,32 +8181,24 @@ function voiceNav(n, next, d, via) {
   if (step) voicePlay([step[1], clip]);
 }
 // Weer onderweg, in volgorde van belang: de eerste die in de komende uren voorkomt
-function voiceWx(h, i) {
-  const r = wxRisk(h, i) || '', code = h.weather_code[i];
-  if (r === 'Kans op gladheid') return 'gladheid';
-  if (/hagel/.test(r)) return 'hagel';
-  if (r === 'Kans op onweer') return 'onweer';
-  if (r === 'Storm') return 'windstoten';
-  if (r === 'Veel regen') return 'zware-regen';
-  if ([71, 73, 75, 77, 85, 86].includes(code)) return 'sneeuw';
-  if (code === 45 || code === 48) return 'mist';
-  return null;
-}
-const VOICE_WX_ORDER = ['gladheid', 'hagel', 'onweer', 'windstoten', 'zware-regen', 'sneeuw', 'mist'];
 // Meldingen tijdens het navigeren (bij elke positie): parkeren, weer, te hard, GPS terug
+// Weer onderweg: bij vertrek één melding op het scherm (en de stem), één keer per bestemming
+let navWxFor = null;
+function navWx(n) {
+  const dest = state.dest;
+  if (!dest || navWxFor === dest) return;
+  navWxFor = dest;
+  routeWx(n).then(list => {
+    if (!list.length || state.dest !== dest) return;
+    const [a, b] = list;
+    jamToast({ title: `${a.what} onderweg`, sub: b ? `Ook: ${b.what.toLowerCase()}` : `Rond ${fmtClock(a.at)}`, cls: 'warn', icon: WX_WARN[a.what][1], ttl: 10000 });
+    if (voice.on && voice.bufs) voicePlay([WX_WARN[a.what][0]], true);
+  }).catch(() => {});
+}
 function voiceExtras(n, remaining, totalSec) {
   if (!voice.on || !voice.bufs) return;
   if (voice.gpsLost) { voice.gpsLost = false; voicePlay(['gps-terug'], true); }
   const dest = state.dest;
-  // Weer: één keer per bestemming, voor de uren van de rit
-  if (dest && voice.wxFor !== dest && wx.data && wx.data.hourly) {
-    voice.wxFor = dest;
-    const h = wx.data.hourly, i0 = wxNowIdx(wx.data), i1 = i0 + Math.ceil(totalSec / 3600) + 1;
-    const found = new Set();
-    for (let i = Math.max(0, i0); i < Math.min(i1, h.time.length); i++) { const k = voiceWx(h, i); if (k) found.add(k); }
-    const k = VOICE_WX_ORDER.find(x => found.has(x));
-    if (k) voicePlay([k], true);
-  }
   // Betaald parkeren op de bestemming: op zo'n 2 km, één keer per bestemming
   if (dest && n.mode === 'auto' && voice.parkFor !== dest && remaining < 2000 && remaining > 100) {
     voice.parkFor = dest;
@@ -8258,6 +8305,7 @@ function updateNav(p) {
   const remaining = Math.max(0, n.total - n.along);
   renderLegs(n, legSec, totalSec, remaining);
   trafficTick(n);
+  navWx(n);
   voiceExtras(n, remaining, totalSec);
 
   if (remaining < 30) {

@@ -959,6 +959,11 @@ body:has(.wxsheet) .wx, body.planning .wx, body.menuopen .wx, body:has(#bottom-i
 .wxfeel { font-size: 13.5px; color: #6b6b6b; margin-top: 2px; }
 .wxwarn { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; padding: 9px 12px; border-radius: 12px; background: #FFF1E0; color: #A34A00; font-size: 14px; font-weight: 600; }
 .wxwarn .ti { font-size: 18px; }
+.pwx { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto; max-width: 100%; min-width: 0; width: fit-content;
+  padding: 3px 10px; border-radius: 10px; background: #FFF1E0; color: #A34A00; font-size: 14px; font-weight: 600; }
+.pwx[hidden] { display: none; }
+.pwx .ti { font-size: 17px; flex: none; }
+.pwx span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wxtiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
 .wxtile { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 12px 4px 10px; border-radius: 16px; background: #F4F3EF; }
 .wxti { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
@@ -1001,7 +1006,7 @@ body:has(.wxsheet) .wx, body.planning .wx, body.menuopen .wx, body:has(#bottom-i
   .wx .wet, .wxsheet .ti.wet, .wxh .wxp { color: #5EA0FF; }
   .wxfeel, .wxl, .wxs, .wxv small, .wxh { color: #a1a1a6; }
   .wxh b { color: #f2f2f7; }
-  .wxwarn, .wxh.risk { background: #3A2614; color: #FFB066; }
+  .wxwarn, .wxh.risk, .pwx { background: #3A2614; color: #FFB066; }
   .wxtile { background: #2c2c2e; }
   .wxti.wind { background: #1E2F4D; color: #8AB8FF; }
   .wxti.rain { background: #1E2F4D; color: #5EA0FF; }
