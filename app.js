@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '253';
+const VERSION = '254';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1183,6 +1183,8 @@ function refSpan(p) {
   const span = document.createElement('span');
   span.className = 'ref ' + p.cls;
   span.textContent = p.text;
+  // Afritnummer: blauw bordje met een afrit-pijltje ervoor
+  if (p.cls === 'x') span.insertAdjacentHTML('afterbegin', `<i class="ti ${p.left ? 'ti-arrow-ramp-left' : 'ti-arrow-ramp-right'}" aria-hidden="true"></i>`);
   return span;
 }
 
@@ -6547,7 +6549,7 @@ function syncTraffic() {
   for (const id of ['tflow', 'tinc']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
   const b = $('trafficmenu');
   if (b) {
-    b.hidden = $('trafficsep').hidden = !trafficReady() || travelMode !== 'auto';
+    b.hidden = !trafficReady() || travelMode !== 'auto';
     b.setAttribute('aria-checked', String(trafficOn));
   }
 }
@@ -7873,8 +7875,41 @@ function maneuverSub(m) {
   const parts = [];
   if (words.length) parts.push(words.slice(0, 2).join(' / '));
   if (toward && toward.length) parts.push('richting ' + toward.map(e => e.text).slice(0, 2).join(', '));
-  const text = parts.join(' · ') || (refs.length ? '' : m.instruction || '');
-  return { refs, text };
+  const exitNo = m.sign && m.sign.exit_number_elements && m.sign.exit_number_elements[0];
+  const exit = exitNo ? { cls: 'x', text: exitNo.text, left: m.type === 21 || m.type === 19 } : null;
+  const text = parts.join(' · ') || (refs.length || exit ? '' : m.instruction || '');
+  return { refs, text, exit };
+}
+
+// Simpel: korte instructies (pijl en afstand), aan te zetten in het menu
+let simpleNav = false;
+try { simpleNav = localStorage.getItem('simpleNav') === '1'; } catch (e) { /* geen opslag */ }
+function syncSimple() {
+  $('simplemenu').setAttribute('aria-checked', String(simpleNav));
+  $('instr').classList.toggle('simple', simpleNav);
+}
+$('simplemenu').addEventListener('click', e => {
+  e.stopPropagation();
+  simpleNav = !simpleNav;
+  try { localStorage.setItem('simpleNav', simpleNav ? '1' : '0'); } catch (e2) { /* geen opslag */ }
+  syncSimple();
+  toggleMapMenu(false);
+  if (state.nav && state.fix) updateNav([state.fix.lon, state.fix.lat]);
+});
+syncSimple();
+
+// Hoofdregel: tekst, en bij Simpel rechts één bordje (afrit, A- of N-weg, of rotonde-afslag)
+function setInstrTitle(text, badge) {
+  const t = document.createElement('span');
+  t.textContent = text;
+  const kids = [t];
+  if (badge && badge.cls === 'rbt') {
+    const b = document.createElement('span');
+    b.className = 'rbt';
+    b.textContent = badge.text;
+    kids.push(b);
+  } else if (badge) kids.push(refSpan(badge));
+  $('instr-title').replaceChildren(...kids);
 }
 
 function setInstrSub(sub) {
@@ -7883,7 +7918,7 @@ function setInstrSub(sub) {
   const t = document.createElement('span');
   t.className = 't';
   t.textContent = sub.text;
-  el.replaceChildren(...sub.refs.map(refSpan), t);
+  el.replaceChildren(...[sub.exit, ...sub.refs].filter(Boolean).map(refSpan), t);
 }
 
 function updateNav(p) {
@@ -7947,9 +7982,25 @@ function updateNav(p) {
   const via = isDest && next.leg < n.legs.length - 1;
   $('instr-icon').className = 'ti ' + (via ? 'ti-map-pin' : icon);
   const what = via ? 'Tussenstop' : 'Bestemming';
-  if (d < 30) $('instr-title').textContent = isDest ? what + ' bereikt' : 'Nu ' + verb;
-  else $('instr-title').textContent = isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`;
-  setInstrSub(via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next));
+  const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
+  if (simpleNav) {
+    // Pijl en afstand; rechts het afritnummer, anders een A- of N-weg, of de afslag op de rotonde.
+    // De E-weg en straat of richting blijven op de regel eronder.
+    let badge = null;
+    if (typeof sub === 'object') {
+      badge = sub.exit || sub.refs.find(r => r.cls === 'a') || sub.refs.find(r => r.cls === 'n') || null;
+      if (!badge && next.type === 26 && next.roundabout_exit_count) badge = { cls: 'rbt', text: String(next.roundabout_exit_count) };
+      setInstrTitle(d < 30 ? 'Nu' : fmtDist(d), badge);
+      setInstrSub({ refs: sub.refs.filter(r => r !== badge && r.cls === 'e'), text: sub.text });
+    } else {
+      setInstrTitle(d < 30 ? 'Nu' : fmtDist(d));
+      setInstrSub(sub);
+    }
+    return;
+  }
+  if (d < 30) setInstrTitle(isDest ? what + ' bereikt' : 'Nu ' + verb);
+  else setInstrTitle(isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`);
+  setInstrSub(sub);
 }
 
 // ---------- Demo-modus (?demo=1): rijdt zelf over de route ----------

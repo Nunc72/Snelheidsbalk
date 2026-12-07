@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=253">
+<link rel="stylesheet" href="style.css?v=254">
 </head>
 <body>
 <div id="map"></div>
@@ -120,8 +120,9 @@
         <button type="button" role="menuitemradio" data-kind="satellite"><i class="ti ti-photo" aria-hidden="true"></i>Satelliet</button>
         <div class="mmsep" id="parksep" hidden></div>
         <button type="button" role="menuitem" id="parkmenu" hidden><span class="psq">P</span>Parkeervergunning<span class="cnt" id="parkcnt"></span></button>
-        <div class="mmsep" id="trafficsep" hidden></div>
-        <button type="button" role="menuitemcheckbox" id="trafficmenu" hidden><i class="ti ti-traffic-lights" aria-hidden="true"></i>Verkeer<span class="tsw" aria-hidden="true"></span></button>
+        <div class="mmsep" id="trafficsep"></div>
+        <button type="button" role="menuitemcheckbox" class="swrow" id="trafficmenu" hidden><i class="ti ti-traffic-lights" aria-hidden="true"></i>Verkeer<span class="tsw" aria-hidden="true"></span></button>
+        <button type="button" role="menuitemcheckbox" class="swrow" id="simplemenu" aria-checked="false"><i class="ti ti-arrow-big-left-lines" aria-hidden="true"></i>Simpel<span class="tsw" aria-hidden="true"></span></button>
         <div class="mmsep"></div>
         <button type="button" role="menuitem" id="backupmenu"><i class="ti ti-cloud-upload" aria-hidden="true"></i>Back-up</button>
         <div class="trailleg" id="trailleg" hidden>
@@ -204,11 +205,11 @@
     <p>Zet je telefoon in een houder en laat een bijrijder de app bedienen.</p>
     <button id="startbtn">Start</button>
     <button type="button" id="startrestore" hidden><i class="ti ti-clipboard" aria-hidden="true"></i>Herstel-link plakken</button>
-    <p class="small">De app vraagt om je locatie en houdt het scherm aan zolang hij open staat.</p>
+    <p class="small">De app vraagt om je locatie en houdt het scherm aan tijdens het navigeren.</p>
   </div>
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=253"></script>
+<script src="app.js?v=254"></script>
 </body>
 </html>

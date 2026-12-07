@@ -817,12 +817,12 @@ body.trailview #bottom-idle, body.trailview #recenter { visibility: hidden; }
 .pjam.jam { color: #C62828; }
 .pjam.off { color: #8a8a8a; }
 .eta .late { font-size: 14px; font-weight: 600; color: #C62828; margin-left: 3px; vertical-align: 2px; }
-#trafficmenu .tsw { margin-left: auto; margin-right: -2px; padding-left: 0; width: 38px; height: 22px; flex: none; border-radius: 11px; background: #D1D1D6; position: relative; transition: background .15s; }
-#trafficmenu .tsw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+.mapmenu .swrow .tsw { margin-left: auto; margin-right: -2px; padding-left: 0; width: 38px; height: 22px; flex: none; border-radius: 11px; background: #D1D1D6; position: relative; transition: background .15s; }
+.mapmenu .swrow .tsw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff;
   box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: left .15s; }
-#trafficmenu[aria-checked="true"] .tsw { background: #34C759; }
-#trafficmenu[aria-checked="true"] .tsw::after { left: 18px; }
-#trafficmenu { gap: 10px; padding-right: 10px; }
+.mapmenu .swrow[aria-checked="true"] .tsw { background: #34C759; }
+.mapmenu .swrow[aria-checked="true"] .tsw::after { left: 18px; }
+.mapmenu .swrow { gap: 10px; padding-right: 10px; }
 /* File-informatie voor deze rit: alleen als je hem aanzet (kost TomTom-tegoed) */
 .pjamsw { display: flex; align-items: center; flex: none; padding: 4px 2px; }
 .pjamsw .tsw { width: 34px; height: 20px; flex: none; border-radius: 10px; background: #D1D1D6; position: relative; transition: background .15s; }
@@ -830,8 +830,8 @@ body.trailview #bottom-idle, body.trailview #recenter { visibility: hidden; }
   box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: left .15s; }
 .pjamsw[aria-checked="true"] .tsw { background: #34C759; }
 .pjamsw[aria-checked="true"] .tsw::after { left: 16px; }
-#trafficmenu[aria-checked="true"], #trafficmenu[aria-checked="true"] .ti { color: inherit; font-weight: inherit; }
-#trafficmenu[aria-checked="true"] .ti { color: #6b6b6b; }
+.mapmenu .swrow[aria-checked="true"], .mapmenu .swrow[aria-checked="true"] .ti { color: inherit; font-weight: inherit; }
+.mapmenu .swrow[aria-checked="true"] .ti { color: #6b6b6b; }
 .jtoast { bottom: calc(env(safe-area-inset-bottom) + 24px + var(--bottomh, 108px) + var(--ptoasth, 0px)); }
 .jtoast.warn { background: #F08C00; color: #fff; }
 .jtoast.warn .ts { color: #fff; opacity: .92; }
@@ -856,9 +856,9 @@ body.trailview #bottom-idle, body.trailview #recenter { visibility: hidden; }
 @media (prefers-color-scheme: dark) {
   .pjam { color: #c7c7cc; }
   .pjam.jam, .eta .late { color: #FF6369; }
-  #trafficmenu .tsw { background: #48484A; }
+  .mapmenu .swrow .tsw { background: #48484A; }
   .pjamsw:not([aria-checked="true"]) .tsw { background: #48484A; }
-  #trafficmenu[aria-checked="true"] .ti { color: #8e8e93; }
+  .mapmenu .swrow[aria-checked="true"] .ti { color: #8e8e93; }
   .jbig { background: #3A1D1F; }
   .jbig .v, .jlist .v2 { color: #FF6369; }
   .jbig .s { color: #c7c7cc; }
@@ -1056,3 +1056,14 @@ body.driving .wx { opacity: 0; pointer-events: none; }
   .wxtile.hail .wxl, .wxtile.hail .wxs, .wxtile.hail .wxv { color: #FFB066; }
   .ti.wxhail { color: #FF9A4D; }
 }
+
+/* v254: Simpel: grote afstand met één bordje rechts; afritnummer als blauw bordje */
+.ref.x { background: #1D4F9C; color: #fff; display: inline-flex; align-items: center; gap: 2px; }
+.ref.x .ti { font-size: 1.15em; margin: -2px 0; }
+.instr .ref .ti { font-size: 1.15em; }
+.instr-title { display: flex; align-items: center; gap: 8px; }
+.instr.simple .instr-text { flex: 1; }
+.instr.simple .instr-title { font-size: 28px; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; }
+.instr.simple .instr-title > .ref, .instr.simple .instr-title > .rbt { margin-left: auto; }
+.instr.simple .instr-title > .ref { font-size: 18px; padding: 5px 7px 4px; }
+.rbt { flex: none; width: 30px; height: 30px; border: 2px solid #fff; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; }
