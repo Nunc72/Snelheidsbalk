@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '260';
+const VERSION = '261';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4240,6 +4240,8 @@ function confirmPreview() {
   state.dest = dest;
   state.nav = nav;
   nav.legIdx = 0;
+  // Nieuwe route: de spraak praat weer (uitzetten geldt voor één rit)
+  if (!same) voice.muted = false;
   shownLeg = -1;
   state.lastRouteAt = Date.now();
   if (DEMO) demo.along = 0;
@@ -7513,6 +7515,8 @@ async function reroute() {
 function stopRoute(stay = false) {
   state.nav = null;
   voiceStop();
+  voice.muted = false;
+  $('voicemute').hidden = true;
   syncWake();
   $('injam').hidden = true;
   hideJamToast();
@@ -8029,7 +8033,7 @@ const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechtsaf
   17: 'rechtdoor-aanhouden', 18: 'oprit-rechts', 19: 'oprit-links', 20: 'afrit-rechts', 21: 'afrit-links',
   22: 'rechtdoor-aanhouden', 23: 'rechts-aanhouden', 24: 'links-aanhouden', 25: 'invoegen', 37: 'invoegen', 38: 'invoegen',
   28: 'veerpont', 29: 'veerpont-verlaten' };
-const voice = { on: false, ac: null, bufs: null, loading: null, playing: [], endAt: 0, msgEnd: 0, said: new WeakMap(),
+const voice = { on: false, muted: false, revealT: 0, ac: null, bufs: null, loading: null, playing: [], endAt: 0, msgEnd: 0, said: new WeakMap(),
   parkFor: null, wxFor: null, overSince: 0, fastAt: 0, gpsLost: false, visibleAt: Date.now() };
 try { voice.on = localStorage.getItem('voice') === '1'; } catch (e) { /* geen opslag */ }
 // Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
@@ -8054,7 +8058,7 @@ function voiceStop() {
 // Zinnen achter elkaar, met een heel kort pauzetje. Een nieuwe instructie onderbreekt een vorige
 // instructie; een melding (queue) wacht tot de vorige zin klaar is, en een instructie wacht op een melding.
 function voicePlay(keys, queue = false) {
-  if (!voice.on || !voice.ac || !voice.bufs) return;
+  if (!voice.on || voice.muted || !voice.ac || !voice.bufs) return;
   if (voice.ac.state !== 'running') voice.ac.resume();
   const busy = voice.playing.length && voice.endAt > voice.ac.currentTime;
   const msg = queue;
@@ -8178,8 +8182,26 @@ setInterval(() => {
 }, 5000);
 // Afstand als woorden: de ingesproken afstand die net onder m ligt
 const voiceDist = m => (VOICE_DIST.find(([d]) => d <= m * 1.05) || [])[1];
+// Knopje linksonder: alleen tijdens het navigeren met Spraak aan, en pas na een tik op de kaart (5 seconden)
+function syncMute(reveal = false) {
+  const b = $('voicemute');
+  clearTimeout(voice.revealT);
+  const show = !!(state.nav && voice.on && (reveal || !b.hidden));
+  b.hidden = !show;
+  b.classList.toggle('off', voice.muted);
+  b.querySelector('.ti').className = 'ti ' + (voice.muted ? 'ti-volume-off' : 'ti-volume');
+  b.setAttribute('aria-label', voice.muted ? 'Spraak aan' : 'Spraak uit');
+  if (show) voice.revealT = setTimeout(() => { b.hidden = true; }, 5000);
+}
+$('voicemute').addEventListener('click', () => {
+  voice.muted = !voice.muted;
+  if (voice.muted) voiceStop(); else voiceWake();
+  syncMute(true);
+});
+map.on('click', () => { if (state.nav && voice.on) syncMute(true); });
 function syncVoice() {
   $('voicemenu').setAttribute('aria-checked', String(voice.on));
+  if (!voice.on) $('voicemute').hidden = true;
   if (voice.on) { voiceWake(); voiceLoad(); } else voiceStop();
 }
 $('voicemenu').addEventListener('click', e => {

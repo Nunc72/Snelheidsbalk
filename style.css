@@ -341,6 +341,9 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
   display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 10px rgba(0,0,0,.18);
 }
 .recenter .ti { font-size: 26px; }
+/* Spraak even uit tijdens de rit: linksonder, zichtbaar na een tik op de kaart */
+.recenter.voicemute { right: auto; left: 16px; }
+.voicemute.off { color: #8e8e93; }
 .recenter { transition: bottom .3s ease; }
 
 /* Rechtsboven op de kaart: kaartsoort en kompas, zonder achtergrond (zelfde plek als bij zoeken op kaart) */
