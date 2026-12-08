@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '271';
+const VERSION = '272';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -809,10 +809,12 @@ function addRouteLayers(m, coords) {
 // ---------- Treinstations: per stad het hoofdstation al uitgezoomd, de rest dichterbij ----------
 // De lijst komt van tools/stations.py (Trainline, heel Europa); alleen spoor, geen tram- of bushaltes.
 let stationData = null;
-// [naam, lat, lon, rang, land]; rang 0 = hoofdstation, 1 = enige station van de plaats, 2 = ander station in de stad
-const loadStations = () => stationData ||= fetch('stations.json').then(r => r.json()).catch(() => { stationData = null; return []; });
+// [naam, lat, lon, rang, land, voorrang]; rang 0 = hoofdstation, 1 = enige station van de plaats, 2 = ander station
+// in de stad, 3 = een van de grote kopstations (Parijs), allemaal te zien en met voorrang voor de naam
+// Met het versienummer erbij: een nieuwe lijst komt meteen binnen, niet pas bij de volgende start
+const loadStations = () => stationData ||= fetch(`stations.json?v=${VERSION}`).then(r => r.json()).catch(() => { stationData = null; return []; });
 const stationsFC = () => loadStations().then(list => ({ type: 'FeatureCollection',
-  features: list.map(([name, lat, lon, rank]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name, rank } })) }));
+  features: list.map(([name, lat, lon, rank, , prio = 0]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name, rank, prio } })) }));
 // Dichte iconen (Material Icons, Apache 2.0): de voorkant van een trein en een vliegtuig, in de kleur
 // van de namen en met een rand zoals de namen (2x scherp)
 const ICON_PATHS = {
@@ -823,6 +825,22 @@ function iconImage(id, dark) {
   const c = document.createElement('canvas');
   c.width = c.height = 36;
   const g = c.getContext('2d');
+  // Metro: een afgerond vierkantje met een M, in dezelfde kleuren als het treinicoon
+  if (id === 'metro') {
+    g.beginPath();
+    g.roundRect(5, 5, 26, 26, 6);
+    g.lineWidth = 3;
+    g.strokeStyle = dark ? 'rgba(35,38,43,0.9)' : 'rgba(255,255,255,0.95)';
+    g.stroke();
+    g.fillStyle = dark ? '#C9CDD4' : '#4E5866';
+    g.fill();
+    g.fillStyle = dark ? '#23262B' : '#fff';
+    g.font = 'bold 19px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('M', 18, 19.5);
+    return g.getImageData(0, 0, 36, 36);
+  }
   g.translate(3, 3);
   g.scale(1.25, 1.25);
   const path = new Path2D(ICON_PATHS[id]);
@@ -848,7 +866,7 @@ function addStationLayers(m) {
     stationsFC().then(fc => { if (m.getSource('stations')) m.getSource('stations').setData(fc); });
     airportsFC().then(fc => { if (m.getSource('airportpts')) m.getSource('airportpts').setData(fc); });
   });
-  for (const id of ['station', 'plane']) if (!m.hasImage(id)) m.addImage(id, iconImage(id, dark), { pixelRatio: 2 });
+  for (const id of ['station', 'plane', 'metro']) if (!m.hasImage(id)) m.addImage(id, iconImage(id, dark), { pixelRatio: 2 });
   m.addSource('iconsel', { type: 'geojson', data: EMPTY_FC });
   const paint = dark ? { 'text-color': '#B9BCC3', 'text-halo-color': 'rgba(35,38,43,0.9)', 'text-halo-width': 1.5 }
     : { 'text-color': '#4E5866', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.5 };
@@ -863,14 +881,32 @@ function addStationLayers(m) {
   [[0, 9, 'Noto Sans Bold', 1], [1, 11, 'Noto Sans Regular', 0.85], [2, 12, 'Noto Sans Regular', 0.85]].forEach(([rank, minzoom, font, size]) =>
     m.addLayer({ id: 'stations-' + rank, type: 'symbol', source: 'stations', minzoom, filter: ['==', ['get', 'rank'], rank],
       layout: layout('station', font, size), paint }));
+  // Metrostations uit de kaarttegels zelf (in elke stad), kleiner en pas vanaf zoom 14; namen vanaf 15.
+  // Een station met meerdere ingangen of lijnen staat er een paar keer in: die vallen over elkaar weg.
+  m.addLayer({ id: 'metro', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 14,
+    filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'subway']],
+    layout: { ...layout('metro', 'Noto Sans Regular', 0.78), 'text-field': ['step', ['zoom'], '', 15, ['get', 'name']], 'text-size': 10.5,
+      'text-offset': [0, 0.7], 'symbol-sort-key': ['get', 'rank'] }, paint }, 'stations-0');
   // Luchthavens boven de stations: ligt er een station vlak naast (Schiphol), dan wint de luchthaven
   [[0, 7], [1, 10]].forEach(([rank, minzoom]) => m.addLayer({ id: 'airports-' + rank, type: 'symbol', source: 'airportpts', minzoom,
     filter: ['==', ['get', 'rank'], rank], layout: layout('plane', 'Noto Sans Bold', 1), paint }));
+  // De grote kopstations (Parijs) bovenop: de iconen altijd, ook vlak naast elkaar; de namen schuiven
+  // naar boven, onder of opzij, en Gare du Nord en Gare de Lyon gaan voor
+  // Twee lagen: de iconen in omgekeerde volgorde (Gare du Nord als laatste getekend, dus bovenop) en de
+  // namen apart, waar Gare du Nord juist als eerste een plek krijgt
+  const termini = { ...text('Noto Sans Bold'), 'text-field': ['step', ['zoom'], '', ICON_NAMES_Z, ['get', 'name']],
+    'symbol-sort-key': ['get', 'prio'], 'text-variable-anchor': ['bottom', 'top', 'right', 'left'], 'text-radial-offset': 1.05 };
+  delete termini['text-anchor'];
+  delete termini['text-offset'];
+  m.addLayer({ id: 'stations-3', type: 'symbol', source: 'stations', minzoom: 9, filter: ['==', ['get', 'rank'], 3],
+    layout: { 'icon-image': 'station', 'icon-allow-overlap': true, 'symbol-sort-key': ['-', 0, ['get', 'prio']] }, paint });
+  m.addLayer({ id: 'stations-3-label', type: 'symbol', source: 'stations', minzoom: ICON_NAMES_Z, filter: ['==', ['get', 'rank'], 3],
+    layout: termini, paint });
   m.addLayer({ id: 'iconsel', type: 'symbol', source: 'iconsel', maxzoom: ICON_NAMES_Z,
     layout: { 'text-field': ['get', 'name'], 'text-allow-overlap': true, 'text-ignore-placement': true, ...text('Noto Sans Bold') }, paint });
 }
 const ICON_NAMES_Z = 11;
-const ICON_LAYERS = ['airports-0', 'airports-1', 'stations-0', 'stations-1', 'stations-2'];
+const ICON_LAYERS = ['airports-0', 'airports-1', 'stations-0', 'stations-1', 'stations-2', 'stations-3', 'stations-3-label'];
 // Tik op een station of luchthaven (uitgezoomd, zonder naam): de naam verschijnt eronder. Een tik ernaast haalt hem weg.
 // e.iconTap: de andere tikken op de kaart (planner inklappen) laten deze tik dan met rust.
 map.on('click', e => {
@@ -902,7 +938,7 @@ async function stationsNear(at, want) {
   const dLat = 0.25, dLon = dLat / Math.cos(rad(at.lat));
   const d = (lat, lon) => dist([at.lon, at.lat], [lon, lat]);
   const trains = list.filter(s => Math.abs(s[1] - at.lat) < dLat && Math.abs(s[2] - at.lon) < dLon)
-    .map(([name, lat, lon, rank]) => ({ lat, lon, title: name, sub: rank === 0 ? 'Hoofdstation' : 'Treinstation', name, d: d(lat, lon) }))
+    .map(([name, lat, lon, rank]) => ({ lat, lon, title: name, sub: rank === 0 || rank === 3 ? 'Hoofdstation' : 'Treinstation', name, d: d(lat, lon) }))
     .filter(p => p.d <= 25000);
   const planes = Object.entries(a).map(([code, [name, city, , lat, lon]]) => ({ lat, lon, title: name, sub: `Luchthaven · ${code}`,
     name: [name, city].filter(Boolean).join(', '), d: d(lat, lon), icon: 'mi-plane' })).filter(p => p.d <= 50000)

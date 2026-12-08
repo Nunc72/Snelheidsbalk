@@ -10,6 +10,7 @@ Stations met hetzelfde eerste woord dicht bij elkaar horen bij één stad.
   rang 0: hoofdstation van een stad (Utrecht Centraal), al uitgezoomd te zien
   rang 1: het enige station van een plaats (Bunnik)
   rang 2: de andere stations in een stad (Utrecht Zuilen), pas dichterbij
+  rang 3: een van de grote kopstations van een stad uit TERMINI (Parijs), met erachter de voorrang
 
 Gebruik: python3 tools/stations.py [stations.json]
 """
@@ -27,6 +28,11 @@ SOURCE = 'https://raw.githubusercontent.com/trainline-eu/stations/master/station
 MAIN = re.compile(r'\b(Centraal|Central|Centrale|Centrala|Centralna|Hbf|Hauptbahnhof|Hlavní nádraží|Hlavná stanica|Główny|Termini)\b', re.I)
 
 
+# Steden met meerdere grote kopstations en geen Centraal/Hbf: die krijgen rang 3, worden allemaal
+# getoond (ook vlak naast elkaar) en de volgorde hier is de voorrang voor de namen.
+# De data zegt dit niet betrouwbaar (Trainline wijst er maar één aan), dus een korte lijst.
+TERMINI = {'Paris': ['Paris Gare du Nord', 'Paris Gare de Lyon', 'Paris Montparnasse', 'Paris St-Lazare',
+                     'Paris Gare de l’Est', 'Paris Austerlitz', 'Paris Bercy Bourgogne-Pays d’Auvergne']}
 # Vervoerders die alleen bussen boeken; daar telt een station niet als treinstation
 BUS = {'busbud', 'distribusion', 'flixbus'}
 
@@ -77,6 +83,10 @@ def main(out):
             main = next((s for s in g if s[3]), None) or next((s for s in g if s[0] == city), None) \
                 or next((s for s in g if MAIN.search(s[0])), None)
             for s in g:
+                if city in TERMINI:
+                    order = TERMINI[city]
+                    out_list.append(s[:3] + [3, s[4], order.index(s[0]) if s[0] in order else len(order)])
+                    continue
                 out_list.append(s[:3] + [0 if s is main else 2 if main else 1, s[4]])
     out_list.sort(key=lambda s: s[3])
     with open(out, 'w', encoding='utf-8') as f:
