@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '265';
+const VERSION = '266';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5156,7 +5156,9 @@ function wxRisk(h, i) {
   if (g >= 75) return 'Storm';
   if (p >= 10) return 'Veel regen';
   if ([71, 73, 75, 77, 85, 86].includes(code)) return 'Sneeuw';
-  if (code === 45 || code === 48) return 'Dichte mist';
+  // Mist pas bij minder dan 200 m zicht (zoals het KNMI); 'mist' van het weermodel is al alles onder 1 km
+  const vis = h.visibility ? h.visibility[i] : null;
+  if ((code === 45 || code === 48) && vis != null && vis < 200) return 'Dichte mist';
   return null;
 }
 // Per waarschuwing: de ingesproken zin en het icoontje (in volgorde van belang)
@@ -5168,7 +5170,7 @@ const WX_ORDER = Object.keys(WX_WARN);
 const WX_MEANS = { 'Kans op gladheid': 'Vorst met neerslag of ijzel: wegen en fietspaden kunnen glad zijn',
   'Kans op onweer met hagel': 'Onweersbuien met hagel en harde windstoten', 'Kans op onweer': 'Onweersbuien, vaak met harde windstoten',
   'Storm': 'Windstoten van 75 km/u of harder', 'Veel regen': '10 mm of meer in een uur: kans op water op de weg',
-  'Sneeuw': 'Sneeuwval: minder zicht en kans op een witte weg', 'Dichte mist': 'Zicht vaak minder dan 1 km' };
+  'Sneeuw': 'Sneeuwval: minder zicht en kans op een witte weg', 'Dichte mist': 'Zicht minder dan 200 meter' };
 // Bubbeltje met uitleg, boven (of onder) het getikte element; een volgende tik of scrollen sluit het
 function wxTip(anchor, lines) {
   document.querySelectorAll('.wxtip').forEach(t => t.remove());
@@ -5206,7 +5208,7 @@ function routeWx(n) {
   const pts = fr.map(f => pointAlong(n, n.total * f).pt);
   const t0 = Date.now();
   const q = new URLSearchParams({ latitude: pts.map(p => p[1].toFixed(3)).join(','), longitude: pts.map(p => p[0].toFixed(3)).join(','),
-    timezone: 'auto', forecast_days: 3, hourly: 'temperature_2m,weather_code,precipitation,wind_gusts_10m' });
+    timezone: 'auto', forecast_days: 3, hourly: 'temperature_2m,weather_code,precipitation,wind_gusts_10m,visibility' });
   const p = fetch(`${WX_URL}?${q}`).then(r => r.json()).then(res => {
     const list = Array.isArray(res) ? res : [res], found = new Map();
     list.forEach((d, k) => {
@@ -5256,14 +5258,14 @@ function wxNowIdx(d) { const i = d.hourly.time.indexOf(d.current.time.slice(0, 1
 const WX_DEMO = new URLSearchParams(location.search).has('wxdemo');
 function wxDemo(d) {
   const h = d.hourly, i = wxNowIdx(d), set = (k, f) => { if (h.time[i + k]) f(i + k); };
-  [1, 2, 3].forEach(k => set(k, j => { h.weather_code[j] = 45; }));
+  [1, 2, 3].forEach(k => set(k, j => { h.weather_code[j] = 45; h.visibility[j] = 150; }));
   set(5, j => { h.weather_code[j] = 66; h.temperature_2m[j] = -1; h.precipitation[j] = 0.4; });
   set(8, j => { h.wind_gusts_10m[j] = 88; });
   set(10, j => { h.weather_code[j] = 95; });
   set(12, j => { h.precipitation[j] = 14; h.weather_code[j] = 65; });
   set(14, j => { h.weather_code[j] = 96; });
   set(17, j => { h.weather_code[j] = 73; h.temperature_2m[j] = 2; });
-  set(40, j => { h.weather_code[j] = 45; });
+  set(40, j => { h.weather_code[j] = 45; h.visibility[j] = 120; });
   set(64, j => { h.wind_gusts_10m[j] = 95; });
   if (d.daily.precipitation_sum[4] != null) d.daily.precipitation_sum[4] = 31;
 }
@@ -5276,7 +5278,7 @@ async function wxFetch() {
   try {
     const q = new URLSearchParams({ latitude: c[1].toFixed(3), longitude: c[0].toFixed(3), timezone: 'auto', forecast_days: 7,
       current: 'temperature_2m,apparent_temperature,weather_code,is_day,precipitation,snowfall,wind_speed_10m,wind_gusts_10m,wind_direction_10m,uv_index',
-      hourly: 'temperature_2m,weather_code,precipitation,wind_gusts_10m,is_day',
+      hourly: 'temperature_2m,weather_code,precipitation,wind_gusts_10m,is_day,visibility',
       daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,showers_sum,snowfall_sum,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant' });
     const d = await (await fetch(`${WX_URL}?${q}`)).json();
     if (!d.current) throw new Error(d.reason || 'geen weer');
