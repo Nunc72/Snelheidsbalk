@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '274';
+const VERSION = '275';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -819,6 +819,8 @@ const stationsFC = () => loadStations().then(list => ({ type: 'FeatureCollection
 // van de namen en met een rand zoals de namen (2x scherp)
 const ICON_PATHS = {
   station: 'M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h2.23l2-2H14l2 2h2v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-7H6V6h5v4zm2 0V6h5v4h-5zm3.5 7c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z',
+  // Metro: een afgerond vierkant met een uitgespaarde M (evenodd, zie iconHtml)
+  metro: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 17h2.2v-6.3L12 15l2.8-4.3V17H17V7h-2.6L12 11 9.6 7H7z',
   plane: 'M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
 };
 function iconImage(id, dark) {
@@ -944,6 +946,7 @@ function metroClear() {
 }
 function metroClose() {
   $('mcard').hidden = true;
+  document.body.classList.remove('metroview');
   metroAt = null;
   metroClear();
 }
@@ -953,6 +956,15 @@ $('mcard').querySelector('.px').addEventListener('click', e => { e.stopPropagati
 $('mcard').addEventListener('click', () => { if ($('mcard').classList.contains('low')) metroLow(false); });
 map.on('movestart', e => { if (e.originalEvent && !$('mcard').hidden) metroLow(true); });
 
+// Uit Dichtbij: zoeken dicht, de kaart naar het station en het kaartje open
+function metroGo(p) {
+  closeSearch();
+  stopFollowing();
+  metroClear();
+  metroOpen(p.name, p.lat, p.lon);
+  // Het station midden in het stuk kaart boven het kaartje
+  map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(15, map.getZoom()), offset: [0, -($('mcard').offsetHeight + 12) / 2], duration: 700 });
+}
 async function metroOpen(name, lat, lon) {
   const card = $('mcard');
   metroAt = { lat, lon };
@@ -960,6 +972,8 @@ async function metroOpen(name, lat, lon) {
   card.querySelector('.mbubbles').replaceChildren();
   card.querySelector('.mdesc').hidden = true;
   card.hidden = false;
+  // Het kaartje staat in plaats van het zoekkaartje (net als bij een wandelpad), tot het kruisje
+  document.body.classList.add('metroview');
   metroLow(false);
   const data = await loadMetro();
   if (metroAt?.lat !== lat || metroAt?.lon !== lon) return;
@@ -1016,7 +1030,7 @@ async function metroShow(i, line, data) {
     // De hele lijn in beeld boven het kaartje, maar niet verder uit dan zoom 10.5
     const all = segs.flat();
     const b = all.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
-    const pad = { top: 80, bottom: $('mcard').offsetHeight + 40 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottomh')) || 108), left: 30, right: 30 };
+    const pad = { top: 80, bottom: $('mcard').offsetHeight + 40, left: 30, right: 30 };
     const cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, maxZoom: 14 });
     // Midden van de lijn, opgeschoven naar het vrije stuk boven het kaartje
     if (cam) map.easeTo({ center: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], zoom: Math.max(10.5, cam.zoom), bearing: map.getBearing(),
@@ -1071,8 +1085,8 @@ async function stationMatches(v) {
 }
 // Stations rond een punt voor In de buurt, dichtstbij eerst (tot 25 km)
 // Met de luchthavens tot 50 km erbij (hooguit drie), met hun eigen icoon
-async function stationsNear(at, want) {
-  const [list, { a }] = await Promise.all([loadStations(), loadAirports()]);
+async function stationsNear(at, want, withMetro = false) {
+  const [list, { a }, md] = await Promise.all([loadStations(), loadAirports(), withMetro ? loadMetro() : null]);
   const dLat = 0.25, dLon = dLat / Math.cos(rad(at.lat));
   const d = (lat, lon) => dist([at.lon, at.lat], [lon, lat]);
   const trains = list.filter(s => Math.abs(s[1] - at.lat) < dLat && Math.abs(s[2] - at.lon) < dLon)
@@ -1083,12 +1097,23 @@ async function stationsNear(at, want) {
     .sort((x, y) => x.d - y.d).slice(0, 3);
   // De luchthavens altijd erbij, ook als er meer stations dichterbij liggen
   const n = Math.max(want, 10);
-  return [...trains.sort((x, y) => x.d - y.d).slice(0, n - planes.length), ...planes].sort((x, y) => x.d - y.d);
+  const nearTrains = trains.sort((x, y) => x.d - y.d).slice(0, n - planes.length);
+  if (!md) return [...nearTrains, ...planes].sort((x, y) => x.d - y.d);
+  // Metro eerst (de vijf dichtstbij, binnen 5 km, één per naam), dan trein en vliegveld; zo staat het ook in de tab
+  const seen = new Set(), metro = md.s.filter(st => st[3] && Math.abs(st[0] - at.lat) < 0.05 && Math.abs(st[1] - at.lon) < 0.08)
+    .map(st => ({ st, d: d(st[0], st[1]) })).filter(m => m.d <= 5000).sort((x, y) => x.d - y.d)
+    .filter(m => !seen.has(m.st[3]) && seen.add(m.st[3])).slice(0, 5)
+    .map(({ st, d: dd }) => {
+      const refs = metroLinesAt(md, st[0], st[1]).map(i => md.l[i][0]);
+      return { lat: st[0], lon: st[1], title: st[3], name: st[3], d: dd, icon: 'mi-metro', metro: true,
+        sub: refs.length ? `Metro · ${refs.length > 1 ? 'lijnen' : 'lijn'} ${refs.join(', ')}` : 'Metrostation' };
+    });
+  return [...metro, ...nearTrains, ...planes];
 }
 
 // Dezelfde iconen als op de kaart (trein, vliegtuig); 'mi-…' is zo'n eigen icoon, de rest komt uit de iconenset
 const iconHtml = icon => (icon.startsWith('mi-')
-  ? `<svg class="ti mi" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON_PATHS[icon.slice(3)]}"/></svg>`
+  ? `<svg class="ti mi" viewBox="0 0 24 24" aria-hidden="true"><path${icon === 'mi-metro' ? ' fill-rule="evenodd"' : ''} d="${ICON_PATHS[icon.slice(3)]}"/></svg>`
   : `<i class="ti ${icon}" aria-hidden="true"></i>`);
 
 // Een streepje voor de conceptroute: een effen blauw rechthoekje (2x scherp), in de lijnrichting
@@ -2059,7 +2084,8 @@ const NEAR = {
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema'],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
   // Treinstations uit de eigen stationslijst (geen tram- of bushaltes), zie stationsNear
-  train: { label: 'Trein', icon: 'mi-station', tags: {} },
+  // Bij Dichtbij ook de vijf dichtstbijzijnde metrostations (metro.json), vóór de treinen en luchthavens
+  train: { label: 'Station', icon: 'mi-station', tags: {} },
   // Wandelpaden uit OpenStreetMap (Waymarked Trails), zie showWalkNear
   walk: { label: 'Wandel', icon: 'ti-trekking', tags: {} },
 };
@@ -2287,7 +2313,7 @@ function nearList(cat, at, want = 5) {
   const key = cat + '|' + want + '|' + at.lat.toFixed(3) + '|' + at.lon.toFixed(3) + (cat === 'charging' ? '|' + Math.floor(Date.now() / NDW_FRESH) : '');
   if (!nearMemo.has(key)) {
     nearMemo.set(key, (async () => {
-      if (cat === 'train') return stationsNear(at, want);
+      if (cat === 'train') return stationsNear(at, want, want >= 25);
       // Laadpalen: die van NDW (met vrij of bezet) én die van de kaart. NDW mist er veel,
       // bijvoorbeeld alle openbare laadpalen van de gemeente Amsterdam.
       if (cat === 'charging') {
@@ -2462,7 +2488,12 @@ function nearItem(p, cat) {
   li.querySelector('.dist').textContent = p.extra != null ? fmtExtra(p.extra) : fmtDist(p.d);
   // Een parkeerzone: de navigatie gaat naar het punt van de zone het dichtst bij je bestemming,
   // en de zone zelf staat op de kaart
-  li.addEventListener('click', () => { if (p.zone) ZONES.set(zoneKey(p), p.zone); useChoice({ lat: p.lat, lon: p.lon, name: p.name }); });
+  li.addEventListener('click', () => {
+    // Een metrostation: naar het station op de kaart, met het lage kaartje (geen route)
+    if (p.metro) { metroGo(p); return; }
+    if (p.zone) ZONES.set(zoneKey(p), p.zone);
+    useChoice({ lat: p.lat, lon: p.lon, name: p.name });
+  });
   return li;
 }
 
@@ -2739,6 +2770,7 @@ function showText(row, from) {
 // Waar naartoe?: alleen de bestemming invullen, vanaf het vertrekpunt boven het zoekveld.
 // Zonder vertrekpunt (Zoek locatie): eerst het vertrekpunt kiezen.
 function openSearch() {
+  metroClose();
   openSheet();
   if (homeStart === false) {
     forgetPreview();

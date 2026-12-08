@@ -642,6 +642,9 @@ button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1
 .cnear .ti { font-size: 14px; }
 /* Zolang het detail er is: niet het kaartje van het beginscherm eronder */
 body.trailview #bottom-idle, body.trailview #recenter { visibility: hidden; }
+/* Een metrostation: het lage kaartje op de plek van het zoekkaartje */
+body.metroview #bottom-idle, body.metroview #recenter { visibility: hidden; }
+body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px); }
 /* Vier knoppen onderaan het kaartje van een pad */
 .tacts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
 .tacts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 42px; padding: 4px 2px;
