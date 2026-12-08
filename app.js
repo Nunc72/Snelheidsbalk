@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '275';
+const VERSION = '276';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -898,9 +898,16 @@ function addStationLayers(m) {
   m.addLayer({ id: 'metroline', type: 'line', source: 'metroline', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#4E5866', 'line-width': 5 } }, 'metro');
   m.addLayer({ id: 'metrostops', type: 'circle', source: 'metrostops',
-    paint: { 'circle-radius': ['case', ['get', 'transfer'], 5, 3.5], 'circle-stroke-width': ['case', ['get', 'transfer'], 2.5, 1.5],
+    paint: { 'circle-radius': ['case', ['get', 'transfer'], 3.5, 4.5], 'circle-stroke-width': ['case', ['get', 'transfer'], 2, 1.5],
       'circle-color': '#4E5866', 'circle-stroke-color': '#fff' } });
+  // Het station waar je naar kijkt: een ring zoals om het gekozen lijnbolletje (licht en donker om en om)
+  m.addSource('metrohere', { type: 'geojson', data: EMPTY_FC });
+  m.addLayer({ id: 'metrohere-casing', type: 'circle', source: 'metrohere',
+    paint: { 'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-width': 6, 'circle-stroke-color': dark ? '#1c1c1e' : '#fff' } });
+  m.addLayer({ id: 'metrohere', type: 'circle', source: 'metrohere',
+    paint: { 'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-width': 2.5, 'circle-stroke-color': dark ? '#fff' : '#1c1c1e' } });
   if (metroSel) setTimeout(metroPaint);
+  if (metroAt) setTimeout(metroHere);
   // Luchthavens boven de stations: ligt er een station vlak naast (Schiphol), dan wint de luchthaven
   [[0, 7], [1, 10]].forEach(([rank, minzoom]) => m.addLayer({ id: 'airports-' + rank, type: 'symbol', source: 'airportpts', minzoom,
     filter: ['==', ['get', 'rank'], rank], layout: layout('plane', 'Noto Sans Bold', 1), paint }));
@@ -949,11 +956,35 @@ function metroClose() {
   document.body.classList.remove('metroview');
   metroAt = null;
   metroClear();
+  metroHere();
+}
+// Ring om het station van het kaartje
+function metroHere() {
+  if (!map.getSource('metrohere')) return;
+  map.getSource('metrohere').setData(metroAt ? { type: 'FeatureCollection',
+    features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [metroAt.lon, metroAt.lat] }, properties: {} }] } : EMPTY_FC);
+}
+// Naar het station: midden in het stuk kaart boven het kaartje
+function metroFocus() {
+  if (!metroAt) return;
+  stopFollowing();
+  map.easeTo({ center: [metroAt.lon, metroAt.lat], zoom: Math.max(15, map.getZoom()), bearing: map.getBearing(),
+    offset: [0, -($('mcard').offsetHeight + 12) / 2], duration: 700 });
+}
+// Nog een tik op het gekozen lijnbolletje: lijn weg, weer gewoon het station met de lijnnummers
+function metroUnselect() {
+  metroClear();
+  const card = $('mcard');
+  card.querySelectorAll('.mbubbles .mline').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  card.querySelector('.mdesc').hidden = true;
+  metroFocus();
 }
 // Bladeren over de kaart: het kaartje zakt tot alleen de kop; een tik erop haalt het terug
 function metroLow(on) { $('mcard').classList.toggle('low', on); }
 $('mcard').querySelector('.px').addEventListener('click', e => { e.stopPropagation(); metroClose(); });
 $('mcard').addEventListener('click', () => { if ($('mcard').classList.contains('low')) metroLow(false); });
+// De stationsnaam: de kaart terug naar het station
+$('mcard').querySelector('.pt').addEventListener('click', e => { e.stopPropagation(); metroLow(false); metroFocus(); });
 map.on('movestart', e => { if (e.originalEvent && !$('mcard').hidden) metroLow(true); });
 
 // Uit Dichtbij: zoeken dicht, de kaart naar het station en het kaartje open
@@ -962,12 +993,12 @@ function metroGo(p) {
   stopFollowing();
   metroClear();
   metroOpen(p.name, p.lat, p.lon);
-  // Het station midden in het stuk kaart boven het kaartje
-  map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(15, map.getZoom()), offset: [0, -($('mcard').offsetHeight + 12) / 2], duration: 700 });
+  metroFocus();
 }
 async function metroOpen(name, lat, lon) {
   const card = $('mcard');
   metroAt = { lat, lon };
+  metroHere();
   card.querySelector('.tt').textContent = name || 'Metrostation';
   card.querySelector('.mbubbles').replaceChildren();
   card.querySelector('.mdesc').hidden = true;
@@ -995,7 +1026,11 @@ async function metroOpen(name, lat, lon) {
     b.style.color = onColour(metroColour(line));
     b.setAttribute('aria-label', `Lijn ${line[0]}`);
     b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', e => { e.stopPropagation(); metroShow(i, line, data); });
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      if (b.getAttribute('aria-pressed') === 'true') metroUnselect();
+      else metroShow(i, line, data);
+    });
     return b;
   }));
   // Stond er al een lijn op de kaart die hier ook stopt (tik op een halte): die blijft gekozen
@@ -1027,14 +1062,11 @@ async function metroShow(i, line, data) {
     metroSel = { i, fc, stopFC, colour: metroColour(line) };
     metroPaint();
     metroMark(i, line, stops.length);
-    // De hele lijn in beeld boven het kaartje, maar niet verder uit dan zoom 10.5
-    const all = segs.flat();
-    const b = all.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
-    const pad = { top: 80, bottom: $('mcard').offsetHeight + 40, left: 30, right: 30 };
-    const cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, maxZoom: 14 });
-    // Midden van de lijn, opgeschoven naar het vrije stuk boven het kaartje
-    if (cam) map.easeTo({ center: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], zoom: Math.max(10.5, cam.zoom), bearing: map.getBearing(),
-      offset: [0, (pad.top - pad.bottom) / 2], duration: 700 });
+    // De hele lijn in beeld, in het stuk kaart boven het kaartje
+    stopFollowing();
+    const b = segs.flat().reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 70, bottom: $('mcard').offsetHeight + 36, left: 24, right: 24 },
+      maxZoom: 14, bearing: map.getBearing(), duration: 700 });
   } catch (e) { /* geen loop beschikbaar */ }
 }
 function metroPaint() {
