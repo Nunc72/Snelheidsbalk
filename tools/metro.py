@@ -5,7 +5,7 @@ Bron: OpenStreetMap (ODbL) via Overpass, alle relaties route=subway in Europa. E
 relaties met hetzelfde netwerk en nummer (beide richtingen samen).
 
   metro.json        {"l": [[nummer, kleur, netwerk, van, naar], ...],
-                     "s": [[lat, lon, [lijn, ...]], ...]}
+                     "s": [[lat, lon, [lijn, ...], naam], ...]}
   metro/<lijn>.json [[[lon, lat], ...], ...]   de sporen van die lijn (vereenvoudigd)
 
 Een tik op een metrostation in de app zoekt het dichtstbijzijnde station in metro.json (de
@@ -26,16 +26,18 @@ SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.
            'https://overpass.kumi.systems/api/interpreter']
 BBOX = '34,-11,71,45'
 QUERY = f'[out:json][timeout:600];rel[type=route][route=subway]({BBOX});out geom;'
+# De namen van de haltes (out geom geeft alleen de plek)
+QUERY_NAMES = f'[out:json][timeout:600];rel[type=route][route=subway]({BBOX});node(r);out tags;'
 STOP_ROLES = re.compile(r'^(stop|platform)(_entry_only|_exit_only)?$')
 
 
-def fetch(cache):
+def fetch(cache, query=QUERY):
     if os.path.exists(cache):
         return json.load(open(cache))
     for attempt in range(12):
         for url in SERVERS:
             try:
-                req = urllib.request.Request(url, data=urllib.parse.urlencode({'data': QUERY}).encode(),
+                req = urllib.request.Request(url, data=urllib.parse.urlencode({'data': query}).encode(),
                                              headers={'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'})
                 raw = urllib.request.urlopen(req, timeout=900).read()
                 data = json.loads(raw)
@@ -77,7 +79,9 @@ def simplify(pts, tol):
 
 
 def main(out):
-    data = fetch(os.path.join(os.environ.get('TMPDIR', '/tmp'), 'metro-overpass.json'))
+    tmp = os.environ.get('TMPDIR', '/tmp')
+    data = fetch(os.path.join(tmp, 'metro-overpass.json'))
+    names = {e['id']: e.get('tags', {}).get('name', '') for e in fetch(os.path.join(tmp, 'metro-names.json'), QUERY_NAMES)['elements']}
     lines, line_ix, ways, stops = [], {}, {}, []
     for rel in data['elements']:
         t = rel.get('tags', {})
@@ -96,24 +100,25 @@ def main(out):
             if m['type'] == 'way' and not STOP_ROLES.match(m.get('role', '')) and m.get('geometry'):
                 ways[li][m['ref']] = [[round(p['lon'], 5), round(p['lat'], 5)] for p in m['geometry']]
             elif m['type'] == 'node' and STOP_ROLES.match(m.get('role', '')) and 'lat' in m:
-                stops.append((m['lat'], m['lon'], li))
-    # Haltes: dezelfde plek (binnen 250 m) is hetzelfde station; de naam komt uit de stations van de kaart
-    # in de app, dus hier alleen de plek en de lijnen
+                stops.append((m['lat'], m['lon'], li, names.get(m['ref'], '')))
+    # Haltes: dezelfde plek (binnen 250 m) is hetzelfde station; de kortste naam (zonder 'perron 1')
     merged = []
-    for lat, lon, li in stops:
+    for lat, lon, li, name in stops:
         for s in merged:
             if km((s[0], s[1]), (lat, lon)) < 0.25:
                 s[2].add(li)
+                if name:
+                    s[3].append(name)
                 break
         else:
-            merged.append([lat, lon, {li}])
+            merged.append([lat, lon, {li}, [name] if name else []])
     os.makedirs(os.path.join(out, 'metro'), exist_ok=True)
     for li, wl in ways.items():
         segs = [simplify(w, 0.00004) for w in wl.values()]
         with open(os.path.join(out, 'metro', f'{li}.json'), 'w') as f:
             json.dump(segs, f, separators=(',', ':'))
     with open(os.path.join(out, 'metro.json'), 'w', encoding='utf-8') as f:
-        json.dump({'l': lines, 's': [[round(s[0], 4), round(s[1], 4), sorted(s[2])] for s in merged]}, f,
+        json.dump({'l': lines, 's': [[round(s[0], 4), round(s[1], 4), sorted(s[2]), min(s[3], key=len) if s[3] else ''] for s in merged]}, f,
                   ensure_ascii=False, separators=(',', ':'))
     print(f'{len(lines)} lijnen, {len(merged)} stations')
 

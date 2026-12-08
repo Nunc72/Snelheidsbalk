@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '273';
+const VERSION = '274';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -887,12 +887,18 @@ function addStationLayers(m) {
     filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'subway']],
     layout: { ...layout('metro', 'Noto Sans Regular', 0.78), 'text-field': ['step', ['zoom'], '', 15, ['get', 'name']], 'text-size': 10.5,
       'text-offset': [0, 0.7], 'symbol-sort-key': ['get', 'rank'] }, paint }, 'stations-0');
-  // Een gekozen metrolijn (tik op een metrostation, dan op een lijn): in zijn eigen kleur, onder de iconen
-  m.addSource('metroline', { type: 'geojson', data: metroSel ? metroSel.fc : EMPTY_FC });
+  // Een gekozen metrolijn (tik op een metrostation, dan op een lijn): in zijn eigen kleur, onder de iconen,
+  // met de haltes als kleine bolletjes (overstap: wit met een rand in de lijnkleur)
+  m.addSource('metroline', { type: 'geojson', data: EMPTY_FC });
+  m.addSource('metrostops', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'metroline-casing', type: 'line', source: 'metroline', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': dark ? '#23262B' : '#fff', 'line-width': 8 } }, 'metro');
   m.addLayer({ id: 'metroline', type: 'line', source: 'metroline', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': metroSel ? metroSel.colour : '#4E5866', 'line-width': 5 } }, 'metro');
+    paint: { 'line-color': '#4E5866', 'line-width': 5 } }, 'metro');
+  m.addLayer({ id: 'metrostops', type: 'circle', source: 'metrostops',
+    paint: { 'circle-radius': ['case', ['get', 'transfer'], 5, 3.5], 'circle-stroke-width': ['case', ['get', 'transfer'], 2.5, 1.5],
+      'circle-color': '#4E5866', 'circle-stroke-color': '#fff' } });
+  if (metroSel) setTimeout(metroPaint);
   // Luchthavens boven de stations: ligt er een station vlak naast (Schiphol), dan wint de luchthaven
   [[0, 7], [1, 10]].forEach(([rank, minzoom]) => m.addLayer({ id: 'airports-' + rank, type: 'symbol', source: 'airportpts', minzoom,
     filter: ['==', ['get', 'rank'], rank], layout: layout('plane', 'Noto Sans Bold', 1), paint }));
@@ -913,86 +919,131 @@ function addStationLayers(m) {
 }
 const ICON_NAMES_Z = 11;
 
-// ---------- Metro: tik op een metrostation toont de lijnen die er stoppen, tik op een lijn toont zijn loop ----------
-// De lijnen komen uit tools/metro.py (OpenStreetMap); de stations zelf uit de kaarttegels.
-let metroData = null, metroSel = null;
+// ---------- Metro: tik op een metrostation toont een laag kaartje met de lijnen die er stoppen (bolletjes) ----------
+// Tik op een bolletje: de lijn met haltes op de kaart en de beschrijving op het kaartje. Haltes zijn ook te tikken.
+// De lijnen komen uit tools/metro.py (OpenStreetMap); de stations op de kaart uit de kaarttegels.
+let metroData = null, metroSel = null, metroAt = null;
 const loadMetro = () => metroData ||= fetch(`metro.json?v=${VERSION}`).then(r => r.json()).catch(() => { metroData = null; return { l: [], s: [] }; });
 // Leesbare tekst op de lijnkleur: wit op donker, bijna zwart op licht (geel, roze)
 const onColour = c => {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? '#1c1c1e' : '#fff';
 };
-function metroBadge(line) {
-  const b = document.createElement('span');
-  b.className = 'mline';
-  b.textContent = line[0];
-  if (line[1]) { b.style.background = line[1]; b.style.color = onColour(line[1]); }
-  return b;
+const metroColour = line => line[1] || (theme() === 'dark' ? '#C9CDD4' : '#4E5866');
+const kmBetween = (a, b, c, d) => Math.hypot((a - c) * 111, (b - d) * 111 * Math.cos(a * Math.PI / 180));
+// Lijnen (één per nummer) met een halte binnen 350 m: een groot station (Châtelet) heeft perrons ver uit elkaar
+function metroLinesAt({ l, s }, lat, lon) {
+  const seen = new Set();
+  return s.filter(st => kmBetween(st[0], st[1], lat, lon) < 0.35).flatMap(st => st[2])
+    .filter(i => l[i] && !seen.has(l[i][0]) && seen.add(l[i][0]))
+    .sort((a, b) => l[a][0].localeCompare(l[b][0], 'nl', { numeric: true }));
 }
 function metroClear() {
   metroSel = null;
-  if (map.getSource('metroline')) map.getSource('metroline').setData(EMPTY_FC);
+  for (const id of ['metroline', 'metrostops']) if (map.getSource(id)) map.getSource(id).setData(EMPTY_FC);
 }
-async function metroShow(i, line) {
-  try {
-    const segs = await fetch(`metro/${i}.json?v=${VERSION}`).then(r => r.json());
-    const fc = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: segs }, properties: {} }] };
-    metroSel = { i, fc, colour: line[1] || (theme() === 'dark' ? '#C9CDD4' : '#4E5866') };
-    map.getSource('metroline').setData(fc);
-    map.setPaintProperty('metroline', 'line-color', metroSel.colour);
-    const all = segs.flat();
-    const b = all.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
-    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 90, bottom: 150, left: 30, right: 30 }, maxZoom: 14, duration: 700 });
-    jamToast({ title: `Lijn ${line[0]}`, sub: [line[3], line[4]].filter(Boolean).join(' – ') || line[2], icon: 'train', ttl: 12000 });
-    const sq = $('jtoast').querySelector('.fsq');
-    sq.replaceChildren(line[0]);
-    sq.classList.add('mline');
-    if (line[1]) { sq.style.background = line[1]; sq.style.color = onColour(line[1]); }
-    $('jtoast').querySelector('.px').addEventListener('click', metroClear);
-  } catch (e) { /* geen loop beschikbaar */ }
+function metroClose() {
+  $('mcard').hidden = true;
+  metroAt = null;
+  metroClear();
 }
-async function metroTap(f) {
-  const name = f.properties['name:nl'] || f.properties.name || 'Metrostation';
-  const [lon, lat] = f.geometry.coordinates;
-  const body = parkSheetShell(name, 'Metrostation', '<span class="fsq big msq">M</span>');
-  const { l, s } = await loadMetro();
-  if (!document.body.contains(body)) return;
-  // Alle lijnen met een halte binnen 350 m: een groot station (Châtelet) heeft perrons ver uit elkaar
-  const near = s.filter(st => Math.hypot((st[0] - lat) * 111, (st[1] - lon) * 111 * Math.cos(lat * Math.PI / 180)) < 0.35);
-  // Eén regel per lijnnummer, op volgorde (1, 2, 3b, 10, A)
-  const seen = new Set();
-  const lines = near.flatMap(st => st[2]).filter(i => l[i] && !seen.has(l[i][0]) && seen.add(l[i][0]))
-    .sort((a, b) => l[a][0].localeCompare(l[b][0], 'nl', { numeric: true }));
+// Bladeren over de kaart: het kaartje zakt tot alleen de kop; een tik erop haalt het terug
+function metroLow(on) { $('mcard').classList.toggle('low', on); }
+$('mcard').querySelector('.px').addEventListener('click', e => { e.stopPropagation(); metroClose(); });
+$('mcard').addEventListener('click', () => { if ($('mcard').classList.contains('low')) metroLow(false); });
+map.on('movestart', e => { if (e.originalEvent && !$('mcard').hidden) metroLow(true); });
+
+async function metroOpen(name, lat, lon) {
+  const card = $('mcard');
+  metroAt = { lat, lon };
+  card.querySelector('.tt').textContent = name || 'Metrostation';
+  card.querySelector('.mbubbles').replaceChildren();
+  card.querySelector('.mdesc').hidden = true;
+  card.hidden = false;
+  metroLow(false);
+  const data = await loadMetro();
+  if (metroAt?.lat !== lat || metroAt?.lon !== lon) return;
+  const lines = metroLinesAt(data, lat, lon);
   if (!lines.length) {
-    body.innerHTML = '<p class="mnone">Geen lijninformatie voor dit station.</p>';
+    const p = document.createElement('div');
+    p.className = 'mnone';
+    p.textContent = 'Geen lijninformatie voor dit station';
+    card.querySelector('.mbubbles').appendChild(p);
     return;
   }
-  const ul = document.createElement('ul');
-  ul.className = 'vlist mlist';
-  for (const i of lines) {
-    const line = l[i], li = document.createElement('li'), btn = document.createElement('button');
-    btn.type = 'button';
-    const t = document.createElement('span');
-    t.className = 'vt';
-    t.textContent = [line[3], line[4]].filter(Boolean).join(' – ') || line[2] || 'Lijn ' + line[0];
-    btn.append(metroBadge(line), t);
-    btn.setAttribute('aria-label', `Lijn ${line[0]} op de kaart tonen`);
-    btn.addEventListener('click', () => { closeParkSheet(); metroShow(i, line); });
-    li.appendChild(btn);
-    ul.appendChild(li);
-  }
-  const hint = document.createElement('p');
-  hint.className = 'mhint';
-  hint.textContent = 'Tik op een lijn om hem op de kaart te zien';
-  body.append(ul, hint);
+  card.querySelector('.mbubbles').replaceChildren(...lines.map(i => {
+    const line = data.l[i], b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mline';
+    b.textContent = line[0];
+    b.dataset.i = i;
+    b.style.background = metroColour(line);
+    b.style.color = onColour(metroColour(line));
+    b.setAttribute('aria-label', `Lijn ${line[0]}`);
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', e => { e.stopPropagation(); metroShow(i, line, data); });
+    return b;
+  }));
+  // Stond er al een lijn op de kaart die hier ook stopt (tik op een halte): die blijft gekozen
+  const keep = metroSel && lines.find(i => data.l[i][0] === data.l[metroSel.i][0] && data.l[i][2] === data.l[metroSel.i][2]);
+  if (keep != null) metroMark(keep, data.l[keep], data.s.filter(st => st[2].includes(keep)).length);
 }
+function metroMark(i, line, stops) {
+  const card = $('mcard');
+  card.querySelectorAll('.mbubbles .mline').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.i === i)));
+  const d = card.querySelector('.mdesc');
+  d.replaceChildren();
+  const t = document.createElement('div');
+  t.className = 'md1';
+  t.textContent = [line[3], line[4]].filter(Boolean).join(' – ') || `Lijn ${line[0]}`;
+  const sub = document.createElement('div');
+  sub.className = 'md2';
+  sub.textContent = [line[2], stops ? `${stops} haltes` : ''].filter(Boolean).join(' · ');
+  d.append(t, sub);
+  d.hidden = false;
+}
+async function metroShow(i, line, data) {
+  try {
+    const segs = await fetch(`metro/${i}.json?v=${VERSION}`).then(r => r.json());
+    // Haltes van deze lijn; een overstap (ook een andere lijn binnen 350 m) krijgt een wit bolletje met rand
+    const stops = data.s.filter(st => st[2].includes(i));
+    const stopFC = { type: 'FeatureCollection', features: stops.map(st => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [st[1], st[0]] },
+      properties: { name: st[3] || '', transfer: metroLinesAt(data, st[0], st[1]).length > 1 } })) };
+    const fc = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: segs }, properties: {} }] };
+    metroSel = { i, fc, stopFC, colour: metroColour(line) };
+    metroPaint();
+    metroMark(i, line, stops.length);
+    // De hele lijn in beeld boven het kaartje, maar niet verder uit dan zoom 10.5
+    const all = segs.flat();
+    const b = all.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+    const pad = { top: 80, bottom: $('mcard').offsetHeight + 40 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottomh')) || 108), left: 30, right: 30 };
+    const cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, maxZoom: 14 });
+    // Midden van de lijn, opgeschoven naar het vrije stuk boven het kaartje
+    if (cam) map.easeTo({ center: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], zoom: Math.max(10.5, cam.zoom), bearing: map.getBearing(),
+      offset: [0, (pad.top - pad.bottom) / 2], duration: 700 });
+  } catch (e) { /* geen loop beschikbaar */ }
+}
+function metroPaint() {
+  if (!metroSel || !map.getSource('metroline')) return;
+  map.getSource('metroline').setData(metroSel.fc);
+  map.getSource('metrostops').setData(metroSel.stopFC);
+  map.setPaintProperty('metroline', 'line-color', metroSel.colour);
+  map.setPaintProperty('metrostops', 'circle-color', ['case', ['get', 'transfer'], theme() === 'dark' ? '#23262B' : '#fff', metroSel.colour]);
+  map.setPaintProperty('metrostops', 'circle-stroke-color', ['case', ['get', 'transfer'], metroSel.colour, theme() === 'dark' ? '#23262B' : '#fff']);
+}
+const metroFree = () => !msTapPick() && !state.nav;
 map.on('click', 'metro', e => {
-  if (msTapPick() || state.nav) return;
+  if (!metroFree()) return;
   lp.eatUntil = Date.now() + 400;
-  metroTap(e.features[0]);
+  const f = e.features[0];
+  metroOpen(f.properties['name:nl'] || f.properties.name, f.geometry.coordinates[1], f.geometry.coordinates[0]);
 });
-// Ergens anders op de kaart tikken haalt de lijn weer weg
-map.on('click', () => { if (metroSel && Date.now() > lp.eatUntil) { metroClear(); hideJamToast(); } });
+map.on('click', 'metrostops', e => {
+  if (!metroFree()) return;
+  lp.eatUntil = Date.now() + 400;
+  const f = e.features[0];
+  metroOpen(f.properties.name, f.geometry.coordinates[1], f.geometry.coordinates[0]);
+});
 const ICON_LAYERS = ['airports-0', 'airports-1', 'stations-0', 'stations-1', 'stations-2', 'stations-3', 'stations-3-label'];
 // Tik op een station of luchthaven (uitgezoomd, zonder naam): de naam verschijnt eronder. Een tik ernaast haalt hem weg.
 // e.iconTap: de andere tikken op de kaart (planner inklappen) laten deze tik dan met rust.
