@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '267';
+const VERSION = '268';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -21,7 +21,7 @@ const STYLES = {
 };
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => (darkQuery.matches ? 'dark' : 'light');
-const DEMO = new URLSearchParams(location.search).has('demo') || new URLSearchParams(location.search).has('navdemo');
+const DEMO = ['demo', 'navdemo', 'rbtdemo'].some(k => new URLSearchParams(location.search).has(k));
 
 // Kleurschaal op basis van km/u boven of onder de maximumsnelheid.
 // In dark mode zijn de uiteinden omgedraaid: stilstand is zwart, max+30 is wit.
@@ -8044,16 +8044,23 @@ async function legTour(n, v, lo, hi) {
 // Valhalla-manoeuvretypes -> korte Nederlandse tekst en icoon
 const SKIP_TYPES = new Set([0, 1, 2, 3, 27]);
 // Rotonde-icoon met de pijl naar de echte afslag: ring, toerit van onderen, tegen de klok in rond
-// tot de afslag (0° = rechtdoor, 90° = rechts, -90° = links)
+// tot de afslag (0° = rechtdoor, 90° = rechts, -90° = links, 135° = scherp rechts terug).
+// Keren (rond de 180°): toerit iets rechts van het midden, de weg terug recht naar beneden links ervan.
 function rbtSvg(a) {
-  a = Math.max(-145, Math.min(150, a));
-  const c = [12, 12.5], r = 5.5, rad = x => x * Math.PI / 180;
-  const at = (d, k) => [c[0] + d * Math.sin(rad(k)), c[1] - d * Math.cos(rad(k))].map(v => v.toFixed(2)).join(' ');
-  const tip = [c[0] + (r + 5.5) * Math.sin(rad(a)), c[1] - (r + 5.5) * Math.cos(rad(a))];
-  const head = k => [tip[0] - 3.2 * Math.sin(rad(a + k)), tip[1] + 3.2 * Math.cos(rad(a + k))].map(v => v.toFixed(2)).join(' ');
-  return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">'
-    + `<circle cx="${c[0]}" cy="${c[1]}" r="${r}" stroke-width="1.4" stroke-opacity=".45"/>`
-    + `<path stroke-width="2.2" d="M12 23.5V${c[1] + r} A${r} ${r} 0 ${a < 0 ? 1 : 0} 0 ${at(r, a)} L${tip.map(v => v.toFixed(2)).join(' ')} M${head(40)} L${tip.map(v => v.toFixed(2)).join(' ')} L${head(-40)}"/></svg>`;
+  const c = [12, 12.5], r = 5.5, rad = x => x * Math.PI / 180, f = v => v.toFixed(2);
+  const ring = `<circle cx="${c[0]}" cy="${c[1]}" r="${r}" stroke-width="1.4" stroke-opacity=".45"/>`;
+  const svg = d => '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">'
+    + ring + `<path stroke-width="2.2" d="${d}"/></svg>`;
+  if (Math.abs(a) > 155) {
+    const dx = 3, y = c[1] + Math.sqrt(r * r - dx * dx), xi = c[0] + dx, xo = c[0] - dx, end = 22.5;
+    return svg(`M${xi} 23.5V${f(y)} A${r} ${r} 0 1 0 ${xo} ${f(y)} V${end} M${xo - 2.6} ${end - 2.6} L${xo} ${end} L${xo + 2.6} ${end - 2.6}`);
+  }
+  a = Math.max(-150, Math.min(150, a));
+  const at = (d, k) => [c[0] + d * Math.sin(rad(k)), c[1] - d * Math.cos(rad(k))].map(f).join(' ');
+  const tip = at(r + 5.5, a);
+  const p = [c[0] + (r + 5.5) * Math.sin(rad(a)), c[1] - (r + 5.5) * Math.cos(rad(a))];
+  const head = k => [p[0] - 3.2 * Math.sin(rad(a + k)), p[1] + 3.2 * Math.cos(rad(a + k))].map(f).join(' ');
+  return svg(`M12 23.5V${c[1] + r} A${r} ${r} 0 ${a < 0 ? 1 : 0} 0 ${at(r, a)} L${tip} M${head(40)} L${tip} L${head(-40)}`);
 }
 // Hoek van de afslag op de rotonde: uit de route (richting erin en eruit), anders uit het nummer
 function rbtAngle(n, m) {
@@ -8068,7 +8075,8 @@ function rbtAngle(n, m) {
     d = ((d % 360) + 540) % 360 - 180;
     return d;
   }
-  return [90, 0, -90, -145][Math.min(4, m.roundabout_exit_count || 2) - 1];
+  if (m.demoAngle != null) return m.demoAngle;
+  return [90, 0, -90, 180][Math.min(4, m.roundabout_exit_count || 2) - 1];
 }
 function setInstrIcon(icon, rbt = null) {
   const el = $('instr-icon');
@@ -8451,7 +8459,8 @@ function updateNav(p) {
 // ---------- Voorbeeld van de instructies (?navdemo=1) ----------
 // Rijdt de demo-route, maar toont om de paar seconden een volgende soort instructie
 // (eerst met afstand, dan 'Nu'), met de stem erbij.
-const NAVDEMO = new URLSearchParams(location.search).has('navdemo');
+const RBTDEMO = new URLSearchParams(location.search).has('rbtdemo');
+const NAVDEMO = new URLSearchParams(location.search).has('navdemo') || RBTDEMO;
 const NAVDEMO_STEPS = [
   [800, { type: 20, sign: { exit_number_elements: [{ text: '16' }], exit_toward_elements: [{ text: 'Utrecht-Centrum' }] } }],
   [300, { type: 26, roundabout_exit_count: 2, street_names: ['Croeselaan'] }],
@@ -8464,11 +8473,16 @@ const NAVDEMO_STEPS = [
   [100, { type: 15, street_names: ['Keizersgracht'] }],
   [300, { type: 5, leg: 0 }],
 ];
+// ?rbtdemo=1: alle soorten rotondes achter elkaar (afslag, richting van de afslag)
+const RBTDEMO_STEPS = [[1, 135, 'Scherp rechts'], [1, 90, 'Rechts'], [2, 45, 'Schuin rechts'], [2, 0, 'Rechtdoor'], [3, -45, 'Schuin links'],
+  [3, -90, 'Links'], [4, -135, 'Scherp links'], [4, 180, 'Keren'], [5, -150, 'Ver rond']]
+  .map(([k, a, t]) => [200, { type: 26, roundabout_exit_count: k, demoAngle: a, street_names: [t] }]);
 const navDemo = { t0: 0, key: '' };
 function navDemoFrame() {
   if (!navDemo.t0) navDemo.t0 = Date.now();
-  const STEP = 8000, t = Date.now() - navDemo.t0, k = Math.floor(t / STEP) % NAVDEMO_STEPS.length;
-  const [far, m] = NAVDEMO_STEPS[k], now = t % STEP >= 4500;
+  const steps = RBTDEMO ? RBTDEMO_STEPS : NAVDEMO_STEPS;
+  const STEP = 8000, t = Date.now() - navDemo.t0, k = Math.floor(t / STEP) % steps.length;
+  const [far, m] = steps[k], now = t % STEP >= 4500;
   const d = now ? 10 : far, key = k + (now ? 'n' : 'f');
   if (key !== navDemo.key) {
     navDemo.key = key;
