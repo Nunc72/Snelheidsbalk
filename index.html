@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=264">
+<link rel="stylesheet" href="style.css?v=265">
 </head>
 <body>
 <div id="map"></div>
@@ -39,7 +39,7 @@
 <!-- Linksboven op de kaart: het weer in het midden van de kaart (niet tijdens rijden of navigeren) -->
 <button class="wx" id="wx" hidden aria-label="Weer"><i class="ti" id="wxic" aria-hidden="true"></i><span id="wxt"></span><i class="ti ti-alert-triangle wxalert" id="wxalert" hidden aria-hidden="true"></i></button>
 
-<!-- Rechtsboven op de kaart: kaartsoort (verhuist naar het zoekscherm zolang dat open is) en kompas -->
+<!-- Rechtsboven op de kaart: het menu (altijd hier, ook tijdens het plannen) en kompas -->
 <div class="mapctl" id="mapctl">
   <button class="compass" id="compass" hidden aria-label="Kaart met het noorden naar boven"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring" cx="12" cy="12" r="10.5"/><path class="n" d="M12 4 15 12H9Z"/><path class="s" d="M12 20 9 12h6Z"/><circle class="hub" cx="12" cy="12" r="1.3"/></svg></button>
 </div>
@@ -114,7 +114,7 @@
       <button type="button" role="radio" data-mode="pedestrian"><i class="ti ti-walk" aria-hidden="true"></i>Lopen</button>
     </div>
     <div class="mapset">
-      <button type="button" class="setbtn" id="mapset" aria-label="Kaartinstellingen" aria-haspopup="menu" aria-expanded="false"><i class="ti ti-adjustments-horizontal" aria-hidden="true"></i></button>
+      <button type="button" class="setbtn" id="mapset" aria-label="Menu" aria-haspopup="menu" aria-expanded="false"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
       <div class="mapmenu" id="mapmenu" role="menu" hidden>
         <button type="button" role="menuitemradio" data-kind="standard"><i class="ti ti-map" aria-hidden="true"></i>Standaard</button>
         <button type="button" role="menuitemradio" data-kind="terrain"><i class="ti ti-mountain" aria-hidden="true"></i>3D</button>
@@ -123,7 +123,7 @@
         <button type="button" role="menuitem" id="parkmenu" hidden><span class="psq">P</span>Parkeervergunning<span class="cnt" id="parkcnt"></span></button>
         <div class="mmsep" id="trafficsep"></div>
         <button type="button" role="menuitemcheckbox" class="swrow" id="trafficmenu" hidden><i class="ti ti-traffic-lights" aria-hidden="true"></i>Verkeer<span class="tsw" aria-hidden="true"></span></button>
-        <button type="button" role="menuitemcheckbox" class="swrow" id="simplemenu" aria-checked="false"><i class="ti ti-arrow-big-left-lines" aria-hidden="true"></i>Simpel<span class="tsw" aria-hidden="true"></span></button>
+        <button type="button" role="menuitemcheckbox" class="swrow" id="simplemenu" aria-checked="false"><i class="ti ti-text-size" aria-hidden="true"></i>Meer tekst<span class="tsw" aria-hidden="true"></span></button>
         <button type="button" role="menuitemcheckbox" class="swrow" id="voicemenu" aria-checked="false"><i class="ti ti-volume" aria-hidden="true"></i>Spraak<span class="tsw" aria-hidden="true"></span></button>
         <div class="mmsep"></div>
         <button type="button" role="menuitem" id="backupmenu"><i class="ti ti-cloud-upload" aria-hidden="true"></i>Back-up</button>
@@ -214,6 +214,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=264"></script>
+<script src="app.js?v=265"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '264';
+const VERSION = '265';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -21,7 +21,7 @@ const STYLES = {
 };
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => (darkQuery.matches ? 'dark' : 'light');
-const DEMO = new URLSearchParams(location.search).has('demo');
+const DEMO = new URLSearchParams(location.search).has('demo') || new URLSearchParams(location.search).has('navdemo');
 
 // Kleurschaal op basis van km/u boven of onder de maximumsnelheid.
 // In dark mode zijn de uiteinden omgedraaid: stilstand is zwart, max+30 is wit.
@@ -1355,11 +1355,11 @@ function onFix(f) {
   updateNav(p);
   updateCamera(p, first ? 0 : 1000);
   maybeFetchLimit(p);
-  parkMoved(f);
+  if (!NAVDEMO) parkMoved(f);
 }
 
 function startGps() {
-  if (DEMO) { startDemo(); return; }
+  if (DEMO || NAVDEMO) { startDemo(); return; }
   if (!navigator.geolocation) { toast('Dit toestel geeft geen GPS-positie door.'); return; }
   navigator.geolocation.watchPosition(pos => {
     const c = pos.coords;
@@ -4257,7 +4257,7 @@ function confirmPreview() {
   setMode('nav');
   drawNavZone();
   // Vertrek uit een betaald gebied: parkeeractie gestopt?
-  if (nav.mode === 'auto' && state.fix) parkAsk(state.fix);
+  if (nav.mode === 'auto' && state.fix && !NAVDEMO) parkAsk(state.fix);
   // Echte navigatie: de live kaart volgt meteen je eigen positie, gekanteld en in de rijrichting
   follow();
   if (state.fix) updateNav([state.fix.lon, state.fix.lat]);
@@ -5047,10 +5047,10 @@ document.addEventListener('click', () => { if (!$('mapmenu').hidden) toggleMapMe
 
 // ---------- Rechtsboven op de kaart: kaartsoort en kompas ----------
 const mapsetEl = document.querySelector('.mapset');
-// Zonder zoekscherm staat de kaartsoort op de kaart; in het zoekscherm naast het vervoer
+// Het menu (kaartsoort en instellingen) staat altijd rechtsboven op de kaart
 function homeControls(on) {
-  if (on) $('mapctl').prepend(mapsetEl);
-  else if (mapsetEl.parentElement !== $('moderow')) $('moderow').appendChild(mapsetEl);
+  // Het menu staat altijd rechtsboven op de kaart, ook tijdens het plannen
+  if (mapsetEl.parentElement !== $('mapctl')) $('mapctl').prepend(mapsetEl);
   toggleMapMenu(false);
   syncCompass();
 }
@@ -8087,17 +8087,17 @@ function maneuverSub(m) {
   return { refs, text, exit };
 }
 
-// Simpel: korte instructies (pijl en afstand), aan te zetten in het menu
-let simpleNav = false;
-try { simpleNav = localStorage.getItem('simpleNav') === '1'; } catch (e) { /* geen opslag */ }
+// Standaard korte instructies (pijl en afstand); 'Meer tekst' in het menu geeft de hele zin
+let simpleNav = true;
+try { simpleNav = localStorage.getItem('moreText') !== '1'; } catch (e) { /* geen opslag */ }
 function syncSimple() {
-  $('simplemenu').setAttribute('aria-checked', String(simpleNav));
+  $('simplemenu').setAttribute('aria-checked', String(!simpleNav));
   $('instr').classList.toggle('simple', simpleNav);
 }
 $('simplemenu').addEventListener('click', e => {
   e.stopPropagation();
   simpleNav = !simpleNav;
-  try { localStorage.setItem('simpleNav', simpleNav ? '1' : '0'); } catch (e2) { /* geen opslag */ }
+  try { localStorage.setItem('moreText', simpleNav ? '0' : '1'); } catch (e2) { /* geen opslag */ }
   syncSimple();
   toggleMapMenu(false);
   if (state.nav && state.fix) updateNav([state.fix.lon, state.fix.lat]);
@@ -8112,6 +8112,7 @@ function setInstrTitle(text, badge) {
   if (badge && badge.cls === 'rbt') {
     const b = document.createElement('span');
     b.className = 'rbt';
+    b.setAttribute('aria-label', `${badge.text}e afslag`);
     b.textContent = badge.text;
     kids.push(b);
   } else if (badge) kids.push(refSpan(badge));
@@ -8364,8 +8365,7 @@ function updateNav(p) {
   const remaining = Math.max(0, n.total - n.along);
   renderLegs(n, legSec, totalSec, remaining);
   trafficTick(n);
-  navWx(n);
-  voiceExtras(n, remaining, totalSec);
+  if (!NAVDEMO) { navWx(n); voiceExtras(n, remaining, totalSec); }
 
   if (remaining < 30) {
     $('injam').hidden = true;
@@ -8382,16 +8382,17 @@ function updateNav(p) {
     return;
   }
 
-  const next = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && n.cum[m.begin_shape_index] > n.along + 1);
+  let next = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && n.cum[m.begin_shape_index] > n.along + 1);
   if (!next) return;
-  const d = n.cum[next.begin_shape_index] - n.along;
+  let d = n.cum[next.begin_shape_index] - n.along;
+  if (NAVDEMO) ({ m: next, d } = navDemoFrame());
   const { verb, icon } = maneuverInfo(next);
   const isDest = next.type >= 4 && next.type <= 6;
   const via = isDest && next.leg < n.legs.length - 1;
   $('instr-icon').className = 'ti ' + (via ? 'ti-map-pin' : icon);
   const what = via ? 'Tussenstop' : 'Bestemming';
   const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
-  voiceNav(n, next, d, via);
+  if (!NAVDEMO) voiceNav(n, next, d, via);
   if (simpleNav) {
     // Pijl en afstand; rechts het afritnummer, anders een A- of N-weg, of de afslag op de rotonde.
     // De E-weg en straat of richting blijven op de regel eronder.
@@ -8412,6 +8413,46 @@ function updateNav(p) {
   setInstrSub(sub);
 }
 
+// ---------- Voorbeeld van de instructies (?navdemo=1) ----------
+// Rijdt de demo-route, maar toont om de paar seconden een volgende soort instructie
+// (eerst met afstand, dan 'Nu'), met de stem erbij.
+const NAVDEMO = new URLSearchParams(location.search).has('navdemo');
+const NAVDEMO_STEPS = [
+  [800, { type: 20, sign: { exit_number_elements: [{ text: '16' }], exit_toward_elements: [{ text: 'Utrecht-Centrum' }] } }],
+  [300, { type: 26, roundabout_exit_count: 2, street_names: ['Croeselaan'] }],
+  [200, { type: 10, street_names: ['Jaarbeursplein'] }],
+  [500, { type: 18, street_names: ['A2'], sign: { exit_toward_elements: [{ text: 'Amsterdam' }] } }],
+  [300, { type: 25, street_names: ['A2'] }],
+  [1000, { type: 24, sign: { exit_branch_elements: [{ text: 'A9' }], exit_toward_elements: [{ text: 'Haarlem' }] } }],
+  [800, { type: 21, sign: { exit_number_elements: [{ text: '3' }], exit_toward_elements: [{ text: 'Amstelveen' }] } }],
+  [200, { type: 26, roundabout_exit_count: 4, street_names: ['Bovenkerkerweg'] }],
+  [100, { type: 15, street_names: ['Keizersgracht'] }],
+  [300, { type: 5, leg: 0 }],
+];
+const navDemo = { t0: 0, key: '' };
+function navDemoFrame() {
+  if (!navDemo.t0) navDemo.t0 = Date.now();
+  const STEP = 8000, t = Date.now() - navDemo.t0, k = Math.floor(t / STEP) % NAVDEMO_STEPS.length;
+  const [far, m] = NAVDEMO_STEPS[k], now = t % STEP >= 4500;
+  const d = now ? 10 : far, key = k + (now ? 'n' : 'f');
+  if (key !== navDemo.key) {
+    navDemo.key = key;
+    const clip = voiceClip(m, false), dist = VOICE_DIST.find(([v]) => v <= far);
+    if (voice.on && clip) voicePlay(now ? [clip] : [dist[1], clip]);
+  }
+  return { m, d };
+}
+// Na de eerste positie meteen een route starten
+function navDemoStart() {
+  if (!NAVDEMO || state.nav || !state.fix || navDemo.started) return;
+  navDemo.started = true;
+  openSheet();
+  stops = [HERE, { lat: 52.1561, lon: 5.3878, name: 'Voorbeeldrit' }];
+  showPane('overview');
+  renderStops();
+  computePreview().then(() => { if (previewNav && planning()) confirmPreview(); });
+}
+
 // ---------- Demo-modus (?demo=1): rijdt zelf over de route ----------
 const demo = { along: 0, speed: 0, pos: [5.1125, 52.0868], heading: 0, t0: Date.now() };
 
@@ -8426,6 +8467,7 @@ function pointAlong(n, s) {
 
 function startDemo() {
   $('demo-badge').hidden = false;
+  if (NAVDEMO) { voice.on = true; syncVoice(); setInterval(navDemoStart, 1000); }
   setInterval(() => {
     const n = state.nav;
     if (n && demo.along < n.total - 5) {
@@ -8455,7 +8497,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // en de sleutel waarmee alles op de telefoon versleuteld wordt: de server ziet alleen onleesbare tekst.
 const BACKUP_URL = 'https://verlocidad-backup.verlocidad.workers.dev';
 const BACKUP_KEYS = ['bookmarks1', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
-  'recent', 'routes', 'savedRoutes', 'traffic', 'trailOff2', 'travelMode', 'walks'];
+  'moreText', 'recent', 'routes', 'savedRoutes', 'traffic', 'trailOff2', 'travelMode', 'walks'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* geen opslag */ } },
