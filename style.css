@@ -515,6 +515,14 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .mmsep { height: 1px; background: #ECECEF; margin: 5px 4px; }
 #parkmenu .psq { width: 21px; height: 21px; font-size: 14px; }
 #parkmenu .cnt { margin-left: auto; padding-left: 14px; font-size: 14px; color: #8a8a8a; }
+/* Metro: grijs vierkantje met M (zelfde grijs als het icoon op de kaart) en lijnbadges in de lijnkleur */
+.fsq.msq { background: #4E5866; color: #fff; font-weight: 700; font-size: 18px; }
+.mline { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 7px; flex: none;
+  border-radius: 14px; background: #4E5866; color: #fff; font-weight: 700; font-size: 15px; }
+.fsq.mline { border-radius: 16px; width: auto; min-width: 32px; }
+.mlist li { padding: 0; }
+.mlist button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 2px; text-align: left; font-size: 16px; color: inherit; }
+.mhint, .mnone { margin: 12px 2px 0; font-size: 13px; color: #6b6b6b; }
 /* Stem kiezen onder Spraak: naam rechts, uitklapbare lijst met een vinkje bij de gekozen stem */
 #voicepick .cnt { margin-left: auto; padding-left: 14px; font-size: 15px; color: #8a8a8a; }
 #voicepick .vpchev { font-size: 17px; margin-left: -4px; transition: transform .15s; }
@@ -1107,3 +1115,7 @@ body.driving .wx { opacity: 0; pointer-events: none; }
 /* Rotonde: Tabler heeft geen rotonde-icoon, dus een eigen tekening (ring met toerit en afslag) */
 .ti-roundabout-right::before { content: ""; display: inline-block; width: 1em; height: 1em; background: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2211%22%20cy%3D%2211%22%20r%3D%226%22%20stroke-width%3D%221.4%22%20stroke-opacity%3D%22.45%22/%3E%3Cpath%20stroke-width%3D%222.2%22%20d%3D%22M11%2023v-6a6%206%200%200%200%206-6h5.5M19.8%208.3l2.7%202.7-2.7%202.7%22/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2211%22%20cy%3D%2211%22%20r%3D%226%22%20stroke-width%3D%221.4%22%20stroke-opacity%3D%22.45%22/%3E%3Cpath%20stroke-width%3D%222.2%22%20d%3D%22M11%2023v-6a6%206%200%200%200%206-6h5.5M19.8%208.3l2.7%202.7-2.7%202.7%22/%3E%3C/svg%3E") center / contain no-repeat; }
+@media (prefers-color-scheme: dark) {
+  .fsq.msq { background: #C9CDD4; color: #23262B; }
+  .mhint, .mnone { color: #8e8e93; }
+}

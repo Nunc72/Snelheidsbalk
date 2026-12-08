@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '272';
+const VERSION = '273';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -887,6 +887,12 @@ function addStationLayers(m) {
     filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'subway']],
     layout: { ...layout('metro', 'Noto Sans Regular', 0.78), 'text-field': ['step', ['zoom'], '', 15, ['get', 'name']], 'text-size': 10.5,
       'text-offset': [0, 0.7], 'symbol-sort-key': ['get', 'rank'] }, paint }, 'stations-0');
+  // Een gekozen metrolijn (tik op een metrostation, dan op een lijn): in zijn eigen kleur, onder de iconen
+  m.addSource('metroline', { type: 'geojson', data: metroSel ? metroSel.fc : EMPTY_FC });
+  m.addLayer({ id: 'metroline-casing', type: 'line', source: 'metroline', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': dark ? '#23262B' : '#fff', 'line-width': 8 } }, 'metro');
+  m.addLayer({ id: 'metroline', type: 'line', source: 'metroline', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': metroSel ? metroSel.colour : '#4E5866', 'line-width': 5 } }, 'metro');
   // Luchthavens boven de stations: ligt er een station vlak naast (Schiphol), dan wint de luchthaven
   [[0, 7], [1, 10]].forEach(([rank, minzoom]) => m.addLayer({ id: 'airports-' + rank, type: 'symbol', source: 'airportpts', minzoom,
     filter: ['==', ['get', 'rank'], rank], layout: layout('plane', 'Noto Sans Bold', 1), paint }));
@@ -906,6 +912,87 @@ function addStationLayers(m) {
     layout: { 'text-field': ['get', 'name'], 'text-allow-overlap': true, 'text-ignore-placement': true, ...text('Noto Sans Bold') }, paint });
 }
 const ICON_NAMES_Z = 11;
+
+// ---------- Metro: tik op een metrostation toont de lijnen die er stoppen, tik op een lijn toont zijn loop ----------
+// De lijnen komen uit tools/metro.py (OpenStreetMap); de stations zelf uit de kaarttegels.
+let metroData = null, metroSel = null;
+const loadMetro = () => metroData ||= fetch(`metro.json?v=${VERSION}`).then(r => r.json()).catch(() => { metroData = null; return { l: [], s: [] }; });
+// Leesbare tekst op de lijnkleur: wit op donker, bijna zwart op licht (geel, roze)
+const onColour = c => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? '#1c1c1e' : '#fff';
+};
+function metroBadge(line) {
+  const b = document.createElement('span');
+  b.className = 'mline';
+  b.textContent = line[0];
+  if (line[1]) { b.style.background = line[1]; b.style.color = onColour(line[1]); }
+  return b;
+}
+function metroClear() {
+  metroSel = null;
+  if (map.getSource('metroline')) map.getSource('metroline').setData(EMPTY_FC);
+}
+async function metroShow(i, line) {
+  try {
+    const segs = await fetch(`metro/${i}.json?v=${VERSION}`).then(r => r.json());
+    const fc = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: segs }, properties: {} }] };
+    metroSel = { i, fc, colour: line[1] || (theme() === 'dark' ? '#C9CDD4' : '#4E5866') };
+    map.getSource('metroline').setData(fc);
+    map.setPaintProperty('metroline', 'line-color', metroSel.colour);
+    const all = segs.flat();
+    const b = all.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 90, bottom: 150, left: 30, right: 30 }, maxZoom: 14, duration: 700 });
+    jamToast({ title: `Lijn ${line[0]}`, sub: [line[3], line[4]].filter(Boolean).join(' – ') || line[2], icon: 'train', ttl: 12000 });
+    const sq = $('jtoast').querySelector('.fsq');
+    sq.replaceChildren(line[0]);
+    sq.classList.add('mline');
+    if (line[1]) { sq.style.background = line[1]; sq.style.color = onColour(line[1]); }
+    $('jtoast').querySelector('.px').addEventListener('click', metroClear);
+  } catch (e) { /* geen loop beschikbaar */ }
+}
+async function metroTap(f) {
+  const name = f.properties['name:nl'] || f.properties.name || 'Metrostation';
+  const [lon, lat] = f.geometry.coordinates;
+  const body = parkSheetShell(name, 'Metrostation', '<span class="fsq big msq">M</span>');
+  const { l, s } = await loadMetro();
+  if (!document.body.contains(body)) return;
+  // Alle lijnen met een halte binnen 350 m: een groot station (Châtelet) heeft perrons ver uit elkaar
+  const near = s.filter(st => Math.hypot((st[0] - lat) * 111, (st[1] - lon) * 111 * Math.cos(lat * Math.PI / 180)) < 0.35);
+  // Eén regel per lijnnummer, op volgorde (1, 2, 3b, 10, A)
+  const seen = new Set();
+  const lines = near.flatMap(st => st[2]).filter(i => l[i] && !seen.has(l[i][0]) && seen.add(l[i][0]))
+    .sort((a, b) => l[a][0].localeCompare(l[b][0], 'nl', { numeric: true }));
+  if (!lines.length) {
+    body.innerHTML = '<p class="mnone">Geen lijninformatie voor dit station.</p>';
+    return;
+  }
+  const ul = document.createElement('ul');
+  ul.className = 'vlist mlist';
+  for (const i of lines) {
+    const line = l[i], li = document.createElement('li'), btn = document.createElement('button');
+    btn.type = 'button';
+    const t = document.createElement('span');
+    t.className = 'vt';
+    t.textContent = [line[3], line[4]].filter(Boolean).join(' – ') || line[2] || 'Lijn ' + line[0];
+    btn.append(metroBadge(line), t);
+    btn.setAttribute('aria-label', `Lijn ${line[0]} op de kaart tonen`);
+    btn.addEventListener('click', () => { closeParkSheet(); metroShow(i, line); });
+    li.appendChild(btn);
+    ul.appendChild(li);
+  }
+  const hint = document.createElement('p');
+  hint.className = 'mhint';
+  hint.textContent = 'Tik op een lijn om hem op de kaart te zien';
+  body.append(ul, hint);
+}
+map.on('click', 'metro', e => {
+  if (msTapPick() || state.nav) return;
+  lp.eatUntil = Date.now() + 400;
+  metroTap(e.features[0]);
+});
+// Ergens anders op de kaart tikken haalt de lijn weer weg
+map.on('click', () => { if (metroSel && Date.now() > lp.eatUntil) { metroClear(); hideJamToast(); } });
 const ICON_LAYERS = ['airports-0', 'airports-1', 'stations-0', 'stations-1', 'stations-2', 'stations-3', 'stations-3-label'];
 // Tik op een station of luchthaven (uitgezoomd, zonder naam): de naam verschijnt eronder. Een tik ernaast haalt hem weg.
 // e.iconTap: de andere tikken op de kaart (planner inklappen) laten deze tik dan met rust.
