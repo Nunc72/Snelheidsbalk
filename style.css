@@ -515,6 +515,13 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .mmsep { height: 1px; background: #ECECEF; margin: 5px 4px; }
 #parkmenu .psq { width: 21px; height: 21px; font-size: 14px; }
 #parkmenu .cnt { margin-left: auto; padding-left: 14px; font-size: 14px; color: #8a8a8a; }
+/* Stem kiezen onder Spraak: naam rechts, uitklapbare lijst met een vinkje bij de gekozen stem */
+#voicepick .cnt { margin-left: auto; padding-left: 14px; font-size: 15px; color: #8a8a8a; }
+#voicepick .vpchev { font-size: 17px; margin-left: -4px; transition: transform .15s; }
+#voicepick[aria-expanded="true"] .vpchev { transform: rotate(180deg); }
+.voicelist button { padding: 9px 12px 9px 43px; gap: 8px; font-size: 15px; }
+.voicelist button .ti { order: 2; margin-left: auto; font-size: 18px; }
+.voicelist button[aria-checked="false"] .ti { visibility: hidden; }
 /* Blad van onderen: tarieven of je vergunningen */
 .pdim { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.32); }
 .psheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; max-height: 88vh; overflow-y: auto; background: #fff; color: #1c1c1e;

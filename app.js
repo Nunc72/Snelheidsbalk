@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '268';
+const VERSION = '269';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4969,6 +4969,7 @@ bottomCards.forEach(c => bottomWatch.observe(c));
 function toggleMapMenu(open) {
   $('mapmenu').hidden = !open;
   $('mapset').setAttribute('aria-expanded', String(open));
+  if (!open) { $('voicelist').hidden = true; $('voicepick').setAttribute('aria-expanded', 'false'); }
   $('mapmenu').querySelectorAll('button[data-kind]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.kind === mapKind)));
   syncParkMenu();
   syncTraffic();
@@ -8194,6 +8195,10 @@ const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechtsaf
 const voice = { on: false, muted: false, revealT: 0, ac: null, bufs: null, loading: null, playing: [], endAt: 0, msgEnd: 0, said: new WeakMap(),
   parkFor: null, wxFor: null, overSince: 0, fastAt: 0, gpsLost: false, visibleAt: Date.now() };
 try { voice.on = localStorage.getItem('voice') === '1'; } catch (e) { /* geen opslag */ }
+// Vijf stemmen met dezelfde zinnen; Javier staat los in stem/, de andere in een eigen map
+const VOICES = [['javier', 'Javier'], ['adam', 'Adam'], ['darius', 'Darius'], ['roos', 'Roos'], ['victoria', 'Victoria']];
+voice.name = 'javier';
+try { const v = localStorage.getItem('voiceName'); if (VOICES.some(x => x[0] === v)) voice.name = v; } catch (e) { /* geen opslag */ }
 // Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
 function voiceWake() {
   try {
@@ -8203,11 +8208,13 @@ function voiceWake() {
 }
 function voiceLoad() {
   if (voice.bufs || voice.loading || !voice.ac) return voice.loading;
-  voice.loading = Promise.all(VOICE_CLIPS.map(k => fetch(`stem/${k}.m4a`).then(r => r.arrayBuffer())
+  const name = voice.name, dir = name === 'javier' ? 'stem/' : `stem/${name}/`;
+  const p = voice.loading = Promise.all(VOICE_CLIPS.map(k => fetch(`${dir}${k}.m4a`).then(r => r.arrayBuffer())
     .then(b => new Promise((ok, no) => voice.ac.decodeAudioData(b, ok, no))).then(buf => [k, buf], () => [k, null])))
-    .then(list => { voice.bufs = new Map(list.filter(x => x[1])); })
-    .catch(() => { voice.loading = null; });
-  return voice.loading;
+    // Intussen een andere stem gekozen: deze laten vallen
+    .then(list => { if (voice.loading === p) voice.bufs = new Map(list.filter(x => x[1])); })
+    .catch(() => { if (voice.loading === p) voice.loading = null; });
+  return p;
 }
 function voiceStop() {
   voice.playing.forEach(s => { try { s.stop(); } catch (e) { /* al klaar */ } });
@@ -8351,6 +8358,7 @@ $('voicemute').addEventListener('click', () => {
 map.on('click', () => { if (state.nav && voice.on) syncMute(true); });
 function syncVoice() {
   $('voicemenu').setAttribute('aria-checked', String(voice.on));
+  syncVoicePick();
   if (!voice.on) $('voicemute').hidden = true;
   if (voice.on) { voiceWake(); voiceLoad(); } else voiceStop();
 }
@@ -8359,11 +8367,56 @@ $('voicemenu').addEventListener('click', e => {
   voice.on = !voice.on;
   try { localStorage.setItem('voice', voice.on ? '1' : '0'); } catch (e2) { /* geen opslag */ }
   syncVoice();
-  toggleMapMenu(false);
+  // Aan: menu open laten, zodat je meteen de stem kunt kiezen
+  if (voice.on) fitMapMenu(); else toggleMapMenu(false);
+});
+// Stem kiezen: onder Spraak, klapt de vijf namen uit; bij een keuze hoor je meteen een voorbeeldzin
+function syncVoicePick() {
+  $('voicepick').hidden = !voice.on;
+  if (!voice.on) voicePickOpen(false);
+  $('voicename').textContent = VOICES.find(v => v[0] === voice.name)[1];
+  $('voicelist').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.voice === voice.name)));
+}
+function voicePickOpen(open) {
+  $('voicelist').hidden = !open;
+  $('voicepick').setAttribute('aria-expanded', String(open));
+  if ($('mapmenu').hidden) return;
+  fitMapMenu();
+  // Op een klein scherm het menu doorschuiven, zodat alle vijf namen te zien zijn
+  const m = $('mapmenu'), over = $('voicelist').getBoundingClientRect().bottom - m.getBoundingClientRect().bottom + 6;
+  if (open && over > 0) m.scrollTop += over;
+}
+$('voicelist').replaceChildren(...VOICES.map(([id, label]) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.setAttribute('role', 'menuitemradio');
+  b.dataset.voice = id;
+  b.innerHTML = '<i class="ti ti-check" aria-hidden="true"></i>';
+  b.append(label);
+  return b;
+}));
+$('voicepick').addEventListener('click', e => {
+  e.stopPropagation();
+  voicePickOpen($('voicelist').hidden);
+});
+$('voicelist').addEventListener('click', e => {
+  const b = e.target.closest('button[data-voice]');
+  if (!b) return;
+  e.stopPropagation();
+  voice.name = b.dataset.voice;
+  try { localStorage.setItem('voiceName', voice.name); } catch (e2) { /* geen opslag */ }
+  voiceStop();
+  voice.bufs = null;
+  voice.loading = null;
+  voiceWake();
+  syncVoicePick();
+  const want = voice.name;
+  Promise.resolve(voiceLoad()).then(() => { if (voice.name === want) voicePlay(['over-300m', 'linksaf']); });
 });
 // Spraak stond al aan: bij de eerste tik klaarzetten (iOS)
 document.addEventListener('pointerdown', () => { if (voice.on) syncVoice(); }, { once: true });
 $('voicemenu').setAttribute('aria-checked', String(voice.on));
+syncVoicePick();
 
 function updateNav(p) {
   const n = state.nav;
@@ -8545,7 +8598,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // installeren of op een ander toestel. Uit de code volgen het adres van de back-up, de schrijfsleutel
 // en de sleutel waarmee alles op de telefoon versleuteld wordt: de server ziet alleen onleesbare tekst.
 const BACKUP_URL = 'https://verlocidad-backup.verlocidad.workers.dev';
-const BACKUP_KEYS = ['bookmarks1', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
+const BACKUP_KEYS = ['bookmarks1', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
   'moreText', 'recent', 'routes', 'savedRoutes', 'traffic', 'trailOff2', 'travelMode', 'walks'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },

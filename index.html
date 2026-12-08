@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=268">
+<link rel="stylesheet" href="style.css?v=269">
 </head>
 <body>
 <div id="map"></div>
@@ -125,6 +125,8 @@
         <button type="button" role="menuitemcheckbox" class="swrow" id="trafficmenu" hidden><i class="ti ti-traffic-lights" aria-hidden="true"></i>Verkeer<span class="tsw" aria-hidden="true"></span></button>
         <button type="button" role="menuitemcheckbox" class="swrow" id="simplemenu" aria-checked="false"><i class="ti ti-text-size" aria-hidden="true"></i>Meer tekst<span class="tsw" aria-hidden="true"></span></button>
         <button type="button" role="menuitemcheckbox" class="swrow" id="voicemenu" aria-checked="false"><i class="ti ti-volume" aria-hidden="true"></i>Spraak<span class="tsw" aria-hidden="true"></span></button>
+        <button type="button" role="menuitem" id="voicepick" hidden aria-expanded="false"><i class="ti ti-microphone" aria-hidden="true"></i>Stem<span class="cnt" id="voicename"></span><i class="ti ti-chevron-down vpchev" aria-hidden="true"></i></button>
+        <div class="voicelist" id="voicelist" role="group" aria-label="Stem" hidden></div>
         <div class="mmsep"></div>
         <button type="button" role="menuitem" id="backupmenu"><i class="ti ti-cloud-upload" aria-hidden="true"></i>Back-up</button>
         <div class="trailleg" id="trailleg" hidden>
@@ -214,6 +216,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=268"></script>
+<script src="app.js?v=269"></script>
 </body>
 </html>
