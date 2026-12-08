@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Treinstations in Europa klaarzetten voor de kaart, met per stad een voorrang.
 
-Bron: Trainline stations (open data, ODbL), alleen stations met een UIC-code (spoor,
-geen bushaltes). Stations met hetzelfde eerste woord dicht bij elkaar horen bij één stad.
+Bron: Trainline stations (open data, ODbL), alleen stations met een UIC-code die je bij een
+spoorvervoerder kunt boeken en die Trainline zelf als bestemming voorstelt. Zo vallen
+stadsvervoer (RER, Transilien), nachtbussen, busstations en balies weg, zonder lijst per stad.
+Stations met hetzelfde eerste woord dicht bij elkaar horen bij één stad.
 
   stations.json  [[naam, lat, lon, rang, land], ...]
   rang 0: hoofdstation van een stad (Utrecht Centraal), al uitgezoomd te zien
@@ -25,6 +27,10 @@ SOURCE = 'https://raw.githubusercontent.com/trainline-eu/stations/master/station
 MAIN = re.compile(r'\b(Centraal|Central|Centrale|Centrala|Centralna|Hbf|Hauptbahnhof|Hlavní nádraží|Hlavná stanica|Główny|Termini)\b', re.I)
 
 
+# Vervoerders die alleen bussen boeken; daar telt een station niet als treinstation
+BUS = {'busbud', 'distribusion', 'flixbus'}
+
+
 def km(a, b):
     dy = (a[1] - b[1]) * 111
     dx = (a[2] - b[2]) * 111 * math.cos(math.radians(a[1]))
@@ -37,9 +43,12 @@ def main(out):
     # Een 'stad' met eigen stations eronder (Paris, Lille) is geen station; een stad zonder
     # (Eindhoven Centraal staat er zo in) is gewoon het station zelf
     parents = {r['parent_station_id'] for r in rows if r['uic'] and r['parent_station_id']}
+    rail = [k for k in rows[0] if k.endswith('_is_enabled') and k[:-len('_is_enabled')] not in BUS]
     seen, stations = set(), []
     for r in rows:
         if not r['uic'] or (r['is_city'] == 't' and r['id'] in parents) or not r['latitude'] or not r['longitude']:
+            continue
+        if r['is_suggestable'] != 't' or not any(r[k] == 't' for k in rail):
             continue
         lat, lon = round(float(r['latitude']), 4), round(float(r['longitude']), 4)
         # Hetzelfde station staat er soms dubbel in (per vervoerder)
