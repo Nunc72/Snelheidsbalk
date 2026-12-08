@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '276';
+const VERSION = '277';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -940,12 +940,18 @@ const onColour = c => {
 };
 const metroColour = line => line[1] || (theme() === 'dark' ? '#C9CDD4' : '#4E5866');
 const kmBetween = (a, b, c, d) => Math.hypot((a - c) * 111, (b - d) * 111 * Math.cos(a * Math.PI / 180));
-// Lijnen (één per nummer) met een halte binnen 350 m: een groot station (Châtelet) heeft perrons ver uit elkaar
-function metroLinesAt({ l, s }, lat, lon) {
+// De lijnen van een station (één per nummer), op volgorde
+function metroLinesOf({ l }, st) {
   const seen = new Set();
-  return s.filter(st => kmBetween(st[0], st[1], lat, lon) < 0.35).flatMap(st => st[2])
-    .filter(i => l[i] && !seen.has(l[i][0]) && seen.add(l[i][0]))
+  return st[2].filter(i => l[i] && !seen.has(l[i][0]) && seen.add(l[i][0]))
     .sort((a, b) => l[a][0].localeCompare(l[b][0], 'nl', { numeric: true }));
+}
+// Het station bij een plek (het metro-icoontje van de kaart): het dichtstbijzijnde binnen 300 m.
+// Een station is in metro.json al één geheel, ook als de perrons ver uit elkaar liggen (Châtelet).
+function metroStationAt(data, lat, lon) {
+  let best = -1, bd = 0.3;
+  data.s.forEach((st, k) => { const d = kmBetween(st[0], st[1], lat, lon); if (d < bd) { bd = d; best = k; } });
+  return best;
 }
 function metroClear() {
   metroSel = null;
@@ -992,10 +998,10 @@ function metroGo(p) {
   closeSearch();
   stopFollowing();
   metroClear();
-  metroOpen(p.name, p.lat, p.lon);
+  metroOpen(p.name, p.lat, p.lon, p.metro);
   metroFocus();
 }
-async function metroOpen(name, lat, lon) {
+async function metroOpen(name, lat, lon, k = null) {
   const card = $('mcard');
   metroAt = { lat, lon };
   metroHere();
@@ -1008,7 +1014,9 @@ async function metroOpen(name, lat, lon) {
   metroLow(false);
   const data = await loadMetro();
   if (metroAt?.lat !== lat || metroAt?.lon !== lon) return;
-  const lines = metroLinesAt(data, lat, lon);
+  if (k == null || !data.s[k]) k = metroStationAt(data, lat, lon);
+  if (k >= 0 && data.s[k][3]) card.querySelector('.tt').textContent = data.s[k][3];
+  const lines = k < 0 ? [] : metroLinesOf(data, data.s[k]);
   if (!lines.length) {
     const p = document.createElement('div');
     p.className = 'mnone';
@@ -1035,7 +1043,7 @@ async function metroOpen(name, lat, lon) {
   }));
   // Stond er al een lijn op de kaart die hier ook stopt (tik op een halte): die blijft gekozen
   const keep = metroSel && lines.find(i => data.l[i][0] === data.l[metroSel.i][0] && data.l[i][2] === data.l[metroSel.i][2]);
-  if (keep != null) metroMark(keep, data.l[keep], data.s.filter(st => st[2].includes(keep)).length);
+  if (keep != null) metroMark(keep, data.l[keep], metroSel.stopFC.features.length);
 }
 function metroMark(i, line, stops) {
   const card = $('mcard');
@@ -1053,11 +1061,12 @@ function metroMark(i, line, stops) {
 }
 async function metroShow(i, line, data) {
   try {
-    const segs = await fetch(`metro/${i}.json?v=${VERSION}`).then(r => r.json());
-    // Haltes van deze lijn; een overstap (ook een andere lijn binnen 350 m) krijgt een wit bolletje met rand
-    const stops = data.s.filter(st => st[2].includes(i));
-    const stopFC = { type: 'FeatureCollection', features: stops.map(st => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [st[1], st[0]] },
-      properties: { name: st[3] || '', transfer: metroLinesAt(data, st[0], st[1]).length > 1 } })) };
+    const lf = await fetch(`metro/${i}.json?v=${VERSION}`).then(r => r.json());
+    const segs = lf.g;
+    // Haltes van deze lijn, op haar eigen perron; een overstapstation (meer lijnen) krijgt een wit bolletje met rand
+    const stops = lf.s.filter(([, , k]) => data.s[k]);
+    const stopFC = { type: 'FeatureCollection', features: stops.map(([lat, lon, k]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
+      properties: { name: data.s[k][3] || '', k, transfer: metroLinesOf(data, data.s[k]).length > 1 } })) };
     const fc = { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: segs }, properties: {} }] };
     metroSel = { i, fc, stopFC, colour: metroColour(line) };
     metroPaint();
@@ -1078,24 +1087,28 @@ function metroPaint() {
   map.setPaintProperty('metrostops', 'circle-stroke-color', ['case', ['get', 'transfer'], metroSel.colour, theme() === 'dark' ? '#23262B' : '#fff']);
 }
 const metroFree = () => !msTapPick() && !state.nav;
-map.on('click', 'metro', e => {
-  if (!metroFree()) return;
+// Tik op een halte van de lijn of een metro-icoontje: ruim raken (een vinger is groter dan het bolletje),
+// de dichtstbijzijnde halte wint, dan pas het icoontje van de kaart
+map.on('click', e => {
+  if (!metroFree() || !map.getLayer('metrostops')) return;
+  const { x, y } = e.point, box = [[x - 16, y - 16], [x + 16, y + 16]];
+  const near = fs => fs.map(f => { const p = map.project(f.geometry.coordinates); return { f, d: Math.hypot(p.x - x, p.y - y) }; }).sort((a, b) => a.d - b.d)[0];
+  const stop = near(map.queryRenderedFeatures(box, { layers: ['metrostops'] }));
+  const icon = !stop && map.getLayer('metro') && near(map.queryRenderedFeatures(box, { layers: ['metro'] }));
+  const hit = stop || icon;
+  if (!hit) return;
+  e.metroTap = true;
   lp.eatUntil = Date.now() + 400;
-  const f = e.features[0];
-  metroOpen(f.properties['name:nl'] || f.properties.name, f.geometry.coordinates[1], f.geometry.coordinates[0]);
-});
-map.on('click', 'metrostops', e => {
-  if (!metroFree()) return;
-  lp.eatUntil = Date.now() + 400;
-  const f = e.features[0];
-  metroOpen(f.properties.name, f.geometry.coordinates[1], f.geometry.coordinates[0]);
+  const f = hit.f, [lon, lat] = f.geometry.coordinates;
+  if (stop) metroOpen(f.properties.name, lat, lon, f.properties.k);
+  else metroOpen(f.properties['name:nl'] || f.properties.name, lat, lon);
 });
 const ICON_LAYERS = ['airports-0', 'airports-1', 'stations-0', 'stations-1', 'stations-2', 'stations-3', 'stations-3-label'];
 // Tik op een station of luchthaven (uitgezoomd, zonder naam): de naam verschijnt eronder. Een tik ernaast haalt hem weg.
 // e.iconTap: de andere tikken op de kaart (planner inklappen) laten deze tik dan met rust.
 map.on('click', e => {
   const src = map.getSource('iconsel');
-  if (!src) return;
+  if (!src || e.metroTap) return;
   const { x, y } = e.point;
   const layers = ICON_LAYERS.filter(id => map.getLayer(id));
   const f = map.getZoom() < ICON_NAMES_Z && layers.length && map.queryRenderedFeatures([[x - 14, y - 14], [x + 14, y + 14]], { layers })[0];
@@ -1132,12 +1145,12 @@ async function stationsNear(at, want, withMetro = false) {
   const nearTrains = trains.sort((x, y) => x.d - y.d).slice(0, n - planes.length);
   if (!md) return [...nearTrains, ...planes].sort((x, y) => x.d - y.d);
   // Metro eerst (de vijf dichtstbij, binnen 5 km, één per naam), dan trein en vliegveld; zo staat het ook in de tab
-  const seen = new Set(), metro = md.s.filter(st => st[3] && Math.abs(st[0] - at.lat) < 0.05 && Math.abs(st[1] - at.lon) < 0.08)
-    .map(st => ({ st, d: d(st[0], st[1]) })).filter(m => m.d <= 5000).sort((x, y) => x.d - y.d)
+  const seen = new Set(), metro = md.s.map((st, k) => ({ st, k })).filter(({ st }) => st[3] && Math.abs(st[0] - at.lat) < 0.05 && Math.abs(st[1] - at.lon) < 0.08)
+    .map(({ st, k }) => ({ st, k, d: d(st[0], st[1]) })).filter(m => m.d <= 5000).sort((x, y) => x.d - y.d)
     .filter(m => !seen.has(m.st[3]) && seen.add(m.st[3])).slice(0, 5)
-    .map(({ st, d: dd }) => {
-      const refs = metroLinesAt(md, st[0], st[1]).map(i => md.l[i][0]);
-      return { lat: st[0], lon: st[1], title: st[3], name: st[3], d: dd, icon: 'mi-metro', metro: true,
+    .map(({ st, k, d: dd }) => {
+      const refs = metroLinesOf(md, st).map(i => md.l[i][0]);
+      return { lat: st[0], lon: st[1], title: st[3], name: st[3], d: dd, icon: 'mi-metro', metro: k,
         sub: refs.length ? `Metro · ${refs.length > 1 ? 'lijnen' : 'lijn'} ${refs.join(', ')}` : 'Metrostation' };
     });
   return [...metro, ...nearTrains, ...planes];
@@ -2522,7 +2535,7 @@ function nearItem(p, cat) {
   // en de zone zelf staat op de kaart
   li.addEventListener('click', () => {
     // Een metrostation: naar het station op de kaart, met het lage kaartje (geen route)
-    if (p.metro) { metroGo(p); return; }
+    if (p.metro != null) { metroGo(p); return; }
     if (p.zone) ZONES.set(zoneKey(p), p.zone);
     useChoice({ lat: p.lat, lon: p.lon, name: p.name });
   });

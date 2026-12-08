@@ -6,7 +6,8 @@ relaties met hetzelfde netwerk en nummer (beide richtingen samen).
 
   metro.json        {"l": [[nummer, kleur, netwerk, van, naar], ...],
                      "s": [[lat, lon, [lijn, ...], naam], ...]}
-  metro/<lijn>.json [[[lon, lat], ...], ...]   de sporen van die lijn (vereenvoudigd)
+  metro/<lijn>.json {"g": [[[lon, lat], ...], ...],   de sporen van die lijn (vereenvoudigd)
+                     "s": [[lat, lon, station], ...]}  haar haltes (eigen perron), station = plek in metro.json
 
 Een tik op een metrostation in de app zoekt het dichtstbijzijnde station in metro.json (de
 kaarttegels hebben de stations, maar niet de lijnen) en laadt de loop pas als je een lijn kiest.
@@ -101,25 +102,39 @@ def main(out):
                 ways[li][m['ref']] = [[round(p['lon'], 5), round(p['lat'], 5)] for p in m['geometry']]
             elif m['type'] == 'node' and STOP_ROLES.match(m.get('role', '')) and 'lat' in m:
                 stops.append((m['lat'], m['lon'], li, names.get(m['ref'], '')))
-    # Haltes: dezelfde plek (binnen 250 m) is hetzelfde station; de kortste naam (zonder 'perron 1')
-    merged = []
+    # Haltes: één station = dezelfde naam binnen 600 m (Châtelet: vijf lijnen met perrons ver uit elkaar).
+    # Niet op afstand alleen: dan smelt Louvre - Rivoli (lijn 1) samen met Pont Neuf (lijn 7).
+    # Zonder naam: dezelfde plek binnen 150 m.
+    norm = lambda t: re.sub(r'\s+', ' ', re.sub(r'[\u2013\u2014]', '-', t)).strip().casefold()
+    merged, at = [], []
     for lat, lon, li, name in stops:
-        for s in merged:
-            if km((s[0], s[1]), (lat, lon)) < 0.25:
+        k = norm(name)
+        for j, s in enumerate(merged):
+            if (s[4] == k and k and km((s[0], s[1]), (lat, lon)) < 0.6) or (not k and km((s[0], s[1]), (lat, lon)) < 0.15):
                 s[2].add(li)
+                s[5].append((lat, lon))
                 if name:
                     s[3].append(name)
+                at.append(j)
                 break
         else:
-            merged.append([lat, lon, {li}, [name] if name else []])
+            at.append(len(merged))
+            merged.append([lat, lon, {li}, [name] if name else [], k, [(lat, lon)]])
+    # Per lijn haar eigen haltes (op haar eigen perron), één per station, met het nummer van het station
+    line_stops = {}
+    for (lat, lon, li, _), j in zip(stops, at):
+        ls = line_stops.setdefault(li, {})
+        ls.setdefault(j, [round(lat, 5), round(lon, 5), j])
     os.makedirs(os.path.join(out, 'metro'), exist_ok=True)
     for li, wl in ways.items():
         segs = [simplify(w, 0.00004) for w in wl.values()]
         with open(os.path.join(out, 'metro', f'{li}.json'), 'w') as f:
-            json.dump(segs, f, separators=(',', ':'))
+            json.dump({'g': segs, 's': list(line_stops.get(li, {}).values())}, f, separators=(',', ':'))
+    # Het station zelf: het midden van zijn perrons
+    mid = lambda pts: (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
     with open(os.path.join(out, 'metro.json'), 'w', encoding='utf-8') as f:
-        json.dump({'l': lines, 's': [[round(s[0], 4), round(s[1], 4), sorted(s[2]), min(s[3], key=len) if s[3] else ''] for s in merged]}, f,
-                  ensure_ascii=False, separators=(',', ':'))
+        json.dump({'l': lines, 's': [[round(mid(s[5])[0], 5), round(mid(s[5])[1], 5), sorted(s[2]), max(set(s[3]), key=s[3].count) if s[3] else '']
+                                     for s in merged]}, f, ensure_ascii=False, separators=(',', ':'))
     print(f'{len(lines)} lijnen, {len(merged)} stations')
 
 
