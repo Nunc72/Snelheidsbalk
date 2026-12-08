@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '266';
+const VERSION = '267';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8043,6 +8043,39 @@ async function legTour(n, v, lo, hi) {
 
 // Valhalla-manoeuvretypes -> korte Nederlandse tekst en icoon
 const SKIP_TYPES = new Set([0, 1, 2, 3, 27]);
+// Rotonde-icoon met de pijl naar de echte afslag: ring, toerit van onderen, tegen de klok in rond
+// tot de afslag (0° = rechtdoor, 90° = rechts, -90° = links)
+function rbtSvg(a) {
+  a = Math.max(-145, Math.min(150, a));
+  const c = [12, 12.5], r = 5.5, rad = x => x * Math.PI / 180;
+  const at = (d, k) => [c[0] + d * Math.sin(rad(k)), c[1] - d * Math.cos(rad(k))].map(v => v.toFixed(2)).join(' ');
+  const tip = [c[0] + (r + 5.5) * Math.sin(rad(a)), c[1] - (r + 5.5) * Math.cos(rad(a))];
+  const head = k => [tip[0] - 3.2 * Math.sin(rad(a + k)), tip[1] + 3.2 * Math.cos(rad(a + k))].map(v => v.toFixed(2)).join(' ');
+  return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">'
+    + `<circle cx="${c[0]}" cy="${c[1]}" r="${r}" stroke-width="1.4" stroke-opacity=".45"/>`
+    + `<path stroke-width="2.2" d="M12 23.5V${c[1] + r} A${r} ${r} 0 ${a < 0 ? 1 : 0} 0 ${at(r, a)} L${tip.map(v => v.toFixed(2)).join(' ')} M${head(40)} L${tip.map(v => v.toFixed(2)).join(' ')} L${head(-40)}"/></svg>`;
+}
+// Hoek van de afslag op de rotonde: uit de route (richting erin en eruit), anders uit het nummer
+function rbtAngle(n, m) {
+  const b = m.begin_shape_index, sh = n && n.shape;
+  const out = sh && n.maneuvers[n.maneuvers.indexOf(m) + 1];
+  if (sh && b > 0 && out && out.begin_shape_index < sh.length - 1) {
+    const e = out.begin_shape_index;
+    // Een stukje verder kijken, zodat een bochtje bij de uitgang niet telt
+    let k = e + 1;
+    while (k < sh.length - 1 && dist(sh[e], sh[k]) < 25) k++;
+    let d = bearing(sh[e], sh[k]) - bearing(sh[b - 1], sh[b]);
+    d = ((d % 360) + 540) % 360 - 180;
+    return d;
+  }
+  return [90, 0, -90, -145][Math.min(4, m.roundabout_exit_count || 2) - 1];
+}
+function setInstrIcon(icon, rbt = null) {
+  const el = $('instr-icon');
+  if (rbt != null) { el.className = 'rbtic'; el.innerHTML = rbtSvg(rbt); return; }
+  el.className = 'ti ' + icon;
+  el.textContent = '';
+}
 function maneuverInfo(m) {
   const t = m.type;
   const table = {
@@ -8371,7 +8404,7 @@ function updateNav(p) {
 
   if (remaining < 30) {
     $('injam').hidden = true;
-    $('instr-icon').className = 'ti ti-flag';
+    setInstrIcon('ti-flag');
     $('instr-title').textContent = 'Je bent er';
     setInstrSub(state.dest ? state.dest.name : '');
     if (!n.arrivedAt) {
@@ -8391,7 +8424,7 @@ function updateNav(p) {
   const { verb, icon } = maneuverInfo(next);
   const isDest = next.type >= 4 && next.type <= 6;
   const via = isDest && next.leg < n.legs.length - 1;
-  $('instr-icon').className = 'ti ' + (via ? 'ti-map-pin' : icon);
+  setInstrIcon(via ? 'ti-map-pin' : icon, !via && next.type === 26 ? rbtAngle(n, next) : null);
   const what = via ? 'Tussenstop' : 'Bestemming';
   const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
   if (!NAVDEMO) voiceNav(n, next, d, via);
