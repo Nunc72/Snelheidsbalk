@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '282';
+const VERSION = '283';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -941,7 +941,7 @@ const ICON_NAMES_Z = 11;
 // Tik op een bolletje: de lijn met haltes op de kaart en de beschrijving op het kaartje. Haltes zijn ook te tikken.
 // De lijnen komen uit tools/metro.py (OpenStreetMap); de stations op de kaart uit de kaarttegels.
 // metroSel: de gekozen lijnen (meer tegelijk), elk { i, ref, net, line, fc, stopFC, colour, stops }
-let metroData = null, metroSel = [], metroAt = null;
+let metroData = null, metroSel = [], metroAt = null, metroK = null;
 const loadMetro = () => metroData ||= fetch(`metro.json?v=${VERSION}`).then(r => r.json()).catch(() => { metroData = null; return { l: [], s: [] }; });
 // Leesbare tekst op de lijnkleur: wit op donker, bijna zwart op licht (geel, roze)
 const onColour = c => {
@@ -972,6 +972,7 @@ function metroClose() {
   $('mcard').hidden = true;
   document.body.classList.remove('metroview');
   metroAt = null;
+  metroK = null;
   metroClear();
   metroHere();
 }
@@ -1019,6 +1020,7 @@ function metroGo(p) {
 async function metroOpen(name, lat, lon, k = null) {
   const card = $('mcard');
   metroAt = { lat, lon };
+  metroK = null;
   metroHere();
   card.querySelector('.tt').textContent = name || 'Metrostation';
   card.querySelector('.mbubbles').replaceChildren();
@@ -1030,6 +1032,7 @@ async function metroOpen(name, lat, lon, k = null) {
   const data = await loadMetro();
   if (metroAt?.lat !== lat || metroAt?.lon !== lon) return;
   if (k == null || !data.s[k]) k = metroStationAt(data, lat, lon);
+  metroK = k >= 0 ? k : null;
   if (k >= 0 && data.s[k][3]) card.querySelector('.tt').textContent = data.s[k][3];
   const lines = k < 0 ? [] : metroLinesOf(data, data.s[k]);
   if (!lines.length) {
@@ -1121,16 +1124,14 @@ async function metroShow(i, line, data) {
     metroFit();
   } catch (e) { /* geen loop beschikbaar */ }
 }
-// De gekozen lijnen helemaal in beeld. Het kaartje zakt daarbij tot alleen de kop (een tik haalt het terug),
-// zodat de hele lijn zo groot mogelijk boven die lage kop past.
+// De gekozen lijnen helemaal in beeld, boven het kaartje (dat blijft open; het zakt pas bij een tik op
+// of bladeren over de kaart)
 function metroFit() {
   stopFollowing();
-  const card = $('mcard'), low = card.querySelector('.mhead').offsetHeight + 22;
-  metroLow(true);
   const b = metroSel.flatMap(m => m.stopFC.map(f => f.geometry.coordinates))
     .reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
-  // Boven: onder het weer-knopje en het menu door; onder: de lage kop plus de marge eronder
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 58, bottom: low + 30, left: 16, right: 16 },
+  // Boven: onder het weer-knopje en het menu door; onder: het kaartje plus de marge eronder
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 58, bottom: $('mcard').offsetHeight + 30, left: 16, right: 16 },
     maxZoom: 15, bearing: map.getBearing(), duration: 700 });
 }
 // Alle gekozen lijnen in hun eigen kleur; de laatst gekozen bovenop
@@ -1161,12 +1162,12 @@ function metroPoiOf(k, name, lat, lon, pois) {
 }
 const metroPois = () => (map.getSource('openmaptiles') ? map.querySourceFeatures('openmaptiles',
   { sourceLayer: 'poi', filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'subway']] }) : []);
-// De buizen van de ster: van elk getoond perron naar de M van zijn station (niet als ze vrijwel samenvallen)
+// De buizen van de ster, alleen bij het gekozen station: van elk getoond perron naar de M (niet als ze vrijwel samenvallen)
 let metroCapsKey = '';
 function metroCaps() {
   const src = map.getSource('metrocaps');
   if (!src) return;
-  const stops = metroSel.flatMap(m => m.stopFC), pois = stops.length && map.getZoom() >= 12.5 ? metroPois() : [];
+  const stops = metroSel.flatMap(m => m.stopFC).filter(f => f.properties.k === metroK), pois = stops.length && map.getZoom() >= 12.5 ? metroPois() : [];
   const feats = [];
   for (const f of pois.length ? stops : []) {
     const [lon, lat] = f.geometry.coordinates, [cx, cy] = f.properties.c || [lon, lat], at = metroPoiOf(f.properties.k, f.properties.name, cy, cx, pois);
@@ -1339,11 +1340,22 @@ function setMapKind(kind) {
   applyTheme();
 }
 
+// Licht of donker volgt de iPhone. Bij wegzetten en terughalen wisselt iOS heel even beide kanten op
+// (voor de plaatjes in de appkiezer); de donkere kaartstijl laadt trager, dus die kon als laatste binnenkomen
+// terwijl de kaartjes al weer licht waren. Daarom: alleen de laatste aanvraag telt, en pas als het thema
+// nog klopt; even wachten na een wissel; en bij terugkomen in de app controleren.
+let themeSeq = 0, themeShown = null, themeTimer = 0;
 async function applyTheme() {
-  map.setStyle(await currentStyle(), { diff: false });
+  const seq = ++themeSeq, want = theme();
+  const style = await currentStyle();
+  if (seq !== themeSeq || theme() !== want) return;
+  themeShown = want;
+  map.setStyle(style, { diff: false });
   renderBar();
 }
-darkQuery.addEventListener('change', applyTheme);
+const themeCheck = () => { clearTimeout(themeTimer); themeTimer = setTimeout(() => { if (theme() !== themeShown) applyTheme(); }, 400); };
+darkQuery.addEventListener('change', themeCheck);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) themeCheck(); });
 applyTheme();
 
 function setRouteLine(coords) {
