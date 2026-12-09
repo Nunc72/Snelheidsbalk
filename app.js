@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '293';
+const VERSION = '294';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -973,6 +973,8 @@ function metroClear() {
 }
 const metroKey = line => line[0] + '|' + line[2];
 function metroClose() {
+  // Gekomen uit de lijst met stations: terug naar die lijst
+  if (metroNav) { $('search').hidden = false; metroNav = null; }
   $('mcard').hidden = true;
   document.body.classList.remove('metroview');
   metroAt = null;
@@ -1009,9 +1011,16 @@ $('mcard').addEventListener('click', () => { if ($('mcard').classList.contains('
 $('mcard').querySelector('.pt').addEventListener('click', e => { e.stopPropagation(); metroLow(false); metroFocus(); });
 map.on('movestart', e => { if (e.originalEvent && !$('mcard').hidden) metroLow(true); });
 
-// Uit Dichtbij: zoeken dicht, de kaart naar het station en het kaartje open
-function metroGo(p) {
-  closeSearch();
+// Uit Dichtbij: de kaart naar het station en het kaartje open. Met 'list' (de metrostations uit de lijst):
+// opzij vegen gaat naar het vorige of volgende station, en het kruisje terug naar de lijst.
+let metroNav = null;
+function metroGo(p, list = null) {
+  if (list && list.length) {
+    metroNav = { list, i: Math.max(0, list.indexOf(p)) };
+    $('q').blur();
+    $('search').hidden = true;
+  } else if (!metroNav) closeSearch();
+  metroCount();
   stopFollowing();
   metroClear();
   metroOpen(p.name, p.lat, p.lon, p.metro);
@@ -1022,6 +1031,60 @@ function metroGo(p) {
     if (at) { metroAt = { lat: at[1], lon: at[0] }; metroHere(); }
   });
 }
+// 'Metrostation · 2 van 5' als je door een lijst veegt
+function metroCount() {
+  const n = metroNav;
+  $('mcard').querySelector('.ts').textContent = n && n.list.length > 1 ? `Metrostation · ${n.i + 1} van ${n.list.length}` : 'Metrostation';
+}
+// Vegen op het kaartje: het kaartje gaat met je vinger mee; ver genoeg (of snel) en het volgende station
+// schuift erin. Voorbij het eerste of laatste veert het terug.
+(() => {
+  const card = $('mcard');
+  let g = null;
+  const move = (x, anim) => { card.style.transition = anim ? 'transform .22s ease-out' : ''; card.style.transform = x ? `translateX(${x}px)` : ''; };
+  card.addEventListener('pointerdown', e => {
+    if (!metroNav || metroNav.list.length < 2 || e.target.closest('.px') || (e.pointerType === 'mouse' && e.button)) return;
+    g = { x: e.clientX, y: e.clientY, lx: e.clientX, t: performance.now(), lt: performance.now(), vx: 0, id: e.pointerId, dir: null };
+  });
+  card.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.id) return;
+    const now = performance.now(), dx = e.clientX - g.x, dy = e.clientY - g.y;
+    g.vx = (e.clientX - g.lx) / Math.max(1, now - g.lt);
+    g.lx = e.clientX;
+    g.lt = now;
+    if (!g.dir && Math.hypot(dx, dy) > 6) {
+      g.dir = Math.abs(dx) > Math.abs(dy) * 0.8 ? 'x' : 'y';
+      if (g.dir === 'y') { g = null; return; }
+      try { card.setPointerCapture(e.pointerId); } catch (err) { /* al los */ }
+    }
+    if (g.dir !== 'x') return;
+    const { i, list } = metroNav, edge = (dx > 0 && i === 0) || (dx < 0 && i === list.length - 1);
+    move(edge ? dx * 0.35 : dx);
+  });
+  const end = e => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = g.lx - g.x, { dir, vx } = g;
+    g = null;
+    if (dir !== 'x' || !metroNav) { move(0, true); return; }
+    card.dataset.swiped = Date.now();
+    const { i, list } = metroNav;
+    const step = dx < -40 || (dx < -12 && vx < -0.3) ? 1 : dx > 40 || (dx > 12 && vx > 0.3) ? -1 : 0;
+    const j = i + step;
+    if (!step || j < 0 || j >= list.length) { move(0, true); return; }
+    const w = card.offsetWidth + 24;
+    move(-step * w, true);
+    setTimeout(() => {
+      metroNav.i = j;
+      metroGo(list[j]);
+      move(step * w);
+      requestAnimationFrame(() => requestAnimationFrame(() => move(0, true)));
+    }, 200);
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+  // Een veeg is geen tik
+  card.addEventListener('click', e => { if (Date.now() - (+card.dataset.swiped || 0) < 300) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 async function metroOpen(name, lat, lon, k = null) {
   const card = $('mcard');
   metroAt = { lat, lon };
@@ -2332,8 +2395,13 @@ const KIND_NL = {
   bicycle: 'Fietsenwinkel', books: 'Boekwinkel', florist: 'Bloemist', doityourself: 'Bouwmarkt', hardware: 'IJzerwaren',
   pet: 'Dierenwinkel', pharmacy: 'Apotheek', doctors: 'Huisarts', dentist: 'Tandarts',
 };
-// Het icoon per soort winkel of zaak (Tabler); andere soorten de winkelpui
-const SHOP_ICON = { supermarket: 'ti-shopping-cart', bakery: 'ti-baguette', butcher: 'ti-meat', clothes: 'ti-shirt', shoes: 'ti-shoe',
+// Het icoon per soort plek (Tabler), voor de plekken met kaartjes; andere soorten de winkelpui
+const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_food: 'ti-burger', pub: 'ti-beer', biergarten: 'ti-beer',
+  ice_cream: 'ti-ice-cream', hotel: 'ti-bed', guest_house: 'ti-home', hostel: 'ti-bed', motel: 'ti-bed', camp_site: 'ti-tent',
+  chalet: 'ti-home', museum: 'ti-building-bank', gallery: 'ti-palette', attraction: 'ti-star', theatre: 'ti-masks-theater',
+  arts_centre: 'ti-palette', cinema: 'ti-movie', castle: 'ti-building-castle', monument: 'ti-building-monument', ruins: 'ti-wall',
+  archaeological_site: 'ti-shovel', fort: 'ti-building-castle', manor: 'ti-home', city_gate: 'ti-building-arch',
+  memorial: 'ti-building-monument', windmill: 'ti-windmill', zoo: 'ti-paw', theme_park: 'ti-star', aquarium: 'ti-fish', supermarket: 'ti-shopping-cart', bakery: 'ti-baguette', butcher: 'ti-meat', clothes: 'ti-shirt', shoes: 'ti-shoe',
   chemist: 'ti-spray', hairdresser: 'ti-scissors', bicycle: 'ti-bike', books: 'ti-book', florist: 'ti-flower', doityourself: 'ti-hammer',
   hardware: 'ti-hammer', pet: 'ti-paw', pharmacy: 'ti-pill', doctors: 'ti-stethoscope', dentist: 'ti-dental' };
 let nearCat = 'fuel';
@@ -2474,7 +2542,7 @@ function tileItems(cat, tiles, at) {
     const title = p.name || kind;
     return { lat: p.lat, lon: p.lon, title, sub: [p.name ? kind : '', place].filter(Boolean).join(' · '),
       name: [title, place].filter(Boolean).join(', '), d: dist(ll(at), ll(p)),
-      ...(cat === 'shops' && { icon: SHOP_ICON[p.sub] || 'ti-building-store', kind, named: !!p.name }) };
+      ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[p.sub] || NEAR[cat].icon, kind, named: !!p.name }) };
   }).sort((a, b) => a.d - b.d);
 }
 
@@ -2511,7 +2579,7 @@ async function photonNear(cat, at, km) {
     const title = pr.name || KIND_NL[pr.osm_value] || 'Laadpaal';
     return { lat, lon, title, sub: [pr.name ? KIND_NL[pr.osm_value] || '' : '', street, city].filter(Boolean).join(' · '),
       name: [title, street, city].filter(Boolean).join(', '), d: dist([at.lon, at.lat], [lon, lat]),
-      ...(cat === 'shops' && { icon: SHOP_ICON[pr.osm_value] || 'ti-building-store', kind: KIND_NL[pr.osm_value] || '', named: !!pr.name }) };
+      ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[pr.osm_value] || NEAR[cat].icon, kind: KIND_NL[pr.osm_value] || '', named: !!pr.name }) };
   }).sort((a, b) => a.d - b.d).slice(0, 25);
 }
 
@@ -2739,7 +2807,7 @@ function nearItem(p, cat, list) {
   // en de zone zelf staat op de kaart
   li.addEventListener('click', () => {
     // Een metrostation: naar het station op de kaart, met het lage kaartje (geen route)
-    if (p.metro != null) { metroGo(p); return; }
+    if (p.metro != null) { metroGo(p, list && list.filter(q => q.metro != null)); return; }
     // Winkels: de kaartjes onderin, bij deze plek; opzij vegen gaat de lijst af
     if (PLACE_CARDS.has(cat) && list) { openPlaces(p, list); return; }
     if (p.zone) ZONES.set(zoneKey(p), p.zone);
@@ -2803,7 +2871,28 @@ async function showNear() {
   if (!(prev && next)) {
     const c = !(editRow === 0 && next) && cur;
     const at = c || editRow > 0 && prev || nearCentre();
-    const sec = nearSection('Dichtbij', c ? stopLabel(c) : prev && editRow > 0 && !prev.here ? stopLabel(prev) : 'je positie');
+    const where = c ? stopLabel(c) : prev && editRow > 0 && !prev.here ? stopLabel(prev) : 'je positie';
+    // Stations: metro, trein en vliegveld elk een eigen kopje, met elk een eigen Kaart
+    if (cat === 'train') {
+      const sec = nearSection('Dichtbij', where);
+      ul.append(sec.head, sec.note);
+      try {
+        const list = await nearList(cat, at, 25);
+        if (seq !== searchSeq) return;
+        const groups = [['Metro', list.filter(p => p.metro != null)], ['Trein', list.filter(p => p.metro == null && p.icon !== 'mi-plane')],
+          ['Vliegveld', list.filter(p => p.icon === 'mi-plane')]].filter(([, l]) => l.length);
+        if (!groups.length) { sec.fill([], cat); return; }
+        sec.head.remove();
+        sec.note.remove();
+        for (const [title, l] of groups) {
+          const g = nearSection(title, where);
+          ul.append(g.head, g.note);
+          g.fill(l, cat, null, true);
+        }
+      } catch (e) { fail(sec, e); }
+      return;
+    }
+    const sec = nearSection('Dichtbij', where);
     ul.append(sec.head, sec.note);
     try {
       const list = await nearList(cat, at, 25);
@@ -3748,6 +3837,7 @@ function openTrail(t, at, list = [t], make = trailCard, show = showTrailCard) {
   v.cards = list.map(u => make(u, at));
   row.append(...v.cards);
   document.body.appendChild(sh);
+  rowGestures(row);
   const centre = i => v.cards[i].offsetLeft - (row.clientWidth - v.cards[i].offsetWidth) / 2;
   v.scrollTo = (i, smooth = true) => row.scrollTo({ left: centre(i), behavior: smooth ? 'smooth' : 'auto' });
   v.scrollTo(Math.max(0, list.indexOf(t)), false);
@@ -3795,57 +3885,71 @@ function trailCard(t, at) {
 }
 // Tikken en vegen op een kaartje onderin (wandelpad of plek)
 function cardGestures(c) {
-  // Tik op een kaartje dat opzij piept: dat pad. Een veeg is geen tik.
+  // Tik op een kaartje dat opzij piept: dat kaartje. Een veeg is geen tik.
   c.addEventListener('click', e => {
     const v = trailView, i = v ? v.cards.indexOf(c) : -1;
-    if (c.dataset.dragged) { e.stopPropagation(); e.preventDefault(); return; }
-    if (i >= 0 && i !== v.idx && !e.target.closest('.px')) { e.stopPropagation(); v.scrollTo(i); }
+    if (v && Date.now() - (v.swiped || 0) < 80) { e.stopPropagation(); e.preventDefault(); return; }
+    if (i >= 0 && i !== v.idx && !e.target.closest('.px')) { e.stopPropagation(); v.scrollTo(i); v.show(i); }
   }, true);
-  // Vegen doen we zelf, op het hele kaartje: opzij gaat naar het vorige of volgende pad (iOS liet het
-  // gewone schuiven van de rij na een paar kaartjes hangen). Op greepje en kop (ingeklapt het enige
-  // wat je ziet) klapt omlaag in (en daarna sluit het), omhoog uit; tikken wisselt. Elders op het
-  // kaartje schuift omhoog en omlaag gewoon de inhoud.
+  // Greepje en kop: tikken klapt in en uit (vegen: zie rowGestures)
   const low = () => trailView && trailView.sh.classList.contains('low');
   c.querySelector('.handle').addEventListener('click', () => lowTrail(!low()));
   c.querySelector('.phead').addEventListener('click', () => { if (low()) lowTrail(false); });
+}
+// Vegen doen we zelf, op de hele rij kaartjes (ook de ruimte ertussen, zodat de kaart eronder niet meeschuift):
+// opzij gaat naar het vorige of volgende kaartje (iOS liet het gewone schuiven van de rij na een paar
+// kaartjes hangen). Al een korte, snelle veeg is genoeg. Voorbij het eerste of laatste kaartje veert de rij
+// terug. Op greepje en kop klapt omlaag in (en daarna sluit het), omhoog uit. Elders op het kaartje schuift
+// omhoog en omlaag gewoon de inhoud.
+function rowGestures(row) {
+  const low = () => trailView && trailView.sh.classList.contains('low');
   let g = null;
-  c.addEventListener('pointerdown', e => {
-    if (e.target.closest('.px') || !trailView || (e.pointerType === 'mouse' && e.button)) return;
-    g = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, id: e.pointerId, dir: null, row: c.parentNode, left: c.parentNode.scrollLeft,
-      head: !!e.target.closest('.tgrab, .phead') };
+  const band = px => { row.style.transform = px ? `translateX(${px}px)` : ''; };
+  row.addEventListener('pointerdown', e => {
+    if (e.target.closest('.px, a') || !trailView || (e.pointerType === 'mouse' && e.button)) return;
+    row.style.transition = '';
+    g = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), id: e.pointerId, dir: null,
+      left: row.scrollLeft, head: !!e.target.closest('.tgrab, .phead'), vx: 0, lt: performance.now() };
   });
-  c.addEventListener('pointermove', e => {
+  row.addEventListener('pointermove', e => {
     if (!g || e.pointerId !== g.id) return;
+    const now = performance.now();
+    g.vx = (e.clientX - g.lx) / Math.max(1, now - g.lt);
     g.lx = e.clientX;
     g.ly = e.clientY;
+    g.lt = now;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
-    if (!g.dir && Math.hypot(dx, dy) > 8) {
-      g.dir = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if (!g.dir && Math.hypot(dx, dy) > 6) {
+      g.dir = Math.abs(dx) > Math.abs(dy) * 0.8 ? 'x' : 'y';
       if (g.dir === 'y' && !g.head) { g = null; return; }
-      try { c.setPointerCapture(e.pointerId); } catch (err) { /* al los */ }
-      if (g.dir === 'x') { g.row.style.scrollSnapType = 'none'; trailView.dragging = true; }
+      try { row.setPointerCapture(e.pointerId); } catch (err) { /* al los */ }
+      if (g.dir === 'x') { row.style.scrollSnapType = 'none'; trailView.dragging = true; }
     }
-    if (g.dir === 'x') g.row.scrollLeft = g.left - dx;
+    if (g.dir !== 'x') return;
+    const want = g.left - dx, max = row.scrollWidth - row.clientWidth;
+    row.scrollLeft = Math.max(0, Math.min(max, want));
+    band(want < 0 ? -want * 0.35 : want > max ? -(want - max) * 0.35 : 0);
   });
   const end = e => {
     if (!g || e.pointerId !== g.id) return;
-    const { dir, row } = g, dx = g.lx - g.x, dy = g.ly - g.y, v = trailView;
+    const { dir, vx } = g, dx = g.lx - g.x, dy = g.ly - g.y, v = trailView;
     g = null;
+    if (row.style.transform) { row.style.transition = 'transform .3s cubic-bezier(.2,.9,.3,1.2)'; band(0); }
     if (!dir || !v) return;
-    c.dataset.dragged = '1';
-    setTimeout(() => delete c.dataset.dragged, 50);
+    v.swiped = Date.now();
     if (dir === 'y') {
       if (dy > 50) { if (low()) closeTrail(); else lowTrail(true); } else if (dy < -40) lowTrail(false);
       return;
     }
-    const i = Math.max(0, Math.min(v.cards.length - 1, v.idx + (dx < -40 ? 1 : dx > 40 ? -1 : 0)));
+    const step = dx < -30 || (dx < -10 && vx < -0.3) ? 1 : dx > 30 || (dx > 10 && vx > 0.3) ? -1 : 0;
+    const i = Math.max(0, Math.min(v.cards.length - 1, v.idx + step));
     v.dragging = false;
     v.scrollTo(i);
     setTimeout(() => { row.style.scrollSnapType = ''; }, 450);
     if (i !== v.idx) v.show(i);
   };
-  c.addEventListener('pointerup', end);
-  c.addEventListener('pointercancel', end);
+  row.addEventListener('pointerup', end);
+  row.addEventListener('pointercancel', end);
 }
 // Het pad van kaartje i op de kaart, en het kaartje gevuld
 async function showTrailCard(i) {
@@ -3969,7 +4073,7 @@ function fillTrailCard(c, t, info) {
 // ---------- Plekken uit In de buurt als kaartjes (eerst Winkels) ----------
 // Net als bij wandelpaden: onderin een kaartje per plek, opzij vegen gaat de lijst af. Op de kaart alle
 // plekken met hun icoon, de gekozen groot, en een stippellijn vanaf je positie (of het midden van de kaart).
-const PLACE_CARDS = new Set(['shops']);
+const PLACE_CARDS = new Set(['shops', 'food', 'shop', 'sleep', 'culture']);
 function openPlaces(p, list) {
   const at = state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' };
   openTrail(p, at, list, placeCard, showPlaceCard);
@@ -5280,6 +5384,9 @@ function parseHours(oh) {
 const ohTime = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 const ohDay = t => (t == null ? '' : !t.length ? 'Gesloten' : t[0][0] === 0 && t[0][1] === 1440 ? 'Hele dag'
   : t.map(([a, b]) => ohTime(a) + '–' + ohTime(b)).join(', '));
+const OH_NL = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag'];
+// 9:00, 10:30 (zonder voorloopnul, zoals je het zegt)
+const ohClock = m => Math.floor(m / 60) % 24 + ':' + String(m % 60).padStart(2, '0');
 // Nu open of dicht, met de eerstvolgende tijd
 function hoursNow(week) {
   const now = new Date(), d = (now.getDay() + 6) % 7, m = now.getHours() * 60 + now.getMinutes(), today = week[d];
@@ -5287,7 +5394,14 @@ function hoursNow(week) {
   const open = today.find(([a, b]) => m >= a && m < b);
   if (open) return { open: true, text: open[1] === 1440 && open[0] === 0 ? 'hele dag' : 'tot ' + ohTime(open[1]) };
   const later = today.find(([a]) => a > m);
-  return { open: false, text: later ? 'opent ' + ohTime(later[0]) : 'vandaag niet meer open' };
+  if (later) return { open: false, text: 'opent om ' + ohClock(later[0]) + ' uur' };
+  // Niet meer vandaag: de eerstvolgende dag dat hij opengaat (morgen, of de dag van de week)
+  for (let k = 1; k <= 7; k++) {
+    const w = week[(d + k) % 7];
+    if (w == null) return { open: false, text: '' };
+    if (w.length) return { open: false, text: `opent ${k === 1 ? 'morgen' : OH_NL[(d + k) % 7]} om ${ohClock(w[0][0])} uur` };
+  }
+  return { open: false, text: '' };
 }
 const phoneText = t => t.split(';')[0].trim().replace(/^\+31\s*\(?0?\)?\s*/, '0');
 const webText = u => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '');
@@ -5299,14 +5413,14 @@ function fillShopInfo(box, p, done = () => {}) {
     if (!t || !box.isConnected) return;
     const week = parseHours(t.opening_hours), now = week && hoursNow(week);
     const chips = [];
-    if (t.wheelchair === 'yes') chips.push('<span class="wc" role="img" aria-label="Rolstoeltoegankelijk"><i class="ti ti-wheelchair" aria-hidden="true"></i></span>');
+    if (t.wheelchair === 'yes') chips.push('<span class="wc" role="img" aria-label="Rolstoeltoegankelijk"><i class="ti ti-disabled" aria-hidden="true"></i></span>');
     const yes = k => /^(yes|only)$/.test(t[k] || '');
     for (const [k, icon, text] of [['service:bicycle:repair', 'ti-tool', 'Reparatie'], ['service:bicycle:rental', 'ti-key', 'Verhuur'],
       ['second_hand', 'ti-recycle', 'Tweedehands'], ['organic', 'ti-leaf', 'Biologisch'], ['diet:vegan', 'ti-leaf', 'Vegan']])
       if (yes(k)) chips.push(`<span><i class="ti ${icon}" aria-hidden="true"></i>${text}</span>`);
     const phone = t.phone || t['contact:phone'], web = t.website || t['contact:website'];
     const today = (new Date().getDay() + 6) % 7;
-    box.innerHTML = (now ? `<div class="oh"><b class="${now.open ? 'ok' : 'shut'}">${now.open ? 'Open' : 'Gesloten'}</b> · ${now.text}</div>` : '')
+    box.innerHTML = (now ? `<div class="oh"><b class="${now.open ? 'ok' : 'shut'}">${now.open ? 'Open' : 'Gesloten'}</b>${now.text ? ' · ' + now.text : ''}</div>` : '')
       + (chips.length ? `<div class="chips">${chips.join('')}</div>` : '')
       + '<ul>'
       + (phone ? `<li><span class="k">Telefoon</span><a class="v" href="tel:${phone.split(';')[0].replace(/[^+\d]/g, '')}"></a></li>` : '')
@@ -5355,7 +5469,7 @@ function msUi(force) {
     lbl.querySelector('small').textContent = [p.extra != null ? fmtExtra(p.extra) : fmtDist(p.d), (availOf(p) || {}).text, p.sub].filter(Boolean).join(' · ');
     card.append(lbl);
     // Plekken met kaartjes (Winkels): een tik op het naamkaartje opent ze, bij deze plek
-    if (PLACE_CARDS.has(ms.pois.cat)) {
+    if (PLACE_CARDS.has(ms.pois.cat) || p.metro != null) {
       const go = document.createElement('span');
       go.className = 'pgo';
       go.innerHTML = '<i class="ti ti-chevron-right" aria-hidden="true"></i>';
@@ -5373,9 +5487,14 @@ function msUi(force) {
         () => msFrom(end === 'front')));
     }
   }
-  const placeTap = !a && h.type === 'poi' && PLACE_CARDS.has(ms.pois?.cat);
-  card.classList.toggle('tap', placeTap);
-  card.onclick = placeTap ? () => { const { list } = ms.pois; showPane('textpane'); openPlaces(list[h.i], list); } : null;
+  const hp = h.type === 'poi' && ms.pois?.list[h.i];
+  const placeTap = !a && hp && (PLACE_CARDS.has(ms.pois.cat) || hp.metro != null);
+  card.classList.toggle('tap', !!placeTap);
+  card.onclick = placeTap ? () => {
+    const { list } = ms.pois;
+    showPane('textpane');
+    if (hp.metro != null) metroGo(hp, list.filter(q => q.metro != null)); else openPlaces(hp, list);
+  } : null;
   card.hidden = !card.childElementCount;
   const hint = a && a.type === 'insert' ? 'Tik op het nieuwe punt of schuif de kaart'
     : a && a.type === 'move' ? 'Tik op de nieuwe plek of schuif de kaart'
@@ -5499,8 +5618,8 @@ function msMarkers() {
     const el = document.createElement('button');
     el.type = 'button';
     // Parkeerzones: alleen het tarief; winkels het icoon van hun soort; andere plekken een nummer
-    el.className = p.rate ? 'poimark poizone' : ms.pois.cat === 'shops' ? 'poimark poiicon' : 'poimark';
-    if (ms.pois.cat === 'shops' && !p.rate) el.innerHTML = `<i class="ti ${p.icon || 'ti-building-store'}" aria-hidden="true"></i>`;
+    el.className = p.rate ? 'poimark poizone' : p.icon && PLACE_CARDS.has(ms.pois.cat) ? 'poimark poiicon' : 'poimark';
+    if (p.icon && PLACE_CARDS.has(ms.pois.cat) && !p.rate) el.innerHTML = `<i class="ti ${p.icon || 'ti-building-store'}" aria-hidden="true"></i>`;
     else el.textContent = p.rate || i + 1;
     el.addEventListener('click', e => { e.stopPropagation(); msmap.easeTo({ center: ll(p) }); });
     const m = new maplibregl.Marker({ element: el }).setLngLat(ll(p)).addTo(msmap);

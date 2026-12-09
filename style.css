@@ -565,7 +565,7 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
   border-radius: 14px; background: #4E5866; color: #fff; font-weight: 700; font-size: 15px; }
 .fsq.mline { border-radius: 16px; width: auto; min-width: 32px; }
 /* Het lage metrokaartje: kop, een rij bolletjes en de beschrijving van de gekozen lijn */
-.ptoast.mcard { display: block; padding: 10px 10px 12px 13px; z-index: 8; }
+.ptoast.mcard { display: block; padding: 10px 10px 12px 13px; z-index: 8; touch-action: pan-y; }
 .mcard .mhead { display: flex; gap: 12px; align-items: center; }
 .mcard .mhead .pt { flex: 1; }
 .mcard .mbody { overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
@@ -650,6 +650,8 @@ button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1
 .tsheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; pointer-events: none; }
 .tcards { display: flex; align-items: flex-end; gap: 6px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 14px 16px 0; }
 .tcards::-webkit-scrollbar { display: none; }
+/* De rij vangt ook vegen in de ruimte tussen de kaartjes op (anders schoof de kaart eronder mee) */
+.tcards { pointer-events: auto; touch-action: pan-y; }
 .tcard { pointer-events: auto; flex: 0 0 100%; box-sizing: border-box; scroll-snap-align: center; height: 50vh; max-height: 50vh; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain;
   background: #fff; color: #1c1c1e; border-radius: 20px 20px 0 0; padding: 0 16px calc(env(safe-area-inset-bottom) + 14px); box-shadow: 0 -3px 14px rgba(0,0,0,.16); transition: max-height .25s ease; }
 .tsheet.low .tcard { overflow: hidden; }
