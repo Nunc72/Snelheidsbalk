@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '284';
+const VERSION = '285';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -986,6 +986,7 @@ function metroHere() {
 function metroFocus() {
   if (!metroAt) return;
   stopFollowing();
+  map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0 });
   map.easeTo({ center: [metroAt.lon, metroAt.lat], zoom: Math.max(15, map.getZoom()), bearing: map.getBearing(),
     offset: [0, -($('mcard').offsetHeight + 12) / 2], duration: 700 });
 }
@@ -994,8 +995,7 @@ function metroUnselect(line) {
   metroSel = metroSel.filter(m => m.key !== metroKey(line));
   metroPaint();
   metroMark();
-  // Er blijven lijnen over: de kaart blijft staan. Geen meer: terug naar het station.
-  if (!metroSel.length) metroFocus();
+  if (metroSel.length) metroFit(); else metroFocus();
 }
 // Bladeren over de kaart: het kaartje zakt tot alleen de kop; een tik erop haalt het terug
 function metroLow(on) { $('mcard').classList.toggle('low', on); }
@@ -1122,22 +1122,20 @@ async function metroShow(i, line, data) {
     metroSel = [...metroSel, { i, key, line, fc, stopFC, colour, stops: stops.length, segs }];
     metroPaint();
     metroMark();
-    // Alleen de eerste lijn zet de kaart goed; een extra lijn loopt ook door dit station en laat de kaart staan
-    if (metroSel.length === 1) metroFit(metroSel[0]);
+    metroFit();
   } catch (e) { /* geen loop beschikbaar */ }
 }
-// De eerst gekozen lijn helemaal in beeld, boven het kaartje (dat blijft open). Past hij al in beeld,
-// dan blijft de kaart staan.
-function metroFit(m) {
-  const pts = m.stopFC.map(f => f.geometry.coordinates);
-  const pad = { top: 58, bottom: $('mcard').offsetHeight + 30, left: 16, right: 16 };
-  const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
-  const inView = pts.every(c => { const p = map.project(c); return p.x >= pad.left && p.x <= w - pad.right && p.y >= pad.top && p.y <= h - pad.bottom; });
-  if (inView) return;
+// Alle gekozen lijnen samen helemaal in beeld, boven het kaartje (dat blijft open).
+// Eerst de kaartmarge van de volgstand (je positie lager in beeld) en de kanteling op nul: die telt
+// MapLibre anders bij onze marge op, en dan wordt de kaart piepklein (zo ging het op de iPhone met GPS).
+function metroFit() {
   stopFollowing();
-  const b = pts.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+  map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0 });
+  const b = metroSel.flatMap(m => m.stopFC.map(f => f.geometry.coordinates))
+    .reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
   // Boven: onder het weer-knopje en het menu door; onder: het kaartje plus de marge eronder
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, maxZoom: 15, bearing: map.getBearing(), duration: 700 });
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 58, bottom: $('mcard').offsetHeight + 24, left: 14, right: 14 },
+    maxZoom: 15, bearing: map.getBearing(), duration: 700 });
 }
 // Alle gekozen lijnen in hun eigen kleur; de laatst gekozen bovenop
 function metroPaint() {

@@ -529,7 +529,8 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .mcard.low .mbody { max-height: 0; opacity: 0; }
 .mcard.low { cursor: pointer; }
 .mcard .mhead .pt { cursor: pointer; }
-.mbubbles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* Ruimte voor de ring om een gekozen bolletje: .mbody knipt alles erbuiten af */
+.mbubbles { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px -4px 0; padding: 4px; }
 button.mline { min-width: 34px; height: 34px; border-radius: 17px; font-size: 16px; padding: 0 9px; }
 button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1e; }
 .mdesc { margin-top: 12px; }
