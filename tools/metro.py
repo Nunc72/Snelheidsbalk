@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Metrolijnen in Europa klaarzetten: welke lijnen bij een metrostation stoppen, en hun loop.
+"""Metrolijnen in Europa en Noord-Amerika klaarzetten: welke lijnen bij een metrostation stoppen, en hun loop.
 
-Bron: OpenStreetMap (ODbL) via Overpass, alle relaties route=subway in Europa. Eén lijn = alle
+Bron: OpenStreetMap (ODbL) via Overpass, alle relaties route=subway per gebied (REGIONS). Eén lijn = alle
 relaties met hetzelfde netwerk en nummer (beide richtingen samen).
 
   metro.json        {"l": [[nummer, kleur, netwerk, van, naar], ...],
@@ -23,16 +23,23 @@ import time
 import urllib.parse
 import urllib.request
 
-SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
-           'https://overpass.kumi.systems/api/interpreter']
-BBOX = '34,-11,71,45'
-QUERY = f'[out:json][timeout:600];rel[type=route][route=subway]({BBOX});out geom;'
+# overpass-api.de weigert ons sinds december 2026 (verbannen); de andere servers wel
+SERVERS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
+           'https://overpass.private.coffee/api/interpreter']
+# Gebied: zuid, west, noord, oost. Europa houdt zijn oude bestandsnaam (cache).
+REGIONS = {'': '34,-11,71,45',              # Europa
+           '-na': '14,-170,72,-50'}          # Noord-Amerika: VS, Canada, Mexico, Caribisch gebied
+QUERY = '[out:json][timeout:600];rel[type=route][route=subway]({});out geom;'
 # De namen van de haltes (out geom geeft alleen de plek)
-QUERY_NAMES = f'[out:json][timeout:600];rel[type=route][route=subway]({BBOX});node(r);out tags;'
+QUERY_NAMES = '[out:json][timeout:600];rel[type=route][route=subway]({});node(r);out tags;'
+# Geen echte metro: een plan (Orlando 'Star Plan') dat als route=subway in OSM staat
+SKIP_NETWORKS = {'Orlando Star Plan'}
+# Richting in de naam ('Skyline - Eastbound', Honolulu): één lijn
+DIRECTION = re.compile(r'\s*[-–]\s*(east|west|north|south)bound$', re.I)
 STOP_ROLES = re.compile(r'^(stop|platform)(_entry_only|_exit_only)?$')
 
 
-def fetch(cache, query=QUERY):
+def fetch(cache, query):
     if os.path.exists(cache):
         return json.load(open(cache))
     for attempt in range(12):
@@ -81,8 +88,13 @@ def simplify(pts, tol):
 
 def main(out):
     tmp = os.environ.get('TMPDIR', '/tmp')
-    data = fetch(os.path.join(tmp, 'metro-overpass.json'))
-    names = {e['id']: e.get('tags', {}).get('name', '') for e in fetch(os.path.join(tmp, 'metro-names.json'), QUERY_NAMES)['elements']}
+    data, names, seen = {'elements': []}, {}, set()
+    for tag, bbox in REGIONS.items():
+        for e in fetch(os.path.join(tmp, f'metro-overpass{tag}.json'), QUERY.format(bbox))['elements']:
+            if e['id'] not in seen:
+                seen.add(e['id'])
+                data['elements'].append(e)
+        names.update({e['id']: e.get('tags', {}).get('name', '') for e in fetch(os.path.join(tmp, f'metro-names{tag}.json'), QUERY_NAMES.format(bbox))['elements']})
     lines, line_ix, ways, stops = [], {}, {}, []
     # Heen en terug zijn in OSM twee relaties, vaak over aparte sporen naast elkaar (lijn 11 bij Châtelet):
     # voor de lijn op de kaart per paar eindpunten alleen de vollediger van de twee. De haltes van allebei.
@@ -98,7 +110,9 @@ def main(out):
     drawn = {v[1] for v in best.values()}
     for rel in data['elements']:
         t = rel.get('tags', {})
-        ref = (t.get('ref') or t.get('name', '').split(':')[0]).strip()
+        if (t.get('network') or t.get('operator') or '') in SKIP_NETWORKS:
+            continue
+        ref = DIRECTION.sub('', (t.get('ref') or t.get('name', '').split(':')[0]).strip())
         if not ref:
             continue
         net = t.get('network') or t.get('operator') or ''
