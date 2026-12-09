@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '279';
+const VERSION = '280';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1108,11 +1108,14 @@ async function metroShow(i, line, data) {
     metroFit();
   } catch (e) { /* geen loop beschikbaar */ }
 }
-// De gekozen lijnen in beeld, in het stuk kaart boven het kaartje: zo groot als kan met alle haltes erin
-// (een staartje spoor voorbij de eindhalte, naar de remise, mag erbuiten vallen)
+// De gekozen lijnen in beeld, in het stuk kaart boven het kaartje: het deel rond het station (haltes binnen
+// 3,5 km), niet de hele lijn tot in de voorsteden. Zo zoomt een tweede of derde lijn ook niet steeds verder uit.
+const METRO_FIT_KM = 3.5;
 function metroFit() {
   stopFollowing();
-  const b = metroSel.flatMap(m => m.stopFC.map(f => f.geometry.coordinates)).reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+  const all = metroSel.flatMap(m => m.stopFC.map(f => f.geometry.coordinates));
+  const near = metroAt ? [[metroAt.lon, metroAt.lat], ...all.filter(([x, y]) => kmBetween(y, x, metroAt.lat, metroAt.lon) <= METRO_FIT_KM)] : all;
+  const b = (near.length > 2 ? near : all).reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
   map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 22, bottom: $('mcard').offsetHeight + 22, left: 12, right: 12 },
     maxZoom: 15, bearing: map.getBearing(), duration: 700 });
 }
