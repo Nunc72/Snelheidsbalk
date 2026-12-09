@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '283';
+const VERSION = '284';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -994,7 +994,8 @@ function metroUnselect(line) {
   metroSel = metroSel.filter(m => m.key !== metroKey(line));
   metroPaint();
   metroMark();
-  if (metroSel.length) metroFit(); else metroFocus();
+  // Er blijven lijnen over: de kaart blijft staan. Geen meer: terug naar het station.
+  if (!metroSel.length) metroFocus();
 }
 // Bladeren over de kaart: het kaartje zakt tot alleen de kop; een tik erop haalt het terug
 function metroLow(on) { $('mcard').classList.toggle('low', on); }
@@ -1121,18 +1122,22 @@ async function metroShow(i, line, data) {
     metroSel = [...metroSel, { i, key, line, fc, stopFC, colour, stops: stops.length, segs }];
     metroPaint();
     metroMark();
-    metroFit();
+    // Alleen de eerste lijn zet de kaart goed; een extra lijn loopt ook door dit station en laat de kaart staan
+    if (metroSel.length === 1) metroFit(metroSel[0]);
   } catch (e) { /* geen loop beschikbaar */ }
 }
-// De gekozen lijnen helemaal in beeld, boven het kaartje (dat blijft open; het zakt pas bij een tik op
-// of bladeren over de kaart)
-function metroFit() {
+// De eerst gekozen lijn helemaal in beeld, boven het kaartje (dat blijft open). Past hij al in beeld,
+// dan blijft de kaart staan.
+function metroFit(m) {
+  const pts = m.stopFC.map(f => f.geometry.coordinates);
+  const pad = { top: 58, bottom: $('mcard').offsetHeight + 30, left: 16, right: 16 };
+  const w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
+  const inView = pts.every(c => { const p = map.project(c); return p.x >= pad.left && p.x <= w - pad.right && p.y >= pad.top && p.y <= h - pad.bottom; });
+  if (inView) return;
   stopFollowing();
-  const b = metroSel.flatMap(m => m.stopFC.map(f => f.geometry.coordinates))
-    .reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+  const b = pts.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
   // Boven: onder het weer-knopje en het menu door; onder: het kaartje plus de marge eronder
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 58, bottom: $('mcard').offsetHeight + 30, left: 16, right: 16 },
-    maxZoom: 15, bearing: map.getBearing(), duration: 700 });
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, maxZoom: 15, bearing: map.getBearing(), duration: 700 });
 }
 // Alle gekozen lijnen in hun eigen kleur; de laatst gekozen bovenop
 function metroPaint() {
