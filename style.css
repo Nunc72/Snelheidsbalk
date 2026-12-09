@@ -261,6 +261,18 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .poimark.poiicon.on { width: 40px; height: 40px; background: #fff; color: #1c1c1e; border: 3px solid #1c1c1e; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 .poimark.poiicon.on .ti { font-size: 22px; }
 .mapsearch.poisel .poimark.poiicon:not(.on) { opacity: .5 !important; }
+.poimark.poiicon.dim { opacity: .5 !important; }
+/* Naamkaartje van een plek met kaartjes: een tik opent ze (pijltje rechts) */
+.actcard.tap { cursor: pointer; }
+.actcard .pgo { display: flex; align-items: center; color: #8a8a8a; padding-right: 4px; }
+.actcard .pgo .ti { font-size: 20px; }
+/* Kaartje van een plek (Winkels): icoon in een omlijnd vierkantje, de details, en Bel, Route en Start */
+.ncard .psym { flex: none; width: 40px; height: 40px; border-radius: 10px; border: 2.5px solid #1c1c1e; background: #fff; color: #1c1c1e;
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.ncard .psym .ti { font-size: 22px; }
+.ncard .shopinfo .oh { margin-top: 10px; }
+.tacts.three { grid-template-columns: repeat(3, 1fr); }
+.tacts button:disabled { opacity: .4; }
 /* Het kaartje van een winkel: onder naam en afstand de tijden, kenmerken, telefoon en website */
 .actcard.shopcard { flex-direction: column; align-items: stretch; gap: 0; width: calc(100vw - 24px); box-sizing: border-box;
   max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px; }
@@ -790,6 +802,8 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .shopinfo li { border-top-color: #3a3a3c; }
   .shopinfo a.v { color: #5EA0FF; }
   .shopinfo .week .now { color: #f2f2f7; }
+  .ncard .psym { background: #1c1c1e; border-color: #f2f2f7; color: #f2f2f7; }
+  .actcard .pgo { color: #8e8e93; }
   #results .sect .go { color: #4C9BFF; }
   .msmap { background: #23262B; }
   .destlbl .leg { color: #636366; }
