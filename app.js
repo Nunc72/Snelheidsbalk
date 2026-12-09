@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '286';
+const VERSION = '287';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3106,13 +3106,54 @@ function searchQuery() {
   return q;
 }
 
+// Plekken zoeken op tekst. Photon (komoot) is gratis maar soms traag of overbelast (30 seconden en meer).
+// Na 6 seconden geven we het op en vragen we Nominatim (OpenStreetMap) hetzelfde; dat mag hooguit 1x per seconde
+// en alleen voor de zoekvraag die nog actueel is. Het antwoord wordt omgezet naar de vorm van Photon.
+// Een nieuwe zoekvraag breekt de vorige Photon-aanvraag af.
+let photonCtl = null, nominatimAt = 0;
+async function placeSearch(params, seq) {
+  photonCtl?.abort();
+  const ctl = photonCtl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const res = await fetch(`${PHOTON}?${params}`, { signal: ctl.signal });
+    if (!res.ok) throw new Error('photon ' + res.status);
+    return await res.json();
+  } catch (e) {
+    if (seq !== searchSeq) return { features: [] };
+    return nominatimSearch(params, seq);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function nominatimSearch(params, seq) {
+  const wait = nominatimAt + 1100 - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  if (seq !== searchSeq) return { features: [] };
+  nominatimAt = Date.now();
+  const lat = +params.get('lat'), lon = +params.get('lon');
+  const q = new URLSearchParams({ q: params.get('q'), format: 'jsonv2', addressdetails: '1', limit: params.get('limit') || '10', 'accept-language': 'nl' });
+  // Voorkeur voor de buurt van de kaart (geen harde grens)
+  if (lat && lon) q.set('viewbox', [lon - 1, lat + 0.6, lon + 1, lat - 0.6].map(v => v.toFixed(3)).join(','));
+  const list = await (await fetch(`https://nominatim.openstreetmap.org/search?${q}`)).json();
+  const type = { road: 'street', house: 'house', building: 'house', city: 'city', town: 'city', village: 'city', municipality: 'city' };
+  // Provincies en landen niet: daar navigeer je niet naartoe (en 'Utrecht' stond er dan twee keer)
+  return { features: list.filter(r => !['state', 'province', 'region', 'country'].includes(r.addresstype)).map(r => {
+    const a = r.address || {};
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: [+r.lon, +r.lat] }, properties: {
+      name: r.name || '', street: a.road, housenumber: a.house_number, postcode: a.postcode,
+      city: a.city || a.town || a.village || a.municipality, country: a.country, countrycode: (a.country_code || '').toUpperCase(),
+      osm_key: r.category, osm_value: r.type, type: type[r.addresstype] || r.addresstype, osm_type: (r.osm_type || '')[0]?.toUpperCase(), osm_id: r.osm_id } };
+  }) };
+}
+
 // Huisnummer achter een gekozen straat opzoeken
 async function resolveHouse(num, seq, go) {
   const { street, city, dest: streetDest } = streetCtx;
   const params = new URLSearchParams({ q: `${street} ${num}, ${city}`, limit: '10' });
   focusParams(params);
   try {
-    const data = await (await fetch(`${PHOTON}?${params}`)).json();
+    const data = await placeSearch(params, seq);
     if (seq !== searchSeq) return;
     const want = num.toLowerCase().replace(/\s+/g, '');
     const houses = data.features.filter(f => f.properties.housenumber && f.properties.street === street);
@@ -3167,15 +3208,30 @@ async function search() {
   const airports = airportMatches(v).catch(() => []);
   const stationsP = stationMatches(v).catch(() => []);
   const exoP = exonymMatches(v).catch(() => []);
+  // De eigen lijsten (luchthavens, treinstations, steden) meteen tonen; Photon kan traag zijn. Ze worden
+  // vervangen door de complete lijst zodra die er is.
+  let full = false;
+  Promise.all([airports, stationsP, exoP]).then(([a, t, x]) => {
+    if (full || seq !== searchSeq) return;
+    const note = document.createElement('li');
+    note.className = 'empty';
+    note.textContent = 'Meer zoeken…';
+    for (const li of [...a.map(airportItem), ...x.map(plainItem), ...t.map(f => iconItem(f, 'mi-station')), note]) {
+      li.dataset.prov = '1';
+      ul.appendChild(li);
+    }
+    if (!firstResult && !firstRecent) firstResult = a[0] || x[0] || t[0] || null;
+  });
   try {
-    const res = await fetch(`${PHOTON}?${params}`);
-    const data = await res.json();
+    const data = await placeSearch(params, seq);
+    full = true;
     const found = await airports;
     const trains = await stationsP;
     // Een stad die Photon zelf ook vond (binnen 30 km) niet nog een keer
     const isPlace = f => ['place', 'boundary'].includes(f.properties.osm_key);
     const exos = (await exoP).filter(x => !data.features.some(f => isPlace(f) && dist(x.geometry.coordinates, f.geometry.coordinates) < 30000));
     if (seq !== searchSeq) return;
+    ul.querySelectorAll('[data-prov]').forEach(li => li.remove());
     // Hetzelfde gebouw als uit de kaart (zelfde naam, vlakbij) niet nog een keer
     const same = f => local.some(d => d.name.toLowerCase() === describe(f.properties).title.toLowerCase() && dist([d.lon, d.lat], f.geometry.coordinates) < 300);
     const features = nearFirst(dedupe(data.features), q)
@@ -3212,7 +3268,12 @@ async function search() {
     const city = features[0] && isPlace(features[0]) ? [features.shift()] : [];
     for (const f of [...city, ...exos, ...nearFirst([...trains, ...features], q)]) ul.appendChild(f.station ? iconItem(f, 'mi-station') : item(f));
   } catch (e) {
-    if (seq === searchSeq) ul.innerHTML = '<li class="empty">Zoeken lukt nu niet. Controleer je verbinding.</li>';
+    full = true;
+    if (seq !== searchSeq) return;
+    // Wat de eigen lijsten al vonden blijft staan; alleen de melding erbij
+    const note = ul.querySelector('[data-prov].empty');
+    if (note) note.textContent = 'Meer zoeken lukt nu niet.';
+    else if (!ul.children.length) ul.innerHTML = '<li class="empty">Zoeken lukt nu niet. Controleer je verbinding.</li>';
   }
 }
 
