@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '296';
+const VERSION = '297';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -996,7 +996,8 @@ function metroFocus() {
   map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0 });
   if (metroNav) {
     const at = metroNav.at, b = new maplibregl.LngLatBounds([metroAt.lon, metroAt.lat], [metroAt.lon, metroAt.lat]).extend([at.lon, at.lat]);
-    map.fitBounds(b, { padding: { top: 70, bottom: $('mcard').offsetHeight + 40, left: 40, right: 40 }, bearing: 0, duration: 700, maxZoom: 16 });
+    // Ruimte voor het kaartje zoals het wordt (de lijnbolletjes komen er pas na het zoomen in)
+    map.fitBounds(b, { padding: { top: 70, bottom: Math.max($('mcard').offsetHeight, 140) + 50, left: 40, right: 40 }, bearing: 0, duration: 700, maxZoom: 16 });
     return;
   }
   map.easeTo({ center: [metroAt.lon, metroAt.lat], zoom: Math.max(15, map.getZoom()), bearing: map.getBearing(),
@@ -1020,9 +1021,10 @@ map.on('movestart', e => { if (e.originalEvent && !$('mcard').hidden) metroLow(t
 // Uit Dichtbij: de kaart naar het station en het kaartje open. Met 'list' (de metrostations uit de lijst):
 // opzij vegen gaat naar het vorige of volgende station, en het kruisje terug naar de lijst.
 let metroNav = null;
-function metroGo(p, list = null) {
+function metroGo(p, list = null, from = null) {
   if (list && list.length) {
-    const at = state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'kaart' };
+    // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht)
+    const at = from || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'kaart' });
     metroNav = { list, i: Math.max(0, list.indexOf(p)), at };
     $('q').blur();
     $('search').hidden = true;
@@ -2856,7 +2858,7 @@ function nearItem(p, cat, list) {
   // en de zone zelf staat op de kaart
   li.addEventListener('click', () => {
     // Een metrostation: naar het station op de kaart, met het lage kaartje (geen route)
-    if (p.metro != null) { metroGo(p, list && list.filter(q => q.metro != null)); return; }
+    if (p.metro != null) { metroGo(p, list && list.filter(q => q.metro != null), list && list.at); return; }
     // Winkels: de kaartjes onderin, bij deze plek; opzij vegen gaat de lijst af
     if (PLACE_CARDS.has(cat) && list) { openPlaces(p, list); return; }
     if (p.zone) ZONES.set(zoneKey(p), p.zone);
@@ -2921,6 +2923,9 @@ async function showNear() {
     const c = !(editRow === 0 && next) && cur;
     const at = c || editRow > 0 && prev || nearCentre();
     const where = c ? stopLabel(c) : prev && editRow > 0 && !prev.here ? stopLabel(prev) : 'je positie';
+    // Het Nabij-punt: vanaf hier tonen de kaart en de kaartjes de stippellijn (net als bij wandelpaden)
+    const here = !(c || editRow > 0 && prev) || (c || prev).here;
+    const origin = { lat: at.lat, lon: at.lon, from: here ? (state.fix ? 'jou' : 'het midden van de kaart') : where };
     // Stations: metro, trein en vliegveld elk een eigen kopje, met elk een eigen Kaart
     if (cat === 'train') {
       const sec = nearSection('Dichtbij', where);
@@ -2936,6 +2941,7 @@ async function showNear() {
         for (const [title, l] of groups) {
           const g = nearSection(title, where);
           ul.append(g.head, g.note);
+          l.at = origin;
           g.fill(l, cat, null, true);
         }
       } catch (e) { fail(sec, e); }
@@ -2945,6 +2951,7 @@ async function showNear() {
     ul.append(sec.head, sec.note);
     try {
       const list = await nearList(cat, at, 25);
+      list.at = origin;
       if (seq === searchSeq) sec.fill(list, cat, null, true);
     } catch (e) { fail(sec, e); }
     return;
@@ -4139,7 +4146,8 @@ function fillTrailCard(c, t, info) {
 // plekken met hun icoon, de gekozen groot, en een stippellijn vanaf je positie (of het midden van de kaart).
 const PLACE_CARDS = new Set(['shops', 'food', 'shop', 'sleep', 'culture']);
 function openPlaces(p, list) {
-  const at = state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' };
+  // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
+  const at = list.at || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' });
   openTrail(p, at, list, placeCard, showPlaceCard);
 }
 function placeCard(p) {
@@ -5091,8 +5099,9 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
     : kind === 'build' ? resolveStop(stops[0]) || hereNow() : null;
   const routeCoords = kind === 'row' && previewData ? previewData.coords : ms.legs.flat();
   // Plekken met kaartjes: zo ingezoomd dat je de vijf dichtstbijzijnde ziet en je eigen positie
-  const near5 = pois && PLACE_CARDS.has(pois.cat);
-  const all = near5 ? [...pois.list.slice(0, 5).map(ll), ...(state.fix ? [[state.fix.lon, state.fix.lat]] : [])]
+  const near5 = pois && (PLACE_CARDS.has(pois.cat) || pois.cat === 'train');
+  const o = pois && (pois.list.at || (state.fix && { lon: state.fix.lon, lat: state.fix.lat }));
+  const all = near5 ? [...pois.list.slice(0, 5).map(ll), ...(o ? [[o.lon, o.lat]] : [])]
     : pois ? pois.list.map(ll) : [...routeCoords, ...ms.pts.map(ll)];
   // Vanaf het beginscherm blijft de kaart precies staan zoals hij stond
   const keep = ms.keep;
@@ -5557,7 +5566,7 @@ function msUi(force) {
   card.onclick = placeTap ? () => {
     const { list } = ms.pois;
     showPane('textpane');
-    if (hp.metro != null) metroGo(hp, list.filter(q => q.metro != null)); else openPlaces(hp, list);
+    if (hp.metro != null) metroGo(hp, list.filter(q => q.metro != null), list.at); else openPlaces(hp, list);
   } : null;
   card.hidden = !card.childElementCount;
   const hint = a && a.type === 'insert' ? 'Tik op het nieuwe punt of schuif de kaart'
