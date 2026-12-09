@@ -40,6 +40,8 @@ REGIONS = {'': '34,-11,71,45',              # Europa
 QUERY = '[out:json][timeout:600];rel[type=route][route=subway]({});out geom;'
 # De namen van de haltes (out geom geeft alleen de plek)
 QUERY_NAMES = '[out:json][timeout:600];rel[type=route][route=subway]({});node(r);out tags;'
+# De stationspunten zelf: het anker van een station (New York heeft vijf stations '23rd Street' vlak naast elkaar)
+QUERY_STATIONS = '[out:json][timeout:600];(nwr[railway=station][station=subway]({0});nwr[public_transport=station][subway=yes]({0}););out center tags;'
 # Geen echte metro: een plan (Orlando 'Star Plan') dat als route=subway in OSM staat
 SKIP_NETWORKS = {'Orlando Star Plan'}
 # In aanbouw of gepland (Abidjan, Jurong Region Line, Metro D Lyon, 'Red Line ... (u/c)')
@@ -110,7 +112,7 @@ def simplify(pts, tol):
 
 def main(out):
     tmp = os.environ.get('TMPDIR', '/tmp')
-    data, names, seen, plain = {'elements': []}, {}, set(), {}
+    data, names, seen, plain, anchors, aseen = {'elements': []}, {}, set(), {}, [], set()
     for tag, bbox in REGIONS.items():
         for e in fetch(os.path.join(tmp, f'metro-overpass{tag}.json'), QUERY.format(bbox))['elements']:
             if e['id'] not in seen:
@@ -121,6 +123,11 @@ def main(out):
             names[e['id']] = (t.get('name', ''), readable(t))
             if t.get('name') and readable(t, local=False) != t['name']:
                 plain[t['name']] = readable(t, local=False)
+        for e in fetch(os.path.join(tmp, f'metro-stations{tag}.json'), QUERY_STATIONS.format(bbox))['elements']:
+            c, n = e.get('center', e), e.get('tags', {}).get('name', '')
+            if n and 'lat' in c and (e['type'], e['id']) not in aseen:
+                aseen.add((e['type'], e['id']))
+                anchors.append((c['lat'], c['lon'], n, e['tags'].get('wikidata')))
     lines, line_ix, ways, stops = [], {}, {}, []
     # Heen en terug zijn in OSM twee relaties, vaak over aparte sporen naast elkaar (lijn 11 bij Châtelet):
     # voor de lijn op de kaart per paar eindpunten alleen de vollediger van de twee. De haltes van allebei.
@@ -153,39 +160,145 @@ def main(out):
             lines.append([ref, colour if re.match(r'^#[0-9A-Fa-f]{6}$', colour) else '', shown, end(t.get('from', '')), end(t.get('to', ''))])
             ways[line_ix[key]] = {}
         li = line_ix[key]
+        first = len(stops)
         for m in rel.get('members', []):
             if m['type'] == 'way' and not STOP_ROLES.match(m.get('role', '')) and m.get('geometry') and (rel['id'] in drawn or not (t.get('from') and t.get('to'))):
                 ways[li][m['ref']] = [[round(p['lon'], 5), round(p['lat'], 5)] for p in m['geometry']]
             elif m['type'] == 'node' and STOP_ROLES.match(m.get('role', '')) and 'lat' in m:
-                stops.append((m['lat'], m['lon'], li, *names.get(m['ref'], ('', ''))))
-    # Haltes: één station = dezelfde naam binnen 600 m (Châtelet: vijf lijnen met perrons ver uit elkaar).
-    # Niet op afstand alleen: dan smelt Louvre - Rivoli (lijn 1) samen met Pont Neuf (lijn 7).
-    # Zonder naam: dezelfde plek binnen 150 m.
+                stops.append((m['lat'], m['lon'], li, *names.get(m['ref'], ('', '')), None))
+        # De richting van de lijn bij elke halte (van de vorige naar de volgende halte, als hoek 0-180 graden):
+        # zo zie je of twee lijnen evenwijdig lopen
+        mine = stops[first:]
+        for x, st in enumerate(mine):
+            a = next((q for q in reversed(mine[:x]) if km(q[:2], st[:2]) > 0.15), st)
+            b = next((q for q in mine[x + 1:] if km(q[:2], st[:2]) > 0.15), st)
+            if a is not b:
+                ang = math.degrees(math.atan2(b[0] - a[0], (b[1] - a[1]) * math.cos(math.radians(st[0])))) % 180
+                stops[first + x] = st[:5] + (ang,)
+    # Haltes bij elkaar tot stations. Afstand alleen werkt niet: de perrons van één station liggen soms even ver
+    # uit elkaar (Châtelet, King's Cross, Montparnasse: 200-300 m) als vijf losse stations '23rd Street' in New York.
+    # Daarom eerst de stationspunten van OSM als ankers: een halte hoort bij het dichtstbijzijnde stationspunt met
+    # dezelfde (of verwante) naam binnen 400 m. Stationspunten met hetzelfde Wikidata-nummer zijn één station
+    # (Montparnasse-Bienvenüe, Passeig de Gràcia: punten 300-400 m uit elkaar; Times Square: vier punten); met
+    # verschillende nummers twee (23rd Street van de F en die van PATH liggen 3 m uit elkaar). Zonder nummer:
+    # verwante naam binnen 200 m.
+    # Haltes zonder anker: dezelfde naam binnen 600 m (Châtelet). Niet op afstand alleen: dan smelt Louvre - Rivoli
+    # (lijn 1) samen met Pont Neuf (lijn 7). Zonder naam: dezelfde plek binnen 150 m.
     norm = lambda t: re.sub(r'\s+', ' ', re.sub(r'[\u2013\u2014]', '-', t)).strip().casefold()
-    # Raster van 0,01 graad (noord-zuid 1,1 km; oost-west tot 3 vakjes, ook bij Moermansk ruim 600 m) zodat niet elke halte met alle stations van de wereld vergeleken wordt;
-    # net als zonder raster wint het eerst aangemaakte station dat past
-    merged, at, grid = [], [], {}
+    # Verwante naam: gelijk, of de een is het begin van de ander ('Times Square' en 'Times Square–42nd Street')
+    def akin(a, b):
+        if not a or not b:
+            return False
+        if a == b:
+            return True
+        x, y = (a, b) if len(a) < len(b) else (b, a)
+        return y.startswith(x) and y[len(x)] in ' -/(,'
+    # Raster van 0,01 graad (noord-zuid 1,1 km; oost-west tot 3 vakjes, ook bij Moermansk ruim 600 m) zodat niet
+    # elke halte met alle stations van de wereld vergeleken wordt
     cell = lambda la, lo: (math.floor(la * 100), math.floor(lo * 100))
-    for lat, lon, li, name, shown in stops:
+    around = lambda grid, la, lo: sorted(j for dy in (-1, 0, 1) for dx in range(-3, 4) for j in grid.get((cell(la, lo)[0] + dy, cell(la, lo)[1] + dx), ()))
+    agrid = {}
+    for j, (la, lo, n, _) in enumerate(anchors):
+        agrid.setdefault(cell(la, lo), []).append(j)
+    anames = [norm(n) for _, _, n, _ in anchors]
+    # Stationspunten die bij elkaar horen: één groep (union-find)
+    up = list(range(len(anchors)))
+    def root(j):
+        while up[j] != j:
+            up[j] = up[up[j]]
+            j = up[j]
+        return j
+    for j, (la, lo, _, wd) in enumerate(anchors):
+        for i in around(agrid, la, lo):
+            if i >= j:
+                continue
+            wi, d = anchors[i][3], km((la, lo), anchors[i][:2])
+            if (wd and wi and wd == wi and d < 1) or (not (wd and wi) and akin(anames[i], anames[j]) and d < 0.2):
+                up[root(i)] = root(j)
+    merged, at, grid, by_anchor = [], [], {}, {}
+    for lat, lon, li, name, shown, _ in stops:
         k = norm(name)
-        cy, cx = cell(lat, lon)
-        near = sorted(j for dy in (-1, 0, 1) for dx in range(-3, 4) for j in grid.get((cy + dy, cx + dx), ()))
-        for j in near:
-            s = merged[j]
-            if (s[4] == k and k and km((s[0], s[1]), (lat, lon)) < 0.6) or (not k and km((s[0], s[1]), (lat, lon)) < 0.15):
-                s[2].add(li)
-                s[5].append((lat, lon))
-                if name:
-                    s[3].append(shown)
-                at.append(j)
-                break
+        best, bd = None, 0.4
+        if k:
+            for i in around(agrid, lat, lon):
+                d = km((lat, lon), anchors[i][:2])
+                if d < bd and akin(anames[i], k):
+                    best, bd = i, d
+        j = None
+        if best is not None:
+            j = by_anchor.get(root(best))
         else:
-            at.append(len(merged))
-            grid.setdefault((cy, cx), []).append(len(merged))
-            merged.append([lat, lon, {li}, [shown] if name else [], k, [(lat, lon)]])
+            for c in around(grid, lat, lon):
+                s = merged[c]
+                if ((s[4] == k and k and km((s[0], s[1]), (lat, lon)) < 0.6) or (not k and km((s[0], s[1]), (lat, lon)) < 0.15)):
+                    j = c
+                    break
+        if j is not None:
+            s = merged[j]
+            s[2].add(li)
+            s[5].append((lat, lon))
+            if name:
+                s[3].append(shown)
+            at.append(j)
+        else:
+            j = len(merged)
+            at.append(j)
+            grid.setdefault(cell(lat, lon), []).append(j)
+            merged.append([lat, lon, {li}, [shown] if name else [], k, [(lat, lon)], None if best is None else root(best)])
+            if best is not None:
+                by_anchor[root(best)] = j
+    # Stations met dezelfde naam maar een eigen Wikidata-nummer, tot 400 m uit elkaar: één station als hun lijnen
+    # elkaar kruisen (overstapstations in Moskou, Shanghai, Istanbul: ring en radiaal elk een eigen nummer), twee als
+    # ze evenwijdig lopen (New York: 23rd Street onder de 7th en de 8th Avenue zijn losse stations).
+    angs = {}
+    for st, j in zip(stops, at):
+        if st[5] is not None:
+            angs.setdefault(j, []).append(st[5])
+    def axis(j):
+        a = angs.get(j)
+        if not a:
+            return None
+        x = sum(math.cos(math.radians(2 * v)) for v in a)
+        y = sum(math.sin(math.radians(2 * v)) for v in a)
+        return math.degrees(math.atan2(y, x)) / 2 % 180
+    up2 = list(range(len(merged)))
+    def root2(j):
+        while up2[j] != j:
+            up2[j] = up2[up2[j]]
+            j = up2[j]
+        return j
+    sgrid = {}
+    for j, m in enumerate(merged):
+        sgrid.setdefault(cell(m[0], m[1]), []).append(j)
+    for j, m in enumerate(merged):
+        if not m[4]:
+            continue
+        for i in around(sgrid, m[0], m[1]):
+            o = merged[i]
+            if i >= j or o[4] != m[4] or root2(i) == root2(j) or km((o[0], o[1]), (m[0], m[1])) > 0.4:
+                continue
+            ai, aj = axis(i), axis(j)
+            # Een lijn die bij allebei stopt (de F en PATH bij 23rd Street liggen 3 m uit elkaar en delen haltes): één
+            cross = ai is None or aj is None or 30 < abs(ai - aj) < 150 or o[2] & m[2]
+            if cross:
+                up2[root2(i)] = root2(j)
+    keep = {}
+    for j in range(len(merged)):
+        r = root2(j)
+        if r != j:
+            m, o = merged[r], merged[j]
+            m[2] |= o[2]
+            m[3] += o[3]
+            m[5] += o[5]
+    newix = {}
+    for j in range(len(merged)):
+        if root2(j) == j:
+            newix[j] = len(newix)
+    merged = [merged[j] for j in newix]
+    at = [newix[root2(j)] for j in at]
     # Per lijn haar eigen haltes (op haar eigen perron), één per station, met het nummer van het station
     line_stops = {}
-    for (lat, lon, li, _, _), j in zip(stops, at):
+    for (lat, lon, li, _, _, _), j in zip(stops, at):
         ls = line_stops.setdefault(li, {})
         ls.setdefault(j, [round(lat, 5), round(lon, 5), j])
     os.makedirs(os.path.join(out, 'metro'), exist_ok=True)

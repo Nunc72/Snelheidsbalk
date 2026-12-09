@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '295';
+const VERSION = '296';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1427,9 +1427,11 @@ async function stationsNear(at, want, withMetro = false) {
   const nearTrains = trains.sort((x, y) => x.d - y.d).slice(0, n - planes.length);
   if (!md) return [...nearTrains, ...planes].sort((x, y) => x.d - y.d);
   // Metro eerst (de vijf dichtstbij, binnen 5 km, één per naam), dan trein en vliegveld; zo staat het ook in de tab
-  const seen = new Set(), metro = md.s.map((st, k) => ({ st, k })).filter(({ st }) => st[3] && Math.abs(st[0] - at.lat) < 0.05 && Math.abs(st[1] - at.lon) < 0.08)
+  const seen = new Map(), metro = md.s.map((st, k) => ({ st, k })).filter(({ st }) => st[3] && Math.abs(st[0] - at.lat) < 0.05 && Math.abs(st[1] - at.lon) < 0.08)
     .map(({ st, k }) => ({ st, k, d: d(st[0], st[1]) })).filter(m => m.d <= 5000).sort((x, y) => x.d - y.d)
-    .filter(m => !seen.has(m.st[3]) && seen.add(m.st[3])).slice(0, 5)
+    // Eén per station: dezelfde naam vlakbij is hetzelfde station; New York heeft vijf losse stations '23rd Street'
+    .filter(m => { const twin = seen.has(m.st[3]) && [...seen.get(m.st[3])].some(q => kmBetween(q[0], q[1], m.st[0], m.st[1]) < 0.15);
+      if (!twin) seen.set(m.st[3], [...(seen.get(m.st[3]) || []), m.st]); return !twin; }).slice(0, 5)
     .map(({ st, k, d: dd }) => {
       const refs = metroLinesOf(md, st).map(i => md.l[i][0]);
       return { lat: st[0], lon: st[1], title: st[3], name: st[3], d: dd, icon: 'mi-metro', metro: k, mlines: metroLinesOf(md, st).map(i => md.l[i]),
