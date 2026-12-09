@@ -84,6 +84,18 @@ def main(out):
     data = fetch(os.path.join(tmp, 'metro-overpass.json'))
     names = {e['id']: e.get('tags', {}).get('name', '') for e in fetch(os.path.join(tmp, 'metro-names.json'), QUERY_NAMES)['elements']}
     lines, line_ix, ways, stops = [], {}, {}, []
+    # Heen en terug zijn in OSM twee relaties, vaak over aparte sporen naast elkaar (lijn 11 bij Châtelet):
+    # voor de lijn op de kaart per paar eindpunten alleen de vollediger van de twee. De haltes van allebei.
+    ends = lambda t: frozenset(re.sub(r'[^a-z0-9]', '', re.sub(r'\(.*?\)', '', x.casefold())) for x in (t.get('from', ''), t.get('to', '')))
+    best = {}
+    for rel in data['elements']:
+        t = rel.get('tags', {})
+        if t.get('from') and t.get('to'):
+            k = ((t.get('network') or t.get('operator') or ''), (t.get('ref') or t.get('name', '').split(':')[0]).strip(), ends(t))
+            n = sum(1 for m in rel.get('members', []) if m['type'] == 'way' and m.get('geometry'))
+            if k not in best or n > best[k][0]:
+                best[k] = (n, rel['id'])
+    drawn = {v[1] for v in best.values()}
     for rel in data['elements']:
         t = rel.get('tags', {})
         ref = (t.get('ref') or t.get('name', '').split(':')[0]).strip()
@@ -98,7 +110,7 @@ def main(out):
             ways[line_ix[key]] = {}
         li = line_ix[key]
         for m in rel.get('members', []):
-            if m['type'] == 'way' and not STOP_ROLES.match(m.get('role', '')) and m.get('geometry'):
+            if m['type'] == 'way' and not STOP_ROLES.match(m.get('role', '')) and m.get('geometry') and (rel['id'] in drawn or not (t.get('from') and t.get('to'))):
                 ways[li][m['ref']] = [[round(p['lon'], 5), round(p['lat'], 5)] for p in m['geometry']]
             elif m['type'] == 'node' and STOP_ROLES.match(m.get('role', '')) and 'lat' in m:
                 stops.append((m['lat'], m['lon'], li, names.get(m['ref'], '')))

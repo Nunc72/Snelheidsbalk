@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '278';
+const VERSION = '279';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1108,12 +1108,13 @@ async function metroShow(i, line, data) {
     metroFit();
   } catch (e) { /* geen loop beschikbaar */ }
 }
-// De gekozen lijnen helemaal in beeld, in het stuk kaart boven het kaartje (krap, maar alles erin)
+// De gekozen lijnen in beeld, in het stuk kaart boven het kaartje: zo groot als kan met alle haltes erin
+// (een staartje spoor voorbij de eindhalte, naar de remise, mag erbuiten vallen)
 function metroFit() {
   stopFollowing();
-  const b = metroSel.flatMap(m => m.segs.flat()).reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 28, bottom: $('mcard').offsetHeight + 24, left: 14, right: 14 },
-    maxZoom: 14.5, bearing: map.getBearing(), duration: 700 });
+  const b = metroSel.flatMap(m => m.stopFC.map(f => f.geometry.coordinates)).reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 22, bottom: $('mcard').offsetHeight + 22, left: 12, right: 12 },
+    maxZoom: 15, bearing: map.getBearing(), duration: 700 });
 }
 // Alle gekozen lijnen in hun eigen kleur; de laatst gekozen bovenop
 function metroPaint() {
@@ -5938,9 +5939,16 @@ map.on('click', e => {
     tapTimer = setTimeout(() => { if (msmap) msGoTo(p, at); }, 250);
     return;
   }
-  // Het beginscherm: een tik vult het zoekveld niet (dat doen het zoekveld, het pinnetje en lang drukken), hij haalt alleen het kaartje terug
-  if (homeIdle() && !found) {
-    tapTimer = setTimeout(() => { if (homeIdle()) peek(false); }, 280);
+  // Een tik op de kaart (niet op een station of halte) laat het kaartje zakken, nog een tik haalt het terug;
+  // net als bladeren over de kaart. Zo werken het metrokaartje, het zoekkaartje en dat met de vier knoppen.
+  if (e.metroTap || e.iconTap) return;
+  if (!$('mcard').hidden) {
+    tapTimer = setTimeout(() => { if (!$('mcard').hidden) metroLow(!$('mcard').classList.contains('low')); }, 280);
+    return;
+  }
+  // Het beginscherm: een tik vult het zoekveld niet (dat doen het zoekveld, het pinnetje en lang drukken)
+  if (homeIdle()) {
+    tapTimer = setTimeout(() => { if (homeIdle()) peek(!$('bottom-idle').classList.contains('peek')); }, 280);
     return;
   }
   if (!found) clearLook();
