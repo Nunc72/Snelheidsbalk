@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '294';
+const VERSION = '295';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -974,7 +974,7 @@ function metroClear() {
 const metroKey = line => line[0] + '|' + line[2];
 function metroClose() {
   // Gekomen uit de lijst met stations: terug naar die lijst
-  if (metroNav) { $('search').hidden = false; metroNav = null; }
+  if (metroNav) { $('search').hidden = false; metroNav = null; clearTrail(); metroPeek(); }
   $('mcard').hidden = true;
   document.body.classList.remove('metroview');
   metroAt = null;
@@ -985,7 +985,8 @@ function metroClose() {
 // Ring om het station van het kaartje
 function metroHere() {
   if (!map.getSource('metrohere')) return;
-  map.getSource('metrohere').setData(metroAt ? { type: 'FeatureCollection',
+  // Door een lijst: het grote M-icoon wijst het station al aan, geen ring erbij
+  map.getSource('metrohere').setData(metroAt && !metroNav ? { type: 'FeatureCollection',
     features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [metroAt.lon, metroAt.lat] }, properties: {} }] } : EMPTY_FC);
 }
 // Naar het station: midden in het stuk kaart boven het kaartje
@@ -993,6 +994,11 @@ function metroFocus() {
   if (!metroAt) return;
   stopFollowing();
   map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0 });
+  if (metroNav) {
+    const at = metroNav.at, b = new maplibregl.LngLatBounds([metroAt.lon, metroAt.lat], [metroAt.lon, metroAt.lat]).extend([at.lon, at.lat]);
+    map.fitBounds(b, { padding: { top: 70, bottom: $('mcard').offsetHeight + 40, left: 40, right: 40 }, bearing: 0, duration: 700, maxZoom: 16 });
+    return;
+  }
   map.easeTo({ center: [metroAt.lon, metroAt.lat], zoom: Math.max(15, map.getZoom()), bearing: map.getBearing(),
     offset: [0, -($('mcard').offsetHeight + 12) / 2], duration: 700 });
 }
@@ -1016,20 +1022,59 @@ map.on('movestart', e => { if (e.originalEvent && !$('mcard').hidden) metroLow(t
 let metroNav = null;
 function metroGo(p, list = null) {
   if (list && list.length) {
-    metroNav = { list, i: Math.max(0, list.indexOf(p)) };
+    const at = state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'kaart' };
+    metroNav = { list, i: Math.max(0, list.indexOf(p)), at };
     $('q').blur();
     $('search').hidden = true;
   } else if (!metroNav) closeSearch();
   metroCount();
+  metroPeek();
   stopFollowing();
   metroClear();
   metroOpen(p.name, p.lat, p.lon, p.metro);
+  metroMarks();
   metroFocus();
   // De ring op de officiële M van de kaart (zodra die tegels er zijn), niet op het midden van de perrons
   map.once('idle', () => {
     const at = metroAt && metroAt.lat === p.lat && metroAt.lon === p.lon && metroPoiOf(p.metro, p.name, p.lat, p.lon);
-    if (at) { metroAt = { lat: at[1], lon: at[0] }; metroHere(); }
+    if (at) { metroAt = { lat: at[1], lon: at[0] }; metroHere(); if (metroNav) metroMarks(); }
   });
+}
+// Alle stations uit de lijst op de kaart (het gekozen groot), met een stippellijn vanaf jou (of het midden van de kaart)
+function metroMarks() {
+  const n = metroNav;
+  clearTrail();
+  if (!n) return;
+  // Het gekozen station op de M van de kaart zelf (metroAt), zodra die bekend is
+  const p = metroAt ? [metroAt.lon, metroAt.lat] : ll(n.list[n.i]), at = n.at;
+  n.list.forEach((q, j) => {
+    const m = trailMark(`<button type="button" class="poimark poiicon metromark${j === n.i ? ' on' : ' dim'}">M</button>`, j === n.i ? p : ll(q));
+    m.getElement().querySelector('button')?.setAttribute('aria-label', q.title);
+    m.getElement().style.zIndex = j === n.i ? 30 : 10;
+    m.getElement().addEventListener('click', e => { e.stopPropagation(); if (metroNav === n && j !== n.i) { n.i = j; metroGo(n.list[j]); } });
+  });
+  trailLayers('trail');
+  map.getSource('trailnear').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[at.lon, at.lat], p] } });
+  if (at.from !== 'jou' || !markerOn) trailMark('<div class="tme"></div>', [at.lon, at.lat]);
+}
+// De buurkaartjes die links en rechts net achter het kaartje uitsteken (net als bij de andere kaartjes)
+function metroPeek() {
+  const card = $('mcard'), n = metroNav;
+  card.querySelectorAll('.mghost').forEach(g => g.remove());
+  card.classList.toggle('nav', !!n && n.list.length > 1);
+  if (!n) return;
+  for (const [cls, j] of [['prev', n.i - 1], ['next', n.i + 1]]) {
+    const q = n.list[j];
+    if (!q) continue;
+    const g = document.createElement('div');
+    g.className = 'mghost ' + cls;
+    g.setAttribute('aria-hidden', 'true');
+    g.innerHTML = '<div class="mhead"><span class="fsq big msq">M</span><div class="pt"><div class="tt"></div><div class="ts"></div></div></div>';
+    g.querySelector('.tt').textContent = q.title;
+    g.querySelector('.ts').textContent = `Metrostation · ${j + 1} van ${n.list.length}`;
+    g.addEventListener('click', e => { e.stopPropagation(); n.i = j; metroGo(q); });
+    card.appendChild(g);
+  }
 }
 // 'Metrostation · 2 van 5' als je door een lijst veegt
 function metroCount() {
@@ -1071,14 +1116,13 @@ function metroCount() {
     const step = dx < -40 || (dx < -12 && vx < -0.3) ? 1 : dx > 40 || (dx > 12 && vx > 0.3) ? -1 : 0;
     const j = i + step;
     if (!step || j < 0 || j >= list.length) { move(0, true); return; }
-    const w = card.offsetWidth + 24;
-    move(-step * w, true);
+    // Het buurkaartje schuift naar het midden; daarna wordt het echte kaartje dat station
+    move(-step * (card.offsetWidth + 6), true);
     setTimeout(() => {
       metroNav.i = j;
       metroGo(list[j]);
-      move(step * w);
-      requestAnimationFrame(() => requestAnimationFrame(() => move(0, true)));
-    }, 200);
+      move(0);
+    }, 220);
   };
   card.addEventListener('pointerup', end);
   card.addEventListener('pointercancel', end);
@@ -1372,9 +1416,12 @@ async function stationsNear(at, want, withMetro = false) {
   const trains = list.filter(s => Math.abs(s[1] - at.lat) < dLat && Math.abs(s[2] - at.lon) < dLon)
     .map(([name, lat, lon, rank]) => ({ lat, lon, title: name, sub: rank === 0 || rank === 3 ? 'Hoofdstation' : 'Treinstation', name, d: d(lat, lon) }))
     .filter(p => p.d <= 25000);
-  const planes = Object.entries(a).map(([code, [name, city, , lat, lon]]) => ({ lat, lon, title: name, sub: `Luchthaven · ${code}`,
-    name: [name, city].filter(Boolean).join(', '), d: d(lat, lon), icon: 'mi-plane' })).filter(p => p.d <= 50000)
-    .sort((x, y) => x.d - y.d).slice(0, 3);
+  // Vliegvelden: alle grote binnen 80 km (New York: JFK, LaGuardia en Newark), tot vijf. Kleinere alleen als er
+  // minder dan twee grote zijn: dan de dichtstbijzijnde binnen 40 km aanvullen tot drie.
+  const all = Object.entries(a).map(([code, [name, city, , lat, lon, size]]) => ({ lat, lon, title: name, sub: `Luchthaven · ${code}`,
+    name: [name, city].filter(Boolean).join(', '), d: d(lat, lon), icon: 'mi-plane', big: size === 0 })).sort((x, y) => x.d - y.d);
+  const big = all.filter(p => p.big && p.d <= 80000).slice(0, 5);
+  const planes = big.length >= 2 ? big : [...big, ...all.filter(p => !p.big && p.d <= 40000).slice(0, 3 - big.length)].sort((x, y) => x.d - y.d);
   // De luchthavens altijd erbij, ook als er meer stations dichterbij liggen
   const n = Math.max(want, 10);
   const nearTrains = trains.sort((x, y) => x.d - y.d).slice(0, n - planes.length);
@@ -3839,7 +3886,23 @@ function openTrail(t, at, list = [t], make = trailCard, show = showTrailCard) {
   document.body.appendChild(sh);
   rowGestures(row);
   const centre = i => v.cards[i].offsetLeft - (row.clientWidth - v.cards[i].offsetWidth) / 2;
-  v.scrollTo = (i, smooth = true) => row.scrollTo({ left: centre(i), behavior: smooth ? 'smooth' : 'auto' });
+  // Zelf schuiven in plaats van 'smooth' (dat is traag en zacht): kort en vlot, net als de metrokaartjes,
+  // met een klein beetje doorschieten en terugveren
+  let anim = 0;
+  v.scrollTo = (i, smooth = true) => {
+    cancelAnimationFrame(anim);
+    const to = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, centre(i)));
+    if (!smooth) { row.scrollLeft = to; return; }
+    const from = row.scrollLeft, t0 = performance.now(), T = 260;
+    row.style.scrollSnapType = 'none';
+    const ease = x => { const c1 = 1.2, c3 = c1 + 1; return 1 + c3 * (x - 1) ** 3 + c1 * (x - 1) ** 2; };
+    const step = now => {
+      const x = Math.min(1, (now - t0) / T);
+      row.scrollLeft = from + (to - from) * ease(x);
+      if (x < 1) anim = requestAnimationFrame(step); else row.style.scrollSnapType = '';
+    };
+    anim = requestAnimationFrame(step);
+  };
   v.scrollTo(Math.max(0, list.indexOf(t)), false);
   show(Math.max(0, list.indexOf(t)));
   // Na het vegen: het kaartje dat in het midden staat. Na draaien van de telefoon (andere breedte)
@@ -3945,7 +4008,6 @@ function rowGestures(row) {
     const i = Math.max(0, Math.min(v.cards.length - 1, v.idx + step));
     v.dragging = false;
     v.scrollTo(i);
-    setTimeout(() => { row.style.scrollSnapType = ''; }, 450);
     if (i !== v.idx) v.show(i);
   };
   row.addEventListener('pointerup', end);

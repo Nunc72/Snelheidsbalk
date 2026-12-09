@@ -573,6 +573,14 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .mcard.low .mbody { max-height: 0; opacity: 0; overflow: hidden; }
 .mcard.low { cursor: pointer; }
 .mcard .mhead .pt { cursor: pointer; }
+/* Door een lijst metrostations: de buren steken links en rechts net uit (gaan mee met het vegen) */
+.ptoast.mcard.nav { overflow: visible; }
+.mcard .mghost { position: absolute; top: 0; width: 100%; box-sizing: border-box; height: 100%; padding: 10px 10px 12px 13px;
+  background: inherit; border-radius: 18px; box-shadow: 0 3px 16px rgba(0,0,0,.22); cursor: pointer; overflow: hidden; }
+.mcard .mghost.prev { right: calc(100% + 6px); }
+.mcard .mghost.next { left: calc(100% + 6px); }
+.poimark.metromark { font-weight: 700; font-size: 15px; }
+.poimark.metromark.on { font-size: 20px; }
 /* Ruimte voor de ring om een gekozen bolletje: .mbody knipt alles erbuiten af, dus .mbody zelf is 6px breder
    dan de inhoud en de bolletjes hebben 4px lucht boven en onder */
 .mbubbles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 4px 0; }
