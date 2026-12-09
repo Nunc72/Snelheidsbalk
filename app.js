@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '281';
+const VERSION = '282';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -885,7 +885,7 @@ function addStationLayers(m) {
       layout: layout('station', font, size), paint }));
   // Metrostations uit de kaarttegels zelf (in elke stad), kleiner en pas vanaf zoom 14; namen vanaf 15.
   // Een station met meerdere ingangen of lijnen staat er een paar keer in: die vallen over elkaar weg.
-  m.addLayer({ id: 'metro', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 14,
+  m.addLayer({ id: 'metro', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 13,
     filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'subway']],
     layout: { ...layout('metro', 'Noto Sans Regular', 0.78), 'text-field': ['step', ['zoom'], '', 15, ['get', 'name']], 'text-size': 10.5,
       'text-offset': [0, 0.7], 'symbol-sort-key': ['get', 'rank'] }, paint }, 'stations-0');
@@ -900,10 +900,10 @@ function addStationLayers(m) {
   // Ster: vanaf de officiële M van de kaart een grijze buis naar elk perron van de gekozen lijnen (Châtelet: vijf).
   // Onder de M en de haltebolletjes; pas ingezoomd, net als de M zelf.
   m.addSource('metrocaps', { type: 'geojson', data: EMPTY_FC });
-  m.addLayer({ id: 'metrocaps-edge', type: 'line', source: 'metrocaps', minzoom: 14, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': dark ? '#C9CDD4' : '#4E5866', 'line-opacity': 0.38, 'line-width': 13 } }, 'metro');
-  m.addLayer({ id: 'metrocaps', type: 'line', source: 'metrocaps', minzoom: 14, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': dark ? '#3E4146' : '#D8D9D9', 'line-width': 9 } }, 'metro');
+  m.addLayer({ id: 'metrocaps-edge', type: 'line', source: 'metrocaps', minzoom: 13, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': dark ? '#C9CDD4' : '#4E5866', 'line-opacity': 0.38, 'line-width': 26 } }, 'metro');
+  m.addLayer({ id: 'metrocaps', type: 'line', source: 'metrocaps', minzoom: 13, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': dark ? '#3E4146' : '#D8D9D9', 'line-width': 22 } }, 'metro');
   metroCapsKey = '';
   const bg = dark ? '#23262B' : '#fff';
   m.addLayer({ id: 'metrostops', type: 'circle', source: 'metrostops',
@@ -1111,7 +1111,7 @@ async function metroShow(i, line, data) {
     const stops = lf.s.filter(([, , k]) => data.s[k]);
     const colour = metroColour(line), key = metroKey(line);
     const stopFC = stops.map(([lat, lon, k]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
-      properties: { name: data.s[k][3] || '', k, colour, transfer: metroLinesOf(data, data.s[k]).length > 1 } }));
+      properties: { name: data.s[k][3] || '', k, c: [data.s[k][1], data.s[k][0]], colour, transfer: metroLinesOf(data, data.s[k]).length > 1 } }));
     const fc = { type: 'Feature', geometry: { type: 'MultiLineString', coordinates: segs }, properties: { colour } };
     // Intussen weggeklikt of het kaartje dicht: niets doen
     if (!metroAt || metroSel.some(m => m.key === key)) return;
@@ -1121,15 +1121,16 @@ async function metroShow(i, line, data) {
     metroFit();
   } catch (e) { /* geen loop beschikbaar */ }
 }
-// De gekozen lijnen in beeld, in het stuk kaart boven het kaartje: het deel rond het station (haltes binnen
-// 3,5 km), niet de hele lijn tot in de voorsteden. Zo zoomt een tweede of derde lijn ook niet steeds verder uit.
-const METRO_FIT_KM = 3.5;
+// De gekozen lijnen helemaal in beeld. Het kaartje zakt daarbij tot alleen de kop (een tik haalt het terug),
+// zodat de hele lijn zo groot mogelijk boven die lage kop past.
 function metroFit() {
   stopFollowing();
-  const all = metroSel.flatMap(m => m.stopFC.map(f => f.geometry.coordinates));
-  const near = metroAt ? [[metroAt.lon, metroAt.lat], ...all.filter(([x, y]) => kmBetween(y, x, metroAt.lat, metroAt.lon) <= METRO_FIT_KM)] : all;
-  const b = (near.length > 2 ? near : all).reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
-  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 22, bottom: $('mcard').offsetHeight + 22, left: 12, right: 12 },
+  const card = $('mcard'), low = card.querySelector('.mhead').offsetHeight + 22;
+  metroLow(true);
+  const b = metroSel.flatMap(m => m.stopFC.map(f => f.geometry.coordinates))
+    .reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [180, 90, -180, -90]);
+  // Boven: onder het weer-knopje en het menu door; onder: de lage kop plus de marge eronder
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 58, bottom: low + 30, left: 16, right: 16 },
     maxZoom: 15, bearing: map.getBearing(), duration: 700 });
 }
 // Alle gekozen lijnen in hun eigen kleur; de laatst gekozen bovenop
@@ -1151,7 +1152,9 @@ function metroPoiOf(k, name, lat, lon, pois) {
     const [x, y] = f.geometry.coordinates, d = kmBetween(y, x, lat, lon);
     const fn = metroNorm(f.properties['name:nl'] || f.properties.name);
     const same = n && fn && (fn === n || fn.includes(n) || n.includes(fn));
-    if ((same ? d < 0.6 : d < 0.15) && d + (same ? 0 : 1) < bd) { bd = d + (same ? 0 : 1); best = [x, y]; }
+    // Twee M's met dezelfde naam (Stalingrad: lijn 2/5 en lijn 7): de belangrijkste, die je uitgezoomd als eerste ziet
+    const score = same ? (f.properties.rank || 9) + d : 100 + d;
+    if ((same ? d < 0.6 : d < 0.15) && score < bd) { bd = score; best = [x, y]; }
   }
   if (best) metroPoi.set(k, best);
   return best;
@@ -1163,10 +1166,10 @@ let metroCapsKey = '';
 function metroCaps() {
   const src = map.getSource('metrocaps');
   if (!src) return;
-  const stops = metroSel.flatMap(m => m.stopFC), pois = stops.length && map.getZoom() >= 13 ? metroPois() : [];
+  const stops = metroSel.flatMap(m => m.stopFC), pois = stops.length && map.getZoom() >= 12.5 ? metroPois() : [];
   const feats = [];
   for (const f of pois.length ? stops : []) {
-    const [lon, lat] = f.geometry.coordinates, at = metroPoiOf(f.properties.k, f.properties.name, lat, lon, pois);
+    const [lon, lat] = f.geometry.coordinates, [cx, cy] = f.properties.c || [lon, lat], at = metroPoiOf(f.properties.k, f.properties.name, cy, cx, pois);
     if (at && kmBetween(lat, lon, at[1], at[0]) > 0.012)
       feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [at, [lon, lat]] }, properties: {} });
   }
