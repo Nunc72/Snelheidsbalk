@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '280';
+const VERSION = '281';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -897,6 +897,14 @@ function addStationLayers(m) {
     paint: { 'line-color': dark ? '#23262B' : '#fff', 'line-width': 8 } }, 'metro');
   m.addLayer({ id: 'metroline', type: 'line', source: 'metroline', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['get', 'colour'], 'line-width': 5 } }, 'metro');
+  // Ster: vanaf de officiële M van de kaart een grijze buis naar elk perron van de gekozen lijnen (Châtelet: vijf).
+  // Onder de M en de haltebolletjes; pas ingezoomd, net als de M zelf.
+  m.addSource('metrocaps', { type: 'geojson', data: EMPTY_FC });
+  m.addLayer({ id: 'metrocaps-edge', type: 'line', source: 'metrocaps', minzoom: 14, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': dark ? '#C9CDD4' : '#4E5866', 'line-opacity': 0.38, 'line-width': 13 } }, 'metro');
+  m.addLayer({ id: 'metrocaps', type: 'line', source: 'metrocaps', minzoom: 14, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': dark ? '#3E4146' : '#D8D9D9', 'line-width': 9 } }, 'metro');
+  metroCapsKey = '';
   const bg = dark ? '#23262B' : '#fff';
   m.addLayer({ id: 'metrostops', type: 'circle', source: 'metrostops',
     paint: { 'circle-radius': ['case', ['get', 'transfer'], 3.5, 4.5], 'circle-stroke-width': ['case', ['get', 'transfer'], 2, 1.5],
@@ -1002,6 +1010,11 @@ function metroGo(p) {
   metroClear();
   metroOpen(p.name, p.lat, p.lon, p.metro);
   metroFocus();
+  // De ring op de officiële M van de kaart (zodra die tegels er zijn), niet op het midden van de perrons
+  map.once('idle', () => {
+    const at = metroAt && metroAt.lat === p.lat && metroAt.lon === p.lon && metroPoiOf(p.metro, p.name, p.lat, p.lon);
+    if (at) { metroAt = { lat: at[1], lon: at[0] }; metroHere(); }
+  });
 }
 async function metroOpen(name, lat, lon, k = null) {
   const card = $('mcard');
@@ -1124,7 +1137,46 @@ function metroPaint() {
   if (!map.getSource('metroline')) return;
   map.getSource('metroline').setData({ type: 'FeatureCollection', features: metroSel.map(m => m.fc) });
   map.getSource('metrostops').setData({ type: 'FeatureCollection', features: metroSel.flatMap(m => m.stopFC) });
+  metroCaps();
 }
+// De officiële M van een station: het metro-icoontje uit de kaarttegels met dezelfde naam (binnen 600 m),
+// of zonder passende naam het dichtstbijzijnde binnen 150 m. Eenmaal gevonden onthouden per station.
+const metroPoi = new Map();
+const metroNorm = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function metroPoiOf(k, name, lat, lon, pois) {
+  if (metroPoi.has(k)) return metroPoi.get(k);
+  const n = metroNorm(name);
+  let best = null, bd = Infinity;
+  for (const f of pois || metroPois()) {
+    const [x, y] = f.geometry.coordinates, d = kmBetween(y, x, lat, lon);
+    const fn = metroNorm(f.properties['name:nl'] || f.properties.name);
+    const same = n && fn && (fn === n || fn.includes(n) || n.includes(fn));
+    if ((same ? d < 0.6 : d < 0.15) && d + (same ? 0 : 1) < bd) { bd = d + (same ? 0 : 1); best = [x, y]; }
+  }
+  if (best) metroPoi.set(k, best);
+  return best;
+}
+const metroPois = () => (map.getSource('openmaptiles') ? map.querySourceFeatures('openmaptiles',
+  { sourceLayer: 'poi', filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'subway']] }) : []);
+// De buizen van de ster: van elk getoond perron naar de M van zijn station (niet als ze vrijwel samenvallen)
+let metroCapsKey = '';
+function metroCaps() {
+  const src = map.getSource('metrocaps');
+  if (!src) return;
+  const stops = metroSel.flatMap(m => m.stopFC), pois = stops.length && map.getZoom() >= 13 ? metroPois() : [];
+  const feats = [];
+  for (const f of pois.length ? stops : []) {
+    const [lon, lat] = f.geometry.coordinates, at = metroPoiOf(f.properties.k, f.properties.name, lat, lon, pois);
+    if (at && kmBetween(lat, lon, at[1], at[0]) > 0.012)
+      feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [at, [lon, lat]] }, properties: {} });
+  }
+  const key = feats.map(f => f.geometry.coordinates.flat().join()).join('|');
+  if (key === metroCapsKey) return;
+  metroCapsKey = key;
+  src.setData({ type: 'FeatureCollection', features: feats });
+}
+// Na schuiven of zoomen (nieuwe tegels met M-icoontjes): de buizen bijwerken; alleen als er iets verandert
+map.on('idle', () => { if (metroSel.length || metroCapsKey) metroCaps(); });
 const metroFree = () => !msTapPick() && !state.nav;
 // Tik op een halte van de lijn of een metro-icoontje: ruim raken (een vinger is groter dan het bolletje),
 // de dichtstbijzijnde halte wint, dan pas het icoontje van de kaart
