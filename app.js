@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '291';
+const VERSION = '292';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2307,6 +2307,10 @@ const NEAR = {
   parking: { label: 'Park', icon: 'ti-parking', tags: { amenity: ['parking'] } },
   food: { label: 'Eten', icon: 'ti-tools-kitchen-2', tags: { amenity: ['restaurant', 'cafe', 'fast_food', 'pub', 'biergarten', 'ice_cream'] } },
   shop: { label: 'Super', icon: 'ti-shopping-cart', tags: { shop: ['supermarket'] } },
+  // Winkels en zaken: elke soort met een eigen icoon (SHOP_ICON); supermarkten staan ook onder Super
+  shops: { label: 'Winkels', icon: 'ti-building-store',
+    tags: { shop: ['supermarket', 'bakery', 'butcher', 'clothes', 'shoes', 'chemist', 'hairdresser', 'bicycle', 'books', 'florist',
+      'doityourself', 'hardware', 'pet'], amenity: ['pharmacy', 'doctors', 'dentist'] } },
   sleep: { label: 'Slapen', icon: 'ti-bed', tags: { tourism: ['hotel', 'guest_house', 'hostel', 'motel', 'camp_site', 'chalet'] } },
   culture: { label: 'Cultuur', icon: 'ti-building-arch',
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema'],
@@ -2324,7 +2328,14 @@ const KIND_NL = {
   theatre: 'Theater', arts_centre: 'Kunstcentrum', cinema: 'Bioscoop', castle: 'Kasteel', monument: 'Monument', ruins: 'Ruïne',
   archaeological_site: 'Archeologie', fort: 'Fort', manor: 'Landhuis', city_gate: 'Stadspoort', memorial: 'Gedenkteken', windmill: 'Molen',
   zoo: 'Dierentuin', theme_park: 'Pretpark', aquarium: 'Aquarium', supermarket: 'Supermarkt', parking: 'Parkeerplaats',
+  bakery: 'Bakker', butcher: 'Slager', clothes: 'Kledingwinkel', shoes: 'Schoenenwinkel', chemist: 'Drogist', hairdresser: 'Kapper',
+  bicycle: 'Fietsenwinkel', books: 'Boekwinkel', florist: 'Bloemist', doityourself: 'Bouwmarkt', hardware: 'IJzerwaren',
+  pet: 'Dierenwinkel', pharmacy: 'Apotheek', doctors: 'Huisarts', dentist: 'Tandarts',
 };
+// Het icoon per soort winkel of zaak (Tabler); andere soorten de winkelpui
+const SHOP_ICON = { supermarket: 'ti-shopping-cart', bakery: 'ti-baguette', butcher: 'ti-meat', clothes: 'ti-shirt', shoes: 'ti-shoe',
+  chemist: 'ti-spray', hairdresser: 'ti-scissors', bicycle: 'ti-bike', books: 'ti-book', florist: 'ti-flower', doityourself: 'ti-hammer',
+  hardware: 'ti-hammer', pet: 'ti-paw', pharmacy: 'ti-pill', doctors: 'ti-stethoscope', dentist: 'ti-dental' };
 let nearCat = 'fuel';
 try { nearCat = localStorage.getItem('nearCat') || 'fuel'; } catch (e) { /* geen opslag */ }
 if (nearCat === 'history') nearCat = 'culture';  // Cultuur en Historie zijn samengevoegd
@@ -2346,8 +2357,9 @@ function nearCentre() {
 const POI_Z = 14;
 const PARKS = ['zoo', 'theme_park', 'aquarium'];
 const SUB_CAT = new Map();
-for (const [cat, c] of Object.entries(NEAR)) for (const vs of Object.values(c.tags)) for (const v of vs) SUB_CAT.set(v, cat);
-for (const v of PARKS) SUB_CAT.set(v, 'culture');
+// Een soort kan onder meer knoppen vallen (supermarkt: Super en Winkels)
+for (const [cat, c] of Object.entries(NEAR)) for (const vs of Object.values(c.tags)) for (const v of vs) SUB_CAT.set(v, [...(SUB_CAT.get(v) || []), cat]);
+for (const v of PARKS) SUB_CAT.set(v, ['culture']);
 const PLACE_CLASSES = new Set(['city', 'town', 'village', 'hamlet', 'suburb', 'quarter', 'neighbourhood']);
 const NO_TILE = { pois: [], places: [], size: 0 };
 let poiTpl = null;
@@ -2406,7 +2418,7 @@ function decodePois(buf, tx, ty, z = POI_Z) {
       const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + py / extent) / n))) * 180 / Math.PI;
       const label = pr['name:nl'] || pr.name || '';
       if (name === 'place') { if (label && PLACE_CLASSES.has(pr.class)) out.places.push({ lon, lat, name: label, cls: pr.class }); }
-      else if (SUB_CAT.has(pr.subclass)) out.pois.push({ lon, lat, cat: SUB_CAT.get(pr.subclass), sub: pr.subclass, name: label });
+      else if (SUB_CAT.has(pr.subclass)) out.pois.push({ lon, lat, cats: SUB_CAT.get(pr.subclass), sub: pr.subclass, name: label });
     }
     pos = end;
   }
@@ -2451,7 +2463,7 @@ function districtOf(p, places) {
 // De plekken van één soort uit een stel tegels, met afstand tot 'at' en de wijk of het dorp erbij
 function tileItems(cat, tiles, at) {
   const places = tiles.flatMap(t => t.places);
-  const all = tiles.flatMap(t => t.pois).filter(p => p.cat === cat);
+  const all = tiles.flatMap(t => t.pois).filter(p => p.cats.includes(cat));
   // Onderdelen van een dierentuin of pretpark (de dieren, de achtbanen) horen bij dat park:
   // dan alleen het park zelf
   const parks = all.filter(p => PARKS.includes(p.sub));
@@ -2461,7 +2473,8 @@ function tileItems(cat, tiles, at) {
     const kind = KIND_NL[p.sub] || '';
     const title = p.name || kind;
     return { lat: p.lat, lon: p.lon, title, sub: [p.name ? kind : '', place].filter(Boolean).join(' · '),
-      name: [title, place].filter(Boolean).join(', '), d: dist(ll(at), ll(p)) };
+      name: [title, place].filter(Boolean).join(', '), d: dist(ll(at), ll(p)),
+      ...(cat === 'shops' && { icon: SHOP_ICON[p.sub] || 'ti-building-store', kind, named: !!p.name }) };
   }).sort((a, b) => a.d - b.d);
 }
 
@@ -2497,7 +2510,8 @@ async function photonNear(cat, at, km) {
     const city = pr.city || pr.town || pr.village || '';
     const title = pr.name || KIND_NL[pr.osm_value] || 'Laadpaal';
     return { lat, lon, title, sub: [pr.name ? KIND_NL[pr.osm_value] || '' : '', street, city].filter(Boolean).join(' · '),
-      name: [title, street, city].filter(Boolean).join(', '), d: dist([at.lon, at.lat], [lon, lat]) };
+      name: [title, street, city].filter(Boolean).join(', '), d: dist([at.lon, at.lat], [lon, lat]),
+      ...(cat === 'shops' && { icon: SHOP_ICON[pr.osm_value] || 'ti-building-store', kind: KIND_NL[pr.osm_value] || '', named: !!pr.name }) };
   }).sort((a, b) => a.d - b.d).slice(0, 25);
 }
 
@@ -5124,6 +5138,105 @@ const actBtn = (cls, icon, label, fn) => {
 };
 const ACT_TEXT = { insert: ['ti-plus', 'Punt'], move: ['ti-arrows-move', 'Verplaats'] };
 
+// ---------- Winkels: openingstijden, telefoon, website en kenmerken ----------
+// Uit OpenStreetMap via Nominatim (extratags), pas als de pin op een winkel staat: één aanvraag per winkel,
+// en onthouden. Zonder naam (of als Nominatim niets vindt) blijft het bij naam, soort en afstand.
+const shopInfoMemo = new Map();
+function shopInfo(p) {
+  const key = p.lat.toFixed(5) + '|' + p.lon.toFixed(5);
+  if (!p.named) return Promise.resolve(null);
+  if (!shopInfoMemo.has(key)) shopInfoMemo.set(key, (async () => {
+    const wait = nominatimAt + 1100 - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    nominatimAt = Date.now();
+    const q = new URLSearchParams({ q: p.title, format: 'jsonv2', extratags: '1', bounded: '1', limit: '5',
+      viewbox: [p.lon - 0.0015, p.lat + 0.001, p.lon + 0.0015, p.lat - 0.001].map(v => v.toFixed(5)).join(',') });
+    const list = await (await fetch(`https://nominatim.openstreetmap.org/search?${q}`)).json();
+    // De dichtstbijzijnde met deze naam
+    const best = list.map(r => ({ r, d: dist([+r.lon, +r.lat], ll(p)) })).sort((a, b) => a.d - b.d)[0];
+    return best && best.d < 120 ? best.r.extratags || {} : null;
+  })().catch(() => { shopInfoMemo.delete(key); return null; }));
+  return shopInfoMemo.get(key);
+}
+
+// Openingstijden (OSM-notatie) per weekdag, ma = 0: [[van, tot] in minuten], [] = gesloten, null = onbekend.
+// De gewone vormen: 'Mo-Sa 09:00-21:00; Su 10:00-21:00', 'Tu-Fr 10:00-18:00, Sa 10:00-17:00', '08:00-17:00',
+// '24/7', 'Su off'. Een latere regel gaat voor. Regels met maanden, feestdagen of 'Su[1]' tellen niet mee.
+const OH_DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+function parseHours(oh) {
+  if (!oh) return null;
+  const week = Array(7).fill(null);
+  if (oh.trim() === '24/7') return week.map(() => [[0, 1440]]);
+  const rules = oh.split(';').flatMap(r => r.split(/(?<=\d),\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su)\b)/)).map(r => r.trim()).filter(Boolean);
+  let any = false, skipped = false;
+  for (const r of rules) {
+    const m = r.match(/^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?)+)?\s*(.*)$/);
+    if (!m) { skipped = true; continue; }
+    const [, dayPart, rest] = m;
+    const days = [];
+    if (!dayPart) days.push(0, 1, 2, 3, 4, 5, 6);
+    else for (const d of dayPart.split(',').filter(Boolean)) {
+      const [a, b] = d.split('-').map(x => OH_DAYS.indexOf(x));
+      for (let i = a; ; i = (i + 1) % 7) { days.push(i); if (b < 0 || b === undefined || i === b) break; }
+    }
+    let times;
+    if (/^(off|closed)$/i.test(rest)) times = [];
+    else {
+      const ranges = rest.split(',').map(t => t.trim().match(/^(\d\d):(\d\d)-(\d\d):(\d\d)$/));
+      if (!ranges.length || ranges.some(x => !x)) { skipped = true; continue; }
+      times = ranges.map(([, h1, m1, h2, m2]) => [h1 * 60 + +m1, (h2 * 60 + +m2) || 1440]);
+    }
+    for (const d of days) week[d] = times;
+    any = true;
+  }
+  // Alles gelezen: dagen die nergens genoemd worden zijn dicht
+  return !any ? null : skipped ? week : week.map(t => t || []);
+}
+const ohTime = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const ohDay = t => (t == null ? '' : !t.length ? 'Gesloten' : t[0][0] === 0 && t[0][1] === 1440 ? 'Hele dag'
+  : t.map(([a, b]) => ohTime(a) + '–' + ohTime(b)).join(', '));
+// Nu open of dicht, met de eerstvolgende tijd
+function hoursNow(week) {
+  const now = new Date(), d = (now.getDay() + 6) % 7, m = now.getHours() * 60 + now.getMinutes(), today = week[d];
+  if (today == null) return null;
+  const open = today.find(([a, b]) => m >= a && m < b);
+  if (open) return { open: true, text: open[1] === 1440 && open[0] === 0 ? 'hele dag' : 'tot ' + ohTime(open[1]) };
+  const later = today.find(([a]) => a > m);
+  return { open: false, text: later ? 'opent ' + ohTime(later[0]) : 'vandaag niet meer open' };
+}
+const phoneText = t => t.split(';')[0].trim().replace(/^\+31\s*\(?0?\)?\s*/, '0');
+const webText = u => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '');
+
+// Het kaartje zelf: onder naam en afstand de details, zodra ze er zijn
+function shopCard(card, p, i) {
+  const box = document.createElement('div');
+  box.className = 'shopinfo';
+  card.append(box);
+  shopInfo(p).then(t => {
+    if (!t || !box.isConnected || ms.hover.type !== 'poi' || ms.hover.i !== i) return;
+    const week = parseHours(t.opening_hours), now = week && hoursNow(week);
+    const chips = [];
+    if (t.wheelchair === 'yes') chips.push('<span class="wc" role="img" aria-label="Rolstoeltoegankelijk"><i class="ti ti-wheelchair" aria-hidden="true"></i></span>');
+    const yes = k => /^(yes|only)$/.test(t[k] || '');
+    for (const [k, icon, text] of [['service:bicycle:repair', 'ti-tool', 'Reparatie'], ['service:bicycle:rental', 'ti-key', 'Verhuur'],
+      ['second_hand', 'ti-recycle', 'Tweedehands'], ['organic', 'ti-leaf', 'Biologisch'], ['diet:vegan', 'ti-leaf', 'Vegan']])
+      if (yes(k)) chips.push(`<span><i class="ti ${icon}" aria-hidden="true"></i>${text}</span>`);
+    const phone = t.phone || t['contact:phone'], web = t.website || t['contact:website'];
+    const today = (new Date().getDay() + 6) % 7;
+    box.innerHTML = (now ? `<div class="oh"><b class="${now.open ? 'ok' : 'shut'}">${now.open ? 'Open' : 'Gesloten'}</b> · ${now.text}</div>` : '')
+      + (chips.length ? `<div class="chips">${chips.join('')}</div>` : '')
+      + '<ul>'
+      + (phone ? `<li><span class="k">Telefoon</span><a class="v" href="tel:${phone.split(';')[0].replace(/[^+\d]/g, '')}"></a></li>` : '')
+      + (web ? `<li><span class="k">Website</span><a class="v web" target="_blank" rel="noopener"></a></li>` : '')
+      + (week ? `<li><span class="k">Deze week</span><span class="v week">${week.map((w, d) =>
+        `<span${d === today ? ' class="now"' : ''}>${['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'][d]}</span><span${d === today ? ' class="now"' : ''}>${ohDay(w) || '?'}</span>`).join('')}</span></li>` : '')
+      + '</ul>';
+    if (phone) box.querySelector('a[href^="tel:"]').textContent = phoneText(phone);
+    if (web) { const a = box.querySelector('a.web'); a.href = /^https?:/.test(web) ? web : 'https://' + web; a.textContent = webText(web); }
+    if (!box.querySelector('li')) box.querySelector('ul').remove();
+  });
+}
+
 // Knoppen en hint; alleen opnieuw opbouwen als er iets verandert
 function msUi(force) {
   const a = ms.action, h = ms.hover;
@@ -5133,6 +5246,7 @@ function msUi(force) {
   ms.ui = key;
   $('mbtns').classList.toggle('dim', !!a);
   if (ms.markers) ms.markers.forEach((m, i) => m.getElement().classList.toggle('on', h.type === 'poi' && h.i === i));
+  $('mapsearch').classList.toggle('poisel', h.type === 'poi');
   $('mapsearch').classList.toggle('over', !a && (h.type === 'wp' || h.type === 'seg' || (!ms.adding && ms.kind !== 'row')));
   // Aan het toevoegen: + blauw en ✓ groen
   const adding = ms.adding && ms.kind !== 'row';
@@ -5156,9 +5270,8 @@ function msUi(force) {
     lbl.innerHTML = iconHtml(p.icon || (NEAR[ms.pois.cat] || { icon: 'ti-map-pin' }).icon) + '<span class="pt"><b></b><small></small></span>';
     lbl.querySelector('b').textContent = p.title;
     lbl.querySelector('small').textContent = [p.extra != null ? fmtExtra(p.extra) : fmtDist(p.d), (availOf(p) || {}).text, p.sub].filter(Boolean).join(' · ');
-    const sep = document.createElement('span');
-    sep.className = 'sep';
     card.append(lbl);
+    if (ms.pois.cat === 'shops') shopCard(card, p, h.i);
   } else if (h.type === 'seg') {
     card.append(actBtn('viewbig', 'ti-plus', 'Hier een routepunt invoegen', () => msStart({ type: 'insert', i: h.i })));
   } else if (h.type === 'wp') {
@@ -5171,7 +5284,19 @@ function msUi(force) {
         () => msFrom(end === 'front')));
     }
   }
+  // Winkelkaartje: eerst alleen onder het midden van de kaart, zodat de gekozen winkel zichtbaar blijft;
+  // een tik klapt het uit (en weer in)
+  const shop = !a && h.type === 'poi' && ms.pois?.cat === 'shops';
+  card.classList.toggle('shopcard', shop);
+  card.classList.remove('open');
+  card.style.maxHeight = '';
+  card.onclick = null;
   card.hidden = !card.childElementCount;
+  if (shop) {
+    const mid = msmap.getContainer().getBoundingClientRect(), bottom = card.getBoundingClientRect().bottom;
+    card.style.maxHeight = Math.max(120, bottom - (mid.top + mid.height / 2 + 30)) + 'px';
+    card.onclick = e => { if (!e.target.closest('a')) card.classList.toggle('open'); };
+  }
   const hint = a && a.type === 'insert' ? 'Tik op het nieuwe punt of schuif de kaart'
     : a && a.type === 'move' ? 'Tik op de nieuwe plek of schuif de kaart'
     : ms.pois ? (h.type === 'poi' ? '' : 'Tik op een plek of schuif de kaart')
@@ -5293,9 +5418,10 @@ function msMarkers() {
   ms.markers = ms.pois.list.map((p, i) => {
     const el = document.createElement('button');
     el.type = 'button';
-    // Parkeerzones: alleen het tarief, andere plekken een nummer
-    el.className = p.rate ? 'poimark poizone' : 'poimark';
-    el.textContent = p.rate || i + 1;
+    // Parkeerzones: alleen het tarief; winkels het icoon van hun soort; andere plekken een nummer
+    el.className = p.rate ? 'poimark poizone' : ms.pois.cat === 'shops' ? 'poimark poiicon' : 'poimark';
+    if (ms.pois.cat === 'shops' && !p.rate) el.innerHTML = `<i class="ti ${p.icon || 'ti-building-store'}" aria-hidden="true"></i>`;
+    else el.textContent = p.rate || i + 1;
     el.addEventListener('click', e => { e.stopPropagation(); msmap.easeTo({ center: ll(p) }); });
     const m = new maplibregl.Marker({ element: el }).setLngLat(ll(p)).addTo(msmap);
     // De beste bovenop als ze overlappen

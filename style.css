@@ -255,6 +255,35 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .poimark { width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #1c1c1e; border: 2.5px solid #1c1c1e;
   font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .poimark.on { z-index: 30 !important; background: #1F6FE0; border-color: #fff; color: #fff; }
+/* Winkels: het icoon van de soort in plaats van een nummer; de gekozen groter, de andere vager */
+.poimark.poiicon { width: 30px; height: 30px; }
+.poimark.poiicon .ti { font-size: 16px; }
+.poimark.poiicon.on { width: 40px; height: 40px; background: #fff; color: #1c1c1e; border: 3px solid #1c1c1e; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.poimark.poiicon.on .ti { font-size: 22px; }
+.mapsearch.poisel .poimark.poiicon:not(.on) { opacity: .5 !important; }
+/* Het kaartje van een winkel: onder naam en afstand de tijden, kenmerken, telefoon en website */
+.actcard.shopcard { flex-direction: column; align-items: stretch; gap: 0; width: calc(100vw - 24px); box-sizing: border-box;
+  max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px; }
+.actcard.shopcard .poitxt { max-width: none; padding: 0; }
+.actcard.shopcard .poitxt b { font-size: 16.5px; }
+.shopinfo:empty { display: none; }
+.shopinfo { font-size: 14px; color: #1c1c1e; }
+.shopinfo .oh { margin-top: 8px; }
+.shopinfo .oh .ok { color: #2E9E4F; }
+.shopinfo .oh .shut { color: #C4554D; }
+.shopinfo .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.shopinfo .chips span { display: inline-flex; align-items: center; gap: 4px; background: #F1F0EC; border-radius: 13px; padding: 4px 9px; font-size: 13px; }
+.shopinfo .chips span .ti { font-size: 16px; }
+.shopinfo .chips .wc { padding: 4px 7px; }
+.shopinfo ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.shopinfo li { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid #ECEBE6; }
+.shopinfo li .k { flex: 0 0 78px; color: #8a8a8a; }
+.shopinfo li .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shopinfo a.v { color: #1F6FE0; text-decoration: none; }
+.shopinfo .week { display: grid; grid-template-columns: 30px 1fr; row-gap: 1px; white-space: normal; }
+.shopinfo .week span { color: #8a8a8a; }
+.shopinfo .week span:nth-child(even) { color: inherit; }
+.shopinfo .week .now { font-weight: 600; color: #1c1c1e; }
 /* Parkeerzone: alleen het tarief, als pilletje */
 .poimark.poizone { width: auto; height: 26px; border-radius: 13px; padding: 0 8px; font-size: 12.5px; white-space: nowrap; }
 .mbtns { position: absolute; left: 20px; right: 20px; bottom: calc(env(safe-area-inset-bottom) + 20px); z-index: 3;
@@ -754,6 +783,13 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .actcard .lbltxt { color: #c7c7cc; }
   .actcard .sep { background: #3a3a3c; }
   .actcard .poitxt b { color: #f2f2f7; }
+  .shopinfo { color: #f2f2f7; }
+  .shopinfo .oh .ok { color: #4CC46F; }
+  .shopinfo .oh .shut { color: #FF7A72; }
+  .shopinfo .chips span { background: #2c2c2e; }
+  .shopinfo li { border-top-color: #3a3a3c; }
+  .shopinfo a.v { color: #5EA0FF; }
+  .shopinfo .week .now { color: #f2f2f7; }
   #results .sect .go { color: #4C9BFF; }
   .msmap { background: #23262B; }
   .destlbl .leg { color: #636366; }
@@ -1149,3 +1185,4 @@ body.driving .wx { opacity: 0; pointer-events: none; }
   .mnone, .mdesc .md2 { color: #8e8e93; }
   button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #1c1c1e, 0 0 0 4px #f2f2f7; }
 }
+.actcard.shopcard.open { max-height: 72vh !important; }
