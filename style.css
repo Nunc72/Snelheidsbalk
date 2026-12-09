@@ -527,9 +527,9 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .ptoast.mcard { display: block; padding: 10px 10px 12px 13px; z-index: 8; }
 .mcard .mhead { display: flex; gap: 12px; align-items: center; }
 .mcard .mhead .pt { flex: 1; }
-.mcard .mbody { overflow: hidden; max-height: 230px; transition: max-height .2s ease, opacity .2s;
-  margin: 0 -6px; padding: 0 6px; }
-.mcard.low .mbody { max-height: 0; opacity: 0; }
+.mcard .mbody { overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  max-height: min(300px, 42vh); transition: max-height .2s ease, opacity .2s; margin: 0 -6px; padding: 0 6px; }
+.mcard.low .mbody { max-height: 0; opacity: 0; overflow: hidden; }
 .mcard.low { cursor: pointer; }
 .mcard .mhead .pt { cursor: pointer; }
 /* Ruimte voor de ring om een gekozen bolletje: .mbody knipt alles erbuiten af, dus .mbody zelf is 6px breder

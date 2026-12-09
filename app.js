@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '290';
+const VERSION = '291';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -21,6 +21,10 @@ const STYLES = {
 };
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const theme = () => (darkQuery.matches ? 'dark' : 'light');
+// Het thema waarvoor de kaart nu geladen is. Eigen lagen kleuren daarop mee, niet op het thema van dit moment:
+// iOS springt bij een wissel even heen en weer, waardoor lagen anders in de verkeerde kleur bleven staan.
+let themeShown = null;
+const mapDark = () => (themeShown || theme()) === 'dark';
 const DEMO = ['demo', 'navdemo', 'rbtdemo'].some(k => new URLSearchParams(location.search).has(k));
 
 // Kleurschaal op basis van km/u boven of onder de maximumsnelheid.
@@ -671,7 +675,7 @@ function findPublicBuildings(m) {
 
 function addPublicLayer(m) {
   if (!m.getLayer('building')) return;
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   const layers = m.getStyle().layers;
   const next = layers[layers.findIndex(l => l.id === 'building') + 1];
   m.addSource('public', { type: 'geojson', data: EMPTY_FC });
@@ -798,7 +802,7 @@ function scaleLines(m, base) {
 }
 
 function addRouteLayers(m, coords) {
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   m.addSource('route', { type: 'geojson', data: lineFeature(coords) });
   m.addLayer({ id: 'route-casing', type: 'line', source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? DARK_BG : '#ffffff', 'line-width': 13 } });
@@ -859,7 +863,7 @@ function iconImage(id, dark) {
 const airportsFC = () => loadAirports().then(({ a }) => ({ type: 'FeatureCollection',
   features: Object.values(a).map(([name, , , lat, lon, rank]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name, rank: rank || 0 } })) }));
 function addStationLayers(m) {
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   // Punten worden alleen tot zoom 12 in tegels gezet (daarboven geschaald): minder rekenwerk
   m.addSource('stations', { type: 'geojson', data: EMPTY_FC, maxzoom: 12 });
   m.addSource('airportpts', { type: 'geojson', data: EMPTY_FC, maxzoom: 12 });
@@ -894,9 +898,9 @@ function addStationLayers(m) {
   m.addSource('metroline', { type: 'geojson', data: EMPTY_FC });
   m.addSource('metrostops', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'metroline-casing', type: 'line', source: 'metroline', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': dark ? '#23262B' : '#fff', 'line-width': 8 } }, 'metro');
+    paint: { 'line-color': dark ? '#23262B' : '#fff', 'line-width': 8, 'line-offset': ['coalesce', ['get', 'off'], 0] } }, 'metro');
   m.addLayer({ id: 'metroline', type: 'line', source: 'metroline', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': ['get', 'colour'], 'line-width': 5 } }, 'metro');
+    paint: { 'line-color': ['get', 'colour'], 'line-width': METRO_W, 'line-offset': ['coalesce', ['get', 'off'], 0] } }, 'metro');
   // Ster: vanaf de officiële M van de kaart een grijze buis naar elk perron van de gekozen lijnen (Châtelet: vijf).
   // Onder de M en de haltebolletjes; pas ingezoomd, net als de M zelf.
   m.addSource('metrocaps', { type: 'geojson', data: EMPTY_FC });
@@ -948,7 +952,7 @@ const onColour = c => {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 ? '#1c1c1e' : '#fff';
 };
-const metroColour = line => line[1] || (theme() === 'dark' ? '#C9CDD4' : '#4E5866');
+const metroColour = line => line[1] || (mapDark() ? '#C9CDD4' : '#4E5866');
 const kmBetween = (a, b, c, d) => Math.hypot((a - c) * 111, (b - d) * 111 * Math.cos(a * Math.PI / 180));
 // De lijnen van een station (één per nummer), op volgorde
 function metroLinesOf({ l }, st) {
@@ -1137,10 +1141,80 @@ function metroFit() {
   map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 58, bottom: $('mcard').offsetHeight + 24, left: 14, right: 14 },
     maxZoom: 15, bearing: map.getBearing(), duration: 700 });
 }
+// Lijnen die over hetzelfde spoor lopen (of vlak naast elkaar, binnen 25 m en in dezelfde richting), strak
+// naast elkaar: elke lijn in stukjes van hooguit 40 m, per stukje kijken welke gekozen lijnen daar ook lopen,
+// en elke lijn een eigen plek in die bundel geven, samen gecentreerd op het spoor. De volgorde in de bundel is
+// overal dezelfde (op lijnnummer). MapLibre schuift een lijn op ten opzichte van de tekenrichting: daarom telt
+// elk stukje alsof het naar het oosten loopt, zodat heen- en terugspoor dezelfde kant op schuiven.
+const METRO_W = 5;
+function metroBundle(sel) {
+  const lat0 = sel[0].segs[0][0][1], kx = Math.cos(lat0 * Math.PI / 180) * 111320, ky = 110540, CELL = 50, NEAR = 25, TWIN = 45;
+  const order = [...sel].sort((a, b) => a.line[0].localeCompare(b.line[0], 'nl', { numeric: true }) || a.key.localeCompare(b.key)).map(m => m.key);
+  const grid = new Map(), cell = (x, y) => Math.floor(x / CELL) + ':' + Math.floor(y / CELL);
+  const runs = sel.map(m => m.segs.map((seg, si) => {
+    const pcs = [];
+    for (let j = 1; j < seg.length; j++) {
+      const [a, b] = [seg[j - 1], seg[j]], ax = a[0] * kx, ay = a[1] * ky, bx = b[0] * kx, by = b[1] * ky;
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 40));
+      for (let t = 0; t < n; t++) {
+        const f0 = t / n, f1 = (t + 1) / n, p = {
+          a: [a[0] + (b[0] - a[0]) * f0, a[1] + (b[1] - a[1]) * f0], b: [a[0] + (b[0] - a[0]) * f1, a[1] + (b[1] - a[1]) * f1],
+          x0: ax + (bx - ax) * f0, y0: ay + (by - ay) * f0, x1: ax + (bx - ax) * f1, y1: ay + (by - ay) * f1, key: m.key, seg: si };
+        p.mx = (p.x0 + p.x1) / 2; p.my = (p.y0 + p.y1) / 2;
+        const c = cell(p.mx, p.my);
+        if (!grid.has(c)) grid.set(c, []);
+        grid.get(c).push(p);
+        pcs.push(p);
+      }
+    }
+    return pcs;
+  }));
+  // Afstand van een punt tot een stukje, en of twee stukjes ongeveer evenwijdig lopen
+  const near = (p, q, max = NEAR) => {
+    const dx = q.x1 - q.x0, dy = q.y1 - q.y0, l = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p.mx - q.x0) * dx + (p.my - q.y0) * dy) / l));
+    if (Math.hypot(p.mx - q.x0 - t * dx, p.my - q.y0 - t * dy) > max) return false;
+    const ex = p.x1 - p.x0, ey = p.y1 - p.y0;
+    return Math.abs(ex * dy - ey * dx) / (Math.hypot(ex, ey) * Math.sqrt(l) || 1) < 0.5;
+  };
+  // Heen- en terugspoor van dezelfde lijn naast elkaar (binnen 45 m): alleen het rechter (zuidelijke) spoor tekenen,
+  // anders liggen er twee bundels half over elkaar. Een stukje erachter op hetzelfde spoor telt niet mee.
+  const east = p => (p.x1 > p.x0 || (p.x1 === p.x0 && p.y1 > p.y0) ? 1 : -1);
+  for (const pcs of runs.flat()) for (const p of pcs) {
+    const cx = Math.floor(p.mx / CELL), cy = Math.floor(p.my / CELL), ex = (p.x1 - p.x0) * east(p), ey = (p.y1 - p.y0) * east(p);
+    for (let dx = -1; dx <= 1 && !p.drop; dx++) for (let dy = -1; dy <= 1 && !p.drop; dy++)
+      for (const q of grid.get((cx + dx) + ':' + (cy + dy)) || []) {
+        if (q.key !== p.key || q.seg === p.seg || !near(p, q, TWIN)) continue;
+        const qx = q.x1 - q.x0, qy = q.y1 - q.y0, t = ((p.mx - q.x0) * qx + (p.my - q.y0) * qy) / (qx * qx + qy * qy || 1);
+        const side = ex * (q.my - p.my) - ey * (q.mx - p.mx);
+        if (t > 0 && t < 1 && Math.hypot(q.mx - p.mx, q.my - p.my) > 2 && side < 0) { p.drop = true; break; }
+      }
+  }
+  for (const [c, list] of grid) grid.set(c, list.filter(q => !q.drop));
+  const feats = [];
+  sel.forEach((m, mi) => runs[mi].forEach(pcs => {
+    let run = null, off = null;
+    const flush = () => { if (run) feats.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: run }, properties: { colour: m.colour, off } }); };
+    for (const p of pcs) {
+      if (p.drop) { flush(); run = null; continue; }
+      const here = new Set([m.key]), cx = Math.floor(p.mx / CELL), cy = Math.floor(p.my / CELL);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+        for (const q of grid.get((cx + dx) + ':' + (cy + dy)) || []) if (!here.has(q.key) && near(p, q)) here.add(q.key);
+      const keys = order.filter(k => here.has(k));
+      const o = keys.length < 2 ? 0 : east(p) * (keys.indexOf(m.key) - (keys.length - 1) / 2) * METRO_W;
+      if (run && o === off) { run.push(p.b); continue; }
+      flush();
+      run = [p.a, p.b];
+      off = o;
+    }
+    flush();
+  }));
+  return feats;
+}
 // Alle gekozen lijnen in hun eigen kleur; de laatst gekozen bovenop
 function metroPaint() {
   if (!map.getSource('metroline')) return;
-  map.getSource('metroline').setData({ type: 'FeatureCollection', features: metroSel.map(m => m.fc) });
+  map.getSource('metroline').setData({ type: 'FeatureCollection', features: metroSel.length > 1 ? metroBundle(metroSel) : metroSel.map(m => m.fc) });
   map.getSource('metrostops').setData({ type: 'FeatureCollection', features: metroSel.flatMap(m => m.stopFC) });
   metroCaps();
 }
@@ -1274,7 +1348,7 @@ function dashImage(dark) {
 // Losse streepjes langs de lijn in plaats van een gestreepte lijn: die blijven scherp en even
 // lang, ook gekanteld in 3D en tussen twee zoomniveaus in.
 function addConceptLayers(m) {
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   m.addSource('concept', { type: 'geojson', data: EMPTY_FC, tolerance: 0.1 });
   if (m.hasImage('cdash')) m.removeImage('cdash');
   m.addImage('cdash', dashImage(dark), { pixelRatio: 2 });
@@ -1291,7 +1365,7 @@ function addConceptLayers(m) {
 // Wordt ook opnieuw aangeroepen na een wissel tussen licht en donker
 // Begin (blauw), tussenstops (wit) en eind (rood) van de lopende route, net als bij de conceptroute
 function addRouteEnds(m) {
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   m.addSource('route-ends', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'route-ends', type: 'circle', source: 'route-ends', paint: { ...endsPaint(dark), 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport' } });
   drawRouteEnds();
@@ -1347,7 +1421,7 @@ function setMapKind(kind) {
 // (voor de plaatjes in de appkiezer); de donkere kaartstijl laadt trager, dus die kon als laatste binnenkomen
 // terwijl de kaartjes al weer licht waren. Daarom: alleen de laatste aanvraag telt, en pas als het thema
 // nog klopt; even wachten na een wissel; en bij terugkomen in de app controleren.
-let themeSeq = 0, themeShown = null, themeTimer = 0;
+let themeSeq = 0, themeTimer = 0;
 async function applyTheme() {
   const seq = ++themeSeq, want = theme();
   const style = await currentStyle();
@@ -3389,7 +3463,7 @@ function trailLayers(key) {
   map.addSource(key + 'pts', { type: 'geojson', data: EMPTY_FC });
   const before = map.getLayer('route-casing') ? 'route-casing' : undefined;
   map.addLayer({ id: key + '-casing', type: 'line', source: key, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': theme() === 'dark' ? '#1c1c1e' : '#fff', 'line-width': 7, 'line-opacity': 0.9 } }, before);
+    paint: { 'line-color': mapDark() ? '#1c1c1e' : '#fff', 'line-width': 7, 'line-opacity': 0.9 } }, before);
   map.addLayer({ id: key + '-line', type: 'line', source: key, layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['get', 'side'], 2.5, 4] } }, before);
   // Van jou (of de plek waar je zocht) naar het dichtstbijzijnde punt van het pad: gestippeld
@@ -4373,7 +4447,7 @@ function drawAltTags() {
 const PLAN_LAYERS = ['palts-casing', 'palts-line', 'proute-casing', 'proute-line', 'pends'];
 const PLAN_WIDTHS = { 'palts-casing': 9, 'palts-line': 5.5, 'proute-casing': 11, 'proute-line': 7 };
 function addPlanLayers(m) {
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   const line = (id, src, color, w) => m.addLayer({ id, type: 'line', source: src, layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' },
     paint: { 'line-color': color, 'line-width': w } });
   m.addSource('palts', { type: 'geojson', data: EMPTY_FC });
@@ -4389,7 +4463,7 @@ function addPlanLayers(m) {
 function addPlanEnds(m) {
   m.addSource('pends', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'pends', type: 'circle', source: 'pends', layout: { visibility: 'none' },
-    paint: { ...endsPaint(theme() === 'dark', 10, 9, 7, 3.5), 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport' } });
+    paint: { ...endsPaint(mapDark(), 10, 9, 7, 3.5), 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport' } });
 }
 // Alleen zichtbaar zolang de planner open is; dan is de lopende route zelf even weg
 function syncPlanLayers() {
@@ -4908,7 +4982,7 @@ function msTilt(animate, keep) {
 }
 
 function addMsLayers(m) {
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   m.addSource('old', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'old-line', type: 'line', source: 'old', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': dark ? '#5A6270' : '#A9B4C2', 'line-width': 6 } });
@@ -5716,6 +5790,7 @@ async function wxFetch() {
     if (WX_DEMO) wxDemo(d);
     Object.assign(wx, { data: d, at: Date.now(), c, name: null });
     wxChip();
+    wxName();
   } catch (e) { /* geen weer: het chipje blijft zoals het was */ }
   wx.busy = false;
 }
@@ -5737,12 +5812,37 @@ setInterval(wxFetch, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wxSoon(); });
 
 // Plaatsnaam bij het weer: de stad of het dorp, buiten Nederland met het land
+// De plaatsnaam boven het weerpaneel. Photon is soms traag of overbelast: dan na 4 s Nominatim.
 async function wxPlace(c) {
+  const label = (town, country) => [town, ['Nederland', 'Netherlands'].includes(country) ? '' : country].filter(Boolean).join(', ') || null;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 4000);
   try {
-    const p = (await (await fetch(`${PHOTON.replace('/api/', '/reverse')}?lat=${c[1]}&lon=${c[0]}&limit=1`)).json()).features[0].properties;
-    const town = p.city || p.town || p.village || p.district || p.county || p.name || p.state;
-    return [town, ['Nederland', 'Netherlands'].includes(p.country) ? '' : p.country].filter(Boolean).join(', ');
+    const p = (await (await fetch(`${PHOTON.replace('/api/', '/reverse')}?lat=${c[1]}&lon=${c[0]}&limit=1`, { signal: ctl.signal })).json()).features[0].properties;
+    const n = label(p.city || p.town || p.village || p.district || p.county || p.name || p.state, p.country);
+    if (n) return n;
+  } catch (e) { /* door naar Nominatim */ } finally { clearTimeout(timer); }
+  try {
+    const wait = nominatimAt + 1100 - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    nominatimAt = Date.now();
+    const q = new URLSearchParams({ lat: c[1].toFixed(4), lon: c[0].toFixed(4), format: 'jsonv2', zoom: '10', 'accept-language': 'nl' });
+    const a = (await (await fetch(`https://nominatim.openstreetmap.org/reverse?${q}`)).json()).address || {};
+    return label(a.city || a.town || a.village || a.municipality || a.county || a.state, a.country);
   } catch (e) { return null; }
+}
+// Alvast opzoeken zodra er weer is, zodat de naam er staat als je het paneel opent
+function wxName() {
+  const d = wx.data;
+  if (!d || wx.name || wx.naming === d) return;
+  wx.naming = d;
+  wxPlace(wx.c).then(n => {
+    if (wx.data !== d) return;
+    wx.naming = null;
+    if (!n) return;
+    wx.name = n;
+    const head = document.querySelector('.psheet.wxsheet .t1');
+    if (head) head.textContent = n;
+  });
 }
 
 // De neerslagtegel: regen, sneeuw of hagel
@@ -5765,7 +5865,7 @@ async function openWeather() {
   body.closest('.psheet').classList.add('wxsheet');
   const head = body.closest('.psheet').querySelector('.t1');
   if (wx.name) head.textContent = wx.name;
-  else wxPlace(wx.c).then(n => { if (n && wx.data === d) { wx.name = n; head.textContent = n; } });
+  else wxName();
 
   const alerts = wxAlerts(d, now, now + 24);
   const wind = bft(cur.wind_speed_10m), uv = Math.round(day.uv_index_max[0]), lvl = uvLevel(uv);
@@ -6551,7 +6651,7 @@ async function showParkNear(seq) {
 
 // De gekozen zone op de live kaart, zolang je erheen rijdt
 function addZoneLayers(m) {
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   m.addSource('pzone', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'pzone-fill', type: 'fill', source: 'pzone', paint: { 'fill-color': dark ? '#3D8BFF' : '#1F6FE0', 'fill-opacity': 0.16 } });
   m.addLayer({ id: 'pzone-line', type: 'line', source: 'pzone', paint: { 'line-color': dark ? '#3D8BFF' : '#1F6FE0', 'line-width': 2, 'line-opacity': 0.8 } });
@@ -7052,7 +7152,7 @@ function closureData() {
     .map(c => ({ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: c.l }, properties: { w: c.w, c: c.c } })) };
 }
 function addClosureLayer(m, before) {
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   m.addSource('closures', { type: 'geojson', data: closureData() });
   m.addLayer({ id: 'closures', type: 'line', source: 'closures', minzoom: 8,
     layout: { 'line-cap': 'butt', 'line-join': 'round' },
@@ -7153,7 +7253,7 @@ async function incidentImages(m) {
 
 function addTrafficLayers(m) {
   if (!trafficReady()) return;
-  const dark = theme() === 'dark';
+  const dark = mapDark();
   m.addSource('tflow', { type: 'vector', maxzoom: 18,
     tiles: [`${TT}/map/4/tile/flow/relative/{z}/{x}/{y}.pbf?roadTypes=[0,1,2,3,4,5]&tags=[traffic_level,road_closure]`] });
   m.addSource('tinc', { type: 'vector', maxzoom: 18,
