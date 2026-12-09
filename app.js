@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '285';
+const VERSION = '286';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -901,9 +901,9 @@ function addStationLayers(m) {
   // Onder de M en de haltebolletjes; pas ingezoomd, net als de M zelf.
   m.addSource('metrocaps', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'metrocaps-edge', type: 'line', source: 'metrocaps', minzoom: 13, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': dark ? '#C9CDD4' : '#4E5866', 'line-opacity': 0.38, 'line-width': 26 } }, 'metro');
+    paint: { 'line-color': dark ? '#C9CDD4' : '#4E5866', 'line-opacity': 0.38, 'line-width': 19 } }, 'metro');
   m.addLayer({ id: 'metrocaps', type: 'line', source: 'metrocaps', minzoom: 13, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': dark ? '#3E4146' : '#D8D9D9', 'line-width': 22 } }, 'metro');
+    paint: { 'line-color': dark ? '#3E4146' : '#D8D9D9', 'line-width': 15 } }, 'metro');
   metroCapsKey = '';
   const bg = dark ? '#23262B' : '#fff';
   m.addLayer({ id: 'metrostops', type: 'circle', source: 'metrostops',
