@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '287';
+const VERSION = '288';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4251,8 +4251,10 @@ function renderStops(fresh = -1) {
       + `<span class="sbox${i === fresh ? ' new' : ''}"><button type="button" class="sfield${!s ? ' empty' : s.here ? ' here' : ''}${ask ? ' to' : ''}"></button>`
       + '<button type="button" class="sbtn" aria-label="Kies op de kaart"><i class="ti ti-map-pin" aria-hidden="true"></i></button></span>'
       + (canRemove ? '<button type="button" class="sbtn x" aria-label="Regel weghalen"><i class="ti ti-x" aria-hidden="true"></i></button>' : '<span class="xgap"></span>');
-    li.querySelector('.sfield').textContent = s ? withoutPostcode(s.name)
+    const label = document.createElement('span');
+    label.textContent = s ? withoutPostcode(s.name)
       : ask ? 'Waar naartoe?' : kind === 'start' ? 'Vertrekpunt' : kind === 'end' ? 'Bestemming' : 'Tussenstop';
+    li.querySelector('.sfield').appendChild(label);
     li.querySelector('.sfield').addEventListener('click', () => { if (!li.dataset.swiped) showText(i, 'overview'); });
     // Een lege regel (Waar naartoe?): de kaart blijft waar hij staat; een ingevulde regel: naar die plek
     li.querySelector('.sbtn').addEventListener('click', () => { ms.keep = !stops[i]; openMapSearch('row', 'overview', i); });

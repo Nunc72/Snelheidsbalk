@@ -185,7 +185,9 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .sdot.k-via { background: #fff; box-shadow: inset 0 0 0 3px #1F6FE0; }
 .sdot.k-end { background: #E5484D; }
 .sfield { flex: 1; min-width: 0; text-align: left; font-size: 16px; padding: 10px 12px; border-radius: 11px; background: #F1F0EC;
-  white-space: nowrap; }
+  white-space: nowrap; overflow: hidden; }
+/* Lange namen: afkappen met … binnen het veld (de tekst staat in een span; op een knop zelf werkt … niet overal) */
+.sfield > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mdesc .mdrow span:last-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sfield.here { color: #1F6FE0; }
 .sfield.empty { color: #8a8a8a; }
@@ -525,12 +527,14 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .ptoast.mcard { display: block; padding: 10px 10px 12px 13px; z-index: 8; }
 .mcard .mhead { display: flex; gap: 12px; align-items: center; }
 .mcard .mhead .pt { flex: 1; }
-.mcard .mbody { overflow: hidden; max-height: 220px; transition: max-height .2s ease, opacity .2s; }
+.mcard .mbody { overflow: hidden; max-height: 230px; transition: max-height .2s ease, opacity .2s;
+  margin: 0 -6px; padding: 0 6px; }
 .mcard.low .mbody { max-height: 0; opacity: 0; }
 .mcard.low { cursor: pointer; }
 .mcard .mhead .pt { cursor: pointer; }
-/* Ruimte voor de ring om een gekozen bolletje: .mbody knipt alles erbuiten af */
-.mbubbles { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px -4px 0; padding: 4px; }
+/* Ruimte voor de ring om een gekozen bolletje: .mbody knipt alles erbuiten af, dus .mbody zelf is 6px breder
+   dan de inhoud en de bolletjes hebben 4px lucht boven en onder */
+.mbubbles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 4px 0; }
 button.mline { min-width: 34px; height: 34px; border-radius: 17px; font-size: 16px; padding: 0 9px; }
 button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1e; }
 .mdesc { margin-top: 12px; }
