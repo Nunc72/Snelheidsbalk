@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '299';
+const VERSION = '300';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1921,10 +1921,18 @@ function startGps() {
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
 
-// Scherm alleen aan houden tijdens navigeren op het live scherm; verder volgt de telefoon zijn eigen instelling
-let wakeLock = null, wakeBusy = false;
+// Scherm alleen aan houden tijdens navigeren op het live scherm, en na aankomst nog 5 minuten (parkeren,
+// de laatste meters lopen); verder volgt de telefoon zijn eigen instelling
+let wakeLock = null, wakeBusy = false, wakeUntil = 0, wakeTimer = 0;
+const WAKE_AFTER = 5 * 60000;
+function wakeAfterArrival() {
+  wakeUntil = Date.now() + WAKE_AFTER;
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(syncWake, WAKE_AFTER + 500);
+  syncWake();
+}
 async function syncWake() {
-  const want = !!state.nav && state.following && document.visibilityState === 'visible';
+  const want = ((!!state.nav && state.following) || Date.now() < wakeUntil) && document.visibilityState === 'visible';
   if (want === !!wakeLock || wakeBusy || !('wakeLock' in navigator)) return;
   wakeBusy = true;
   try {
@@ -9459,6 +9467,7 @@ function updateNav(p) {
     setInstrSub(state.dest ? state.dest.name : '');
     if (!n.arrivedAt) {
       n.arrivedAt = Date.now();
+      wakeAfterArrival();
       // Aan welke kant, als de route dat weet
       const lastT = (n.maneuvers[n.maneuvers.length - 1] || {}).type;
       if (voice.on) voicePlay([lastT === 5 ? 'bestemming-rechts' : lastT === 6 ? 'bestemming-links' : 'bestemming']);
