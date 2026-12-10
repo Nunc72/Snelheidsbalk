@@ -718,6 +718,11 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
 .tacts .ti { font-size: 19px; }
 .tacts button.on { background: #DCE8FB; color: #1F6FE0; }
 .tacts .tgo { background: #1F6FE0; color: #fff; font-weight: 600; }
+.tacts .tkies { background: #008000; color: #fff; font-weight: 600; }
+/* Adres onder de naam van een plek */
+.ncard .paddr { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; color: #3a3a3c; margin: 8px 0 2px; }
+.ncard .paddr[hidden] { display: none; }
+.ncard .paddr .ti { font-size: 16px; color: #8a8a8a; margin-top: 1px; }
 .tacts .busy .ti { animation: spin 1s linear infinite; }
 .tbody .psrc { border-top: 1px solid #f0f0f0; padding-top: 8px; margin-top: 2px; }
 .trows button.more { padding: 4px 0 0; font: inherit; color: #1F6FE0; background: none; }
@@ -904,6 +909,9 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .tacts button { background: #2c2c2e; color: #d1d1d6; }
   .tacts button.on { background: #1d3557; color: #5EA0FF; }
   .tacts .tgo { background: #1F6FE0; color: #fff; }
+  .tacts .tkies { background: #008000; color: #fff; }
+  .ncard .paddr { color: #d1d1d6; }
+  .ncard .paddr .ti { color: #8e8e93; }
   .tbody .psrc { border-color: #2c2c2e; }
   .cnear { border-color: #3D8BFF; color: #3D8BFF; }
   .trows button.more { color: #5EA0FF; }

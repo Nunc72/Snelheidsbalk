@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '297';
+const VERSION = '298';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -990,14 +990,21 @@ function metroHere() {
     features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [metroAt.lon, metroAt.lat] }, properties: {} }] } : EMPTY_FC);
 }
 // Naar het station: midden in het stuk kaart boven het kaartje
-function metroFocus() {
+function metroFocus(force = false) {
   if (!metroAt) return;
   stopFollowing();
   map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0 });
   if (metroNav) {
-    const at = metroNav.at, b = new maplibregl.LngLatBounds([metroAt.lon, metroAt.lat], [metroAt.lon, metroAt.lat]).extend([at.lon, at.lat]);
-    // Ruimte voor het kaartje zoals het wordt (de lijnbolletjes komen er pas na het zoomen in)
-    map.fitBounds(b, { padding: { top: 70, bottom: Math.max($('mcard').offsetHeight, 140) + 50, left: 40, right: 40 }, bearing: 0, duration: 700, maxZoom: 16 });
+    // Eén keer alle stations en het Nabij-punt in beeld; daarna verschuift vegen alleen de focus en het lijntje
+    // (de kaart alleen als het station buiten beeld is). Ruimte voor het kaartje zoals het wordt: de lijnbolletjes
+    // komen er pas na het zoomen in.
+    const n = metroNav, at = n.at, pad = { top: 70, bottom: Math.max($('mcard').offsetHeight, 140) + 50, left: 40, right: 40 };
+    if (!n.fitted || force) {
+      n.fitted = true;
+      const b = new maplibregl.LngLatBounds([at.lon, at.lat], [at.lon, at.lat]);
+      n.list.forEach(q => b.extend(ll(q)));
+      map.fitBounds(b, { padding: pad, bearing: 0, duration: 700, maxZoom: 16 });
+    } else if (!inView([metroAt.lon, metroAt.lat], pad)) map.easeTo({ center: [metroAt.lon, metroAt.lat], duration: 500 });
     return;
   }
   map.easeTo({ center: [metroAt.lon, metroAt.lat], zoom: Math.max(15, map.getZoom()), bearing: map.getBearing(),
@@ -1015,7 +1022,7 @@ function metroLow(on) { $('mcard').classList.toggle('low', on); }
 $('mcard').querySelector('.px').addEventListener('click', e => { e.stopPropagation(); metroClose(); });
 $('mcard').addEventListener('click', () => { if ($('mcard').classList.contains('low')) metroLow(false); });
 // De stationsnaam: de kaart terug naar het station
-$('mcard').querySelector('.pt').addEventListener('click', e => { e.stopPropagation(); metroLow(false); metroFocus(); });
+$('mcard').querySelector('.pt').addEventListener('click', e => { e.stopPropagation(); metroLow(false); metroFocus(true); });
 map.on('movestart', e => { if (e.originalEvent && !$('mcard').hidden) metroLow(true); });
 
 // Uit Dichtbij: de kaart naar het station en het kaartje open. Met 'list' (de metrostations uit de lijst):
@@ -1413,20 +1420,23 @@ async function stationMatches(v) {
 // Met de luchthavens tot 50 km erbij (hooguit drie), met hun eigen icoon
 async function stationsNear(at, want, withMetro = false) {
   const [list, { a }, md] = await Promise.all([loadStations(), loadAirports(), withMetro ? loadMetro() : null]);
-  const dLat = 0.25, dLon = dLat / Math.cos(rad(at.lat));
   const d = (lat, lon) => dist([at.lon, at.lat], [lon, lat]);
-  const trains = list.filter(s => Math.abs(s[1] - at.lat) < dLat && Math.abs(s[2] - at.lon) < dLon)
-    .map(([name, lat, lon, rank]) => ({ lat, lon, title: name, sub: rank === 0 || rank === 3 ? 'Hoofdstation' : 'Treinstation', name, d: d(lat, lon) }))
-    .filter(p => p.d <= 25000);
-  // Vliegvelden: alle grote binnen 80 km (New York: JFK, LaGuardia en Newark), tot vijf. Kleinere alleen als er
-  // minder dan twee grote zijn: dan de dichtstbijzijnde binnen 40 km aanvullen tot drie.
-  const all = Object.entries(a).map(([code, [name, city, , lat, lon, size]]) => ({ lat, lon, title: name, sub: `Luchthaven · ${code}`,
-    name: [name, city].filter(Boolean).join(', '), d: d(lat, lon), icon: 'mi-plane', big: size === 0 })).sort((x, y) => x.d - y.d);
-  const big = all.filter(p => p.big && p.d <= 80000).slice(0, 5);
-  const planes = big.length >= 2 ? big : [...big, ...all.filter(p => !p.big && p.d <= 40000).slice(0, 3 - big.length)].sort((x, y) => x.d - y.d);
-  // De luchthavens altijd erbij, ook als er meer stations dichterbij liggen
-  const n = Math.max(want, 10);
-  const nearTrains = trains.sort((x, y) => x.d - y.d).slice(0, n - planes.length);
+  // Treinstations: altijd minstens de vijf dichtstbijzijnde, hoe ver ook; daarna tot tien die binnen 25 km liggen
+  // of niet veel verder dan de vijfde (Olot: eerst vijf haltes richting Vic op 24-34 km, dan Girona en Figueres op 35-38 km)
+  const trains = list.map(([name, lat, lon, rank]) => ({ lat, lon, title: name, sub: rank === 0 || rank === 3 ? 'Hoofdstation' : 'Treinstation', name, d: d(lat, lon) }))
+    .sort((x, y) => x.d - y.d);
+  const n = Math.max(want, 10), d5 = trains[4] ? trains[4].d : 0;
+  const nearTrains = trains.filter((p, k) => k < 5 || (k < n && p.d <= 25000) || (k < 10 && p.d <= d5 * 1.25));
+  // Vliegvelden: alleen internationale (minstens 5 lijnen naar het buitenland, dus geen Teterboro of La Seu d'Urgell).
+  // De dichtstbijzijnde altijd; de volgende erbij zolang die hooguit twee keer zo ver is als de vorige, tot vijf
+  // (Olot: Girona, Perpignan, Barcelona …; New York: LaGuardia, Newark, JFK).
+  const all = Object.entries(a).filter(([, v]) => v[6]).map(([code, [name, city, , lat, lon]]) => ({ lat, lon, title: name, sub: `Luchthaven · ${code}`,
+    name: [name, city].filter(Boolean).join(', '), d: d(lat, lon), icon: 'mi-plane' })).sort((x, y) => x.d - y.d);
+  const planes = [];
+  for (const p of all) {
+    if (planes.length >= 5 || (planes.length && p.d > 2 * planes.at(-1).d)) break;
+    planes.push(p);
+  }
   if (!md) return [...nearTrains, ...planes].sort((x, y) => x.d - y.d);
   // Metro eerst (de vijf dichtstbij, binnen 5 km, één per naam), dan trein en vliegveld; zo staat het ook in de tab
   const seen = new Map(), metro = md.s.map((st, k) => ({ st, k })).filter(({ st }) => st[3] && Math.abs(st[0] - at.lat) < 0.05 && Math.abs(st[1] - at.lon) < 0.08)
@@ -4156,9 +4166,10 @@ function placeCard(p) {
   c.innerHTML = '<div class="tgrab"><div class="handle" aria-hidden="true"></div>'
     + '<button type="button" class="px" aria-label="Sluiten"><i class="ti ti-x" aria-hidden="true"></i></button></div>'
     + `<div class="phead"><span class="psym"><i class="ti ${p.icon || 'ti-map-pin'}" aria-hidden="true"></i></span><div class="ph"><div class="t1"></div><div class="t2"></div></div></div>`
+    + '<div class="paddr" hidden><i class="ti ti-map-pin" aria-hidden="true"></i><span></span></div>'
     + '<div class="tacts three">'
     + '<button type="button" data-act="call" disabled><i class="ti ti-phone" aria-hidden="true"></i>Bel</button>'
-    + '<button type="button" data-act="route"><i class="ti ti-route" aria-hidden="true"></i>Route</button>'
+    + '<button type="button" data-act="pick" class="tkies"><i class="ti ti-check" aria-hidden="true"></i>Kies</button>'
     + '<button type="button" data-act="go" class="tgo"><i class="ti ti-arrow-ramp-right" aria-hidden="true"></i>Start</button></div>'
     + '<div class="shopinfo"></div>';
   c.querySelector('.t1').textContent = p.title;
@@ -4169,11 +4180,12 @@ function placeCard(p) {
   const call = c.querySelector('[data-act="call"]');
   call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
   const dest = { lat: p.lat, lon: p.lon, name: p.name };
-  // Vanaf het beginscherm (Zoek plaats): net als Route en Start bij een gevonden plek; in de planner vult het de regel
+  // Kies: de plek in het veld waar je mee bezig was (zoals de groene knop op de kaart). Vanaf het beginscherm
+  // (Zoek plaats) wordt het de gevonden plek, met Nabij, Vanaf, Route en Start.
   const home = () => textFrom === 'start';
-  c.querySelector('[data-act="route"]').addEventListener('click', () => {
+  c.querySelector('[data-act="pick"]').addEventListener('click', () => {
     closeTrail();
-    if (home()) { pickStart(dest); placeTo(found); } else useChoice(dest);
+    if (home()) pickStart(dest); else useChoice(dest);
   });
   c.querySelector('[data-act="go"]').addEventListener('click', async () => {
     closeTrail();
@@ -4205,16 +4217,34 @@ function showPlaceCard(i) {
   if (at.from !== 'jou' || !markerOn) trailMark('<div class="tme"></div>', [at.lon, at.lat]);
   if (!c.dataset.done) {
     c.dataset.done = '1';
+    placeAddress(p).then(t => {
+      const box = c.querySelector('.paddr');
+      if (!t || !box) return;
+      box.querySelector('span').textContent = t;
+      box.hidden = false;
+    });
     const call = c.querySelector('[data-act="call"]');
     fillShopInfo(c.querySelector('.shopinfo'), p, t => {
       const tel = t && (t.phone || t['contact:phone']);
       if (tel) { call.dataset.tel = tel.split(';')[0].replace(/[^+\d]/g, ''); call.disabled = false; }
     });
   }
-  const b = new maplibregl.LngLatBounds(ll(p), ll(p)).extend([at.lon, at.lat]);
+  // De kaart één keer op alle plekken en het Nabij-punt; daarna verschuift vegen alleen de focus en het lijntje.
+  // Alleen als de gekozen plek buiten beeld is geschoven (zelf de kaart verplaatst), schuift de kaart mee.
   const bottom = v.sh.classList.contains('low') ? 110 : innerHeight - c.getBoundingClientRect().top;
-  map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, bearing: 0, pitch: 0 });
-  map.fitBounds(b, { padding: { top: 70, bottom: Math.min(innerHeight * 0.6, bottom + 30), left: 40, right: 40 }, duration: 700, maxZoom: 17 });
+  const pad = { top: 70, bottom: Math.min(innerHeight * 0.6, bottom + 30), left: 40, right: 40 };
+  if (!v.fitted) {
+    v.fitted = true;
+    const b = new maplibregl.LngLatBounds([at.lon, at.lat], [at.lon, at.lat]);
+    v.list.forEach(q => b.extend(ll(q)));
+    map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, bearing: 0, pitch: 0 });
+    map.fitBounds(b, { padding: pad, duration: 700, maxZoom: 17 });
+  } else if (!inView(ll(p), pad)) map.easeTo({ center: ll(p), duration: 500 });
+}
+// Ligt een punt in het zichtbare stuk kaart (zonder de randen die kaartjes en knoppen bedekken)?
+function inView(lnglat, pad) {
+  const q = map.project(lnglat), cv = map.getCanvas();
+  return q.x > pad.left && q.x < cv.clientWidth - pad.right && q.y > pad.top && q.y < cv.clientHeight - pad.bottom;
 }
 
 // Een tik op de kaart klapt de kaartjes in (de kaart vrij) en weer uit
@@ -4436,7 +4466,7 @@ const SIDE_TERMINAL = /general aviation|cargo|vip|fbo|business|first ?class|roya
 let airportData = null;
 const terminalCache = new Map();
 function loadAirports() {
-  return airportData ||= fetch('airports.json').then(r => r.json()).catch(() => { airportData = null; return { a: {}, m: {} }; });
+  return airportData ||= fetch(`airports.json?v=${VERSION}`).then(r => r.json()).catch(() => { airportData = null; return { a: {}, m: {} }; });
 }
 // De taal van de app (lang op <html>): bepaalt landnamen en welke stadsnamen we kennen (Parijs, Keulen)
 const APP_LANG = (document.documentElement.lang || 'nl').slice(0, 2);
@@ -5404,6 +5434,27 @@ const ACT_TEXT = { insert: ['ti-plus', 'Punt'], move: ['ti-arrows-move', 'Verpla
 // Uit OpenStreetMap via Nominatim (extratags), pas als de pin op een winkel staat: één aanvraag per winkel,
 // en onthouden. Zonder naam (of als Nominatim niets vindt) blijft het bij naam, soort en afstand.
 const shopInfoMemo = new Map();
+// Het adres van een plek: uit hetzelfde antwoord als de gegevens hierboven, anders het adres op die plek
+const shopAddrMemo = new Map();
+async function placeAddress(p) {
+  const key = p.lat.toFixed(5) + '|' + p.lon.toFixed(5);
+  await shopInfo(p);
+  let a = shopAddrMemo.get(key);
+  if (a === undefined) {
+    const wait = nominatimAt + 1100 - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    nominatimAt = Date.now();
+    try {
+      const q = new URLSearchParams({ lat: p.lat, lon: p.lon, format: 'jsonv2', zoom: '18', addressdetails: '1' });
+      a = (await (await fetch(`https://nominatim.openstreetmap.org/reverse?${q}`)).json()).address || null;
+    } catch (e) { a = null; }
+    shopAddrMemo.set(key, a);
+  }
+  if (!a) return '';
+  const street = [a.road || a.pedestrian || a.footway || a.square, a.house_number].filter(Boolean).join(' ');
+  const town = a.city || a.town || a.village || a.municipality || '';
+  return [street, town].filter(Boolean).join(', ');
+}
 function shopInfo(p) {
   const key = p.lat.toFixed(5) + '|' + p.lon.toFixed(5);
   if (!p.named) return Promise.resolve(null);
@@ -5411,11 +5462,12 @@ function shopInfo(p) {
     const wait = nominatimAt + 1100 - Date.now();
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     nominatimAt = Date.now();
-    const q = new URLSearchParams({ q: p.title, format: 'jsonv2', extratags: '1', bounded: '1', limit: '5',
+    const q = new URLSearchParams({ q: p.title, format: 'jsonv2', extratags: '1', addressdetails: '1', bounded: '1', limit: '5',
       viewbox: [p.lon - 0.0015, p.lat + 0.001, p.lon + 0.0015, p.lat - 0.001].map(v => v.toFixed(5)).join(',') });
     const list = await (await fetch(`https://nominatim.openstreetmap.org/search?${q}`)).json();
     // De dichtstbijzijnde met deze naam
     const best = list.map(r => ({ r, d: dist([+r.lon, +r.lat], ll(p)) })).sort((a, b) => a.d - b.d)[0];
+    if (best && best.d < 120) shopAddrMemo.set(key, best.r.address || null);
     return best && best.d < 120 ? best.r.extratags || {} : null;
   })().catch(() => { shopInfoMemo.delete(key); return null; }));
   return shopInfoMemo.get(key);

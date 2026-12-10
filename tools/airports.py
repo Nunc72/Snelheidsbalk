@@ -4,8 +4,10 @@
 Bron: OurAirports (publiek domein), alleen grote en middelgrote luchthavens met
 lijnvluchten. Met de stadscodes van IATA (NYC, RIO) die meerdere luchthavens dekken.
 
-  airports.json  {"a": {code: [naam, plaats, land, lat, lon, rang]}, "m": {stadscode: [codes]}}
+  airports.json  {"a": {code: [naam, plaats, land, lat, lon, rang, int]}, "m": {stadscode: [codes]}}
   rang 0: grote luchthaven, 1: middelgrote (voor de kaart: groot al verder uitgezoomd)
+  int 1: internationaal, minstens 5 lijnen naar het buitenland (OpenFlights, routes van 2014; ODbL). Zo valt
+  Teterboro (zakenjets) weg bij New York, en blijft Perpignan erin bij Olot.
 
 Gebruik: python3 tools/airports.py [airports.json]
 """
@@ -16,6 +18,7 @@ import sys
 import urllib.request
 
 SOURCE = 'https://davidmegginson.github.io/ourairports-data/airports.csv'
+OPENFLIGHTS = 'https://raw.githubusercontent.com/jpatokal/openflights/master/data/'
 RANK = {'large_airport': 0, 'medium_airport': 1}
 
 # Stadscodes van IATA; de belangrijkste luchthaven eerst
@@ -29,6 +32,23 @@ METRO = {
     'IST': ['IST', 'SAW'], 'BKK': ['BKK', 'DMK'], 'TPE': ['TPE', 'TSA'], 'MEX': ['MEX', 'NLU'],
     'DTT': ['DTW'], 'QDF': ['DFW', 'DAL'],
 }
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'})
+    return urllib.request.urlopen(req, timeout=120).read().decode('utf-8')
+
+
+# Per IATA-code: het aantal lijnen naar een ander land
+def international():
+    land = {r[4]: r[3] for r in csv.reader(io.StringIO(fetch(OPENFLIGHTS + 'airports.dat'))) if len(r) > 4 and len(r[4]) == 3}
+    n = {}
+    for r in csv.reader(io.StringIO(fetch(OPENFLIGHTS + 'routes.dat'))):
+        a, b = r[2], r[4]
+        if land.get(a) and land.get(b) and land[a] != land[b]:
+            n[a] = n.get(a, 0) + 1
+            n[b] = n.get(b, 0) + 1
+    return n
 
 
 def main(out):
@@ -45,6 +65,9 @@ def main(out):
         best[code] = r
     airports = {c: [r['name'], r['municipality'], r['iso_country'], round(float(r['latitude_deg']), 5),
                     round(float(r['longitude_deg']), 5), RANK[r['type']]] for c, r in sorted(best.items())}
+    intl = international()
+    for c, a in airports.items():
+        a.append(1 if intl.get(c, 0) >= 5 else 0)
     metro = {m: [c for c in codes if c in airports] for m, codes in METRO.items()}
     with open(out, 'w', encoding='utf-8') as f:
         json.dump({'a': airports, 'm': {m: c for m, c in metro.items() if c}}, f, ensure_ascii=False, separators=(',', ':'))
