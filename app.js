@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '303';
+const VERSION = '304';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2036,7 +2036,7 @@ function deleteRecent(d) {
 
 // Een route met tussenstops of een eigen vertrekpunt staat als één regel bij Recent,
 // en kan net als een bestemming favoriet worden
-const place = d => (d.here ? HERE : { lat: d.lat, lon: d.lon, name: d.name, ...(d.z && { z: d.z }) });
+const place = d => (d.here ? HERE : { lat: d.lat, lon: d.lon, name: d.name, ...(d.z && { z: d.z }), ...(d.poi && { poi: d.poi }) });
 const routeEntry = (list, mode) => ({ stops: list.map(place), mode, name: list.map(s => s.name).join(' → ') });
 // Oude regels hadden alleen van en naar
 const stopsOf = d => d.stops || (d.from ? [d.from, d.to] : null);
@@ -2418,7 +2418,22 @@ function chooseRecent(d) {
     return;
   }
   streetCtx = null;
+  if (isPoi(d)) { openPoi(place(d)); return; }
   useChoice(place(d));
+}
+// Een winkel of bedrijf bij Recent of Favorieten: eerst het plekkaartje. Nieuwe hebben 'poi' (icoon en soort);
+// oudere herken je aan de naam: een naam zonder huisnummer, met daarachter een adres met huisnummer
+// ("Muco, Burgemeester Röellstraat 32, …"), en geen station of vliegveld.
+function isPoi(d) {
+  if (d.poi) return true;
+  const [a, b] = (d.name || '').split(', ');
+  return !!b && !/\d/.test(a) && /^\D+ \d+\s?[a-z]?$/i.test(b) && !b.startsWith(a) && !/station|centraal|airport|luchthaven|bahnhof|gare|aeroport/i.test(a);
+}
+function openPoi(d) {
+  const parts = d.name.split(', ');
+  const item = { lat: d.lat, lon: d.lon, title: parts[0], sub: parts.at(-1) === parts[0] ? '' : parts.filter(x => !/\d/.test(x)).slice(1).at(-1) || '',
+    name: d.name, d: dist(ll(searchFocus()), [d.lon, d.lat]), icon: (d.poi && d.poi.icon) || 'ti-building-store', kind: (d.poi && d.poi.kind) || '', named: true };
+  openPlaces(item, [item]);
 }
 
 // Bovenaan de lijst bij het vertrekpunt: je eigen positie
@@ -3358,9 +3373,7 @@ function choose(f) {
   // Een winkel, bedrijf of organisatie (geen adres of plaats): eerst het kaartje, met Bel, Kies en Start, en een x-je
   // terug naar de zoekresultaten. Net als in de lijsten onder Nabij.
   if (p.name && POI_KEYS.has(p.osm_key)) {
-    const item = { lat, lon, title, sub: p.city || p.town || p.village || '', name: dest.name, d: dist(ll(searchFocus()), [lon, lat]),
-      icon: SHOP_ICON[p.osm_value] || 'ti-building-store', kind: KIND_NL[p.osm_value] || '', named: true };
-    openPlaces(item, [item]);
+    openPoi({ ...dest, poi: { icon: SHOP_ICON[p.osm_value] || 'ti-building-store', kind: KIND_NL[p.osm_value] || '' } });
     return;
   }
   useChoice(dest);
@@ -4217,7 +4230,7 @@ function placeCard(p) {
   px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(); });
   const call = c.querySelector('[data-act="call"]');
   call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
-  const dest = { lat: p.lat, lon: p.lon, name: p.name };
+  const dest = { lat: p.lat, lon: p.lon, name: p.name, poi: { icon: p.icon || 'ti-building-store', kind: p.kind || '' } };
   // Kies: de plek in het veld waar je mee bezig was (zoals de groene knop op de kaart). Vanaf het beginscherm
   // (Zoek plaats) wordt het de gevonden plek, met Nabij, Vanaf, Route en Start.
   const home = () => textFrom === 'start';
@@ -5795,7 +5808,7 @@ function msMarkers() {
   msUi();
 }
 
-const cleanPlace = p => (p.here ? HERE : { lat: p.lat, lon: p.lon, name: p.name, ...(p.z && { z: p.z }) });
+const cleanPlace = p => (p.here ? HERE : { lat: p.lat, lon: p.lon, name: p.name, ...(p.z && { z: p.z }), ...(p.poi && { poi: p.poi }) });
 
 async function msOk() {
   if (ms.action || !msmap) return;
