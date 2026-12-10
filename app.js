@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '302';
+const VERSION = '303';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2897,7 +2897,7 @@ function nearItem(p, cat, list) {
   // en de zone zelf staat op de kaart
   li.addEventListener('click', () => {
     // Een metrostation: naar het station op de kaart, met het lage kaartje (geen route)
-    if (p.metro != null) { metroGo(p, list && list.filter(q => q.metro != null), list && list.at); return; }
+    if (p.metro != null) { metroGo(p, list && list.filter(q => q.metro != null), list && list.nearAt); return; }
     // Winkels: de kaartjes onderin, bij deze plek; opzij vegen gaat de lijst af
     if (PLACE_CARDS.has(cat) && list) { openPlaces(p, list); return; }
     if (p.zone) ZONES.set(zoneKey(p), p.zone);
@@ -2980,7 +2980,7 @@ async function showNear() {
         for (const [title, l] of groups) {
           const g = nearSection(title, where);
           ul.append(g.head, g.note);
-          l.at = origin;
+          l.nearAt = origin;
           g.fill(l, cat, null, true);
         }
       } catch (e) { fail(sec, e); }
@@ -2990,7 +2990,7 @@ async function showNear() {
     ul.append(sec.head, sec.note);
     try {
       const list = await nearList(cat, at, 25);
-      list.at = origin;
+      list.nearAt = origin;
       if (seq === searchSeq) sec.fill(list, cat, null, true);
     } catch (e) { fail(sec, e); }
     return;
@@ -3355,8 +3355,17 @@ function choose(f) {
   }
   streetCtx = null;
   q.blur();
+  // Een winkel, bedrijf of organisatie (geen adres of plaats): eerst het kaartje, met Bel, Kies en Start, en een x-je
+  // terug naar de zoekresultaten. Net als in de lijsten onder Nabij.
+  if (p.name && POI_KEYS.has(p.osm_key)) {
+    const item = { lat, lon, title, sub: p.city || p.town || p.village || '', name: dest.name, d: dist(ll(searchFocus()), [lon, lat]),
+      icon: SHOP_ICON[p.osm_value] || 'ti-building-store', kind: KIND_NL[p.osm_value] || '', named: true };
+    openPlaces(item, [item]);
+    return;
+  }
   useChoice(dest);
 }
+const POI_KEYS = new Set(['shop', 'amenity', 'tourism', 'leisure', 'craft', 'office', 'healthcare', 'club']);
 
 // Zoeken rond het gekozen vertrekpunt (of het adres ervoor), anders rond je eigen positie of de kaart.
 // Zoom 14: wat dichtbij is telt flink mee (de standaard 12 gaf een Kerkstraat ver weg eerst)
@@ -4186,7 +4195,7 @@ function fillTrailCard(c, t, info) {
 const PLACE_CARDS = new Set(['shops', 'food', 'shop', 'sleep', 'culture']);
 function openPlaces(p, list) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
-  const at = list.at || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' });
+  const at = list.nearAt || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' });
   openTrail(p, at, list, placeCard, showPlaceCard);
 }
 function placeCard(p) {
@@ -5159,7 +5168,7 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
   const routeCoords = kind === 'row' && previewData ? previewData.coords : ms.legs.flat();
   // Plekken met kaartjes: zo ingezoomd dat je de vijf dichtstbijzijnde ziet en je eigen positie
   const near5 = pois && (PLACE_CARDS.has(pois.cat) || pois.cat === 'train');
-  const o = pois && (pois.list.at || (state.fix && { lon: state.fix.lon, lat: state.fix.lat }));
+  const o = pois && (pois.list.nearAt || (state.fix && { lon: state.fix.lon, lat: state.fix.lat }));
   const all = near5 ? [...pois.list.slice(0, 5).map(ll), ...(o ? [[o.lon, o.lat]] : [])]
     : pois ? pois.list.map(ll) : [...routeCoords, ...ms.pts.map(ll)];
   // Vanaf het beginscherm blijft de kaart precies staan zoals hij stond
@@ -5647,7 +5656,7 @@ function msUi(force) {
   card.onclick = placeTap ? () => {
     const { list } = ms.pois;
     showPane('textpane');
-    if (hp.metro != null) metroGo(hp, list.filter(q => q.metro != null), list.at); else openPlaces(hp, list);
+    if (hp.metro != null) metroGo(hp, list.filter(q => q.metro != null), list.nearAt); else openPlaces(hp, list);
   } : null;
   card.hidden = !card.childElementCount;
   const hint = a && a.type === 'insert' ? 'Tik op het nieuwe punt of schuif de kaart'
