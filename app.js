@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '301';
+const VERSION = '302';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1421,12 +1421,33 @@ async function stationMatches(v) {
 async function stationsNear(at, want, withMetro = false) {
   const [list, { a }, md] = await Promise.all([loadStations(), loadAirports(), withMetro ? loadMetro() : null]);
   const d = (lat, lon) => dist([at.lon, at.lat], [lon, lat]);
-  // Treinstations: altijd minstens de vijf dichtstbijzijnde, hoe ver ook; daarna tot tien die binnen 25 km liggen
-  // of niet veel verder dan de vijfde (Olot: eerst vijf haltes richting Vic op 24-34 km, dan Girona en Figueres op 35-38 km)
-  const trains = list.map(([name, lat, lon, rank]) => ({ lat, lon, title: name, sub: rank === 0 || rank === 3 ? 'Hoofdstation' : 'Treinstation', name, d: d(lat, lon) }))
-    .sort((x, y) => x.d - y.d);
-  const n = Math.max(want, 10), d5 = trains[4] ? trains[4].d : 0;
-  const nearTrains = trains.filter((p, k) => k < 5 || (k < n && p.d <= 25000) || (k < 10 && p.d <= d5 * 1.25));
+  // Treinstations. Hemelsbreed alleen zegt weinig (Olot: vijf haltes van één regionale lijn op 24-34 km, achter de
+  // bergen; Girona en Figueres op 35-38 km, maar sneller te bereiken). Daarom in de Stations-tab: kandidaten (de
+  // vijftien dichtstbijzijnde en de grote stations tot 120 km), in één vraag de reistijd over de weg, en dan de vijf
+  // snelst bereikbare, de stations binnen 25 km (tot tien) en de drie snelst bereikbare grote stations.
+  const trains = list.map(s => ({ lat: s[1], lon: s[2], title: s[0], sub: s[3] === 0 || s[3] === 3 ? 'Hoofdstation' : 'Treinstation', name: s[0],
+    d: d(s[1], s[2]), big: s[3] === 3 || (s[3] === 3 ? s[6] : s[5]) === 1 })).sort((x, y) => x.d - y.d);
+  const n = Math.max(want, 10);
+  let nearTrains = trains.filter((p, k) => k < 5 || (k < n && p.d <= 25000));
+  if (withMetro) {
+    // Lopen: alleen stations binnen 15 km (de routeserver rekent lopend tot 30 km); staat er dan niets, dan met de auto
+    let cands = [...new Set([...trains.slice(0, 15), ...trains.filter(p => p.big && p.d <= 120000).slice(0, 15)])];
+    if (travelMode === 'pedestrian' && cands.some(p => p.d <= 15000)) cands = cands.filter(p => p.d <= 15000);
+    let times = null;
+    // Met het vervoer dat je gekozen hebt (Auto, Fiets, Lopen); lukt dat niet (te ver om te lopen), dan met de auto
+    const ask = costing => Promise.race([travelTimes([at], cands, costing),
+      new Promise((ok, no) => setTimeout(() => no(new Error('te traag')), 5000))]);
+    try { times = await ask(travelMode === 'pedestrian' && cands[0].d > 15000 ? 'auto' : travelMode); } catch (e) {
+      try { times = travelMode === 'auto' ? null : await ask('auto'); } catch (e2) { times = null; }
+    }
+    if (times) {
+      cands.forEach((p, k) => { p.time = times[0][k]; });
+      const ok = cands.filter(p => p.time != null).sort((x, y) => x.time - y.time);
+      const pick = new Set([...ok.slice(0, 5), ...ok.filter(p => p.d <= 25000).slice(0, n), ...ok.filter(p => p.big).slice(0, 3)]);
+      nearTrains = ok.filter(p => pick.has(p)).slice(0, Math.max(10, 5 + 3));
+      nearTrains.forEach(p => { p.sub += ' · ' + fmtDuration(p.time); });
+    }
+  }
   // Vliegvelden: alleen internationale (minstens 5 lijnen naar het buitenland, dus geen Teterboro of La Seu d'Urgell).
   // De dichtstbijzijnde altijd; de volgende erbij zolang die hooguit twee keer zo ver is als de vorige, tot vijf
   // (Olot: Girona, Perpignan, Barcelona …; New York: LaGuardia, Newark, JFK).
