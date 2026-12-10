@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '298';
+const VERSION = '299';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -6028,12 +6028,13 @@ $('compass').addEventListener('click', () => map.easeTo({ bearing: 0, pitch: 0, 
 $('mscompass').addEventListener('click', () => map.easeTo({ bearing: 0, duration: 400 }));
 
 // Tijdens het rijden weg, bij stilstand terug (met wat marge, zodat het niet knippert)
-// Weer en instellingen verdwijnen pas na 5 seconden rijden, en alleen als de kaart je volgt
+// Weer en instellingen verdwijnen pas na 5 seconden rijden, en alleen tijdens het navigeren met de kaart die je volgt
+// (zonder route blijven ze staan, ook als je beweegt: in de trein of als bijrijder)
 let driveTimer = 0;
 function syncDriving() {
   syncWake();
   const was = document.body.classList.contains('driving');
-  const fast = state.following && state.speedKmh > (was || driveTimer ? 3 : 8);
+  const fast = !!state.nav && state.following && state.speedKmh > (was || driveTimer ? 3 : 8);
   if (!fast) {
     clearTimeout(driveTimer); driveTimer = 0;
     if (was) document.body.classList.remove('driving');
@@ -9130,7 +9131,8 @@ $('simplemenu').addEventListener('click', e => {
   simpleNav = !simpleNav;
   try { localStorage.setItem('moreText', simpleNav ? '0' : '1'); } catch (e2) { /* geen opslag */ }
   syncSimple();
-  toggleMapMenu(false);
+  // Menu open laten: je ziet de schakelaar omgaan en kunt verder
+  fitMapMenu();
   if (state.nav && state.fix) updateNav([state.fix.lon, state.fix.lat]);
 });
 syncSimple();
@@ -9354,8 +9356,8 @@ $('voicemenu').addEventListener('click', e => {
   voice.on = !voice.on;
   try { localStorage.setItem('voice', voice.on ? '1' : '0'); } catch (e2) { /* geen opslag */ }
   syncVoice();
-  // Aan: menu open laten, zodat je meteen de stem kunt kiezen
-  if (voice.on) fitMapMenu(); else toggleMapMenu(false);
+  // Menu open laten (aan: zodat je meteen de stem kunt kiezen); het menu wordt korter of langer met Stem
+  fitMapMenu();
 });
 // Stem kiezen: onder Spraak, klapt de vijf namen uit; bij een keuze hoor je meteen een voorbeeldzin
 function syncVoicePick() {
