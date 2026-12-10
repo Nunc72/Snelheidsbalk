@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '304';
+const VERSION = '305';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2305,7 +2305,7 @@ function recentItem(d, { star = false, handle = false } = {}) {
   li.className = 'recent';
   const fav = !list && isFav(d);
   li.innerHTML = '<div class="row">' + (handle ? '<span class="grip" aria-label="Verslepen"><i class="ti ti-grip-vertical" aria-hidden="true"></i></span>'
-    : `<i class="ti ${route ? 'ti-route' : 'ti-map-pin'}" aria-hidden="true"></i>`)
+    : route ? '<i class="ti ti-route" aria-hidden="true"></i>' : iconHtml(d.poi ? d.poi.icon : isPoi(d) ? 'ti-building-store' : 'ti-map-pin'))
     + '<div class="rtext"><div class="r1"></div><div class="r2"></div></div></div>';
   li.querySelector('.r1').textContent = first;
   li.querySelector('.r2').textContent = rest.join(', ');
@@ -3545,7 +3545,8 @@ async function search() {
     if (exoExact && !photonExact) firstResult = exos[0];
     if (!features.length && !recents.length && !local.length && !found.length && !trains.length && !exos.length) { ul.innerHTML = '<li class="empty">Niets gevonden</li>'; return; }
     // Stations en luchthavens van Photon krijgen ook hun icoontje
-    const item = f => (isStationF(f) ? iconItem(f, 'mi-station') : isAirportF(f) ? iconItem(f, 'mi-plane') : plainItem(f));
+    // en winkels, bedrijven en organisaties het icoon van hun soort (staat al in het resultaat, dus niet trager)
+    const item = f => (isStationF(f) ? iconItem(f, 'mi-station') : isAirportF(f) ? iconItem(f, 'mi-plane') : isPoiF(f) ? iconItem(f, poiIcon(f)) : plainItem(f));
     if (found.length) {
       // Luchthavens bovenaan, ook boven de recente. Kleine letters kunnen ook een plaatsnaam
       // zijn ("oss"): een plaats met precies die naam blijft dan de eerste.
@@ -3579,7 +3580,11 @@ function resultsMapLink(features) {
   const list = features.map(f => {
     const { title, sub } = describe(f.properties);
     const [lon, lat] = f.geometry.coordinates;
-    return { lat, lon, title, sub, name: [title, sub].filter(Boolean).join(', '), d: dist(at, [lon, lat]) };
+    // Met het icoon van hun soort op de kaart; winkels en bedrijven openen met een tik hun kaartje
+    const poi = !f.station && isPoiF(f);
+    const icon = f.station || isStationF(f) ? 'mi-station' : f.airport || isAirportF(f) ? 'mi-plane' : poi ? poiIcon(f) : 'ti-map-pin';
+    return { lat, lon, title, sub, name: [title, sub].filter(Boolean).join(', '), d: dist(at, [lon, lat]), icon,
+      ...(poi && { card: true, named: true, kind: KIND_NL[f.properties.osm_value] || '', sub: f.properties.city || f.properties.town || f.properties.village || sub }) };
   });
   const head = document.createElement('li');
   head.className = 'sect link';
@@ -4602,6 +4607,8 @@ async function chooseAirport(code) {
 const airportItem = f => iconItem(f, 'mi-plane');
 const isStationF = f => f.properties.osm_key === 'railway' && ['station', 'halt'].includes(f.properties.osm_value)
   || f.properties.osm_key === 'public_transport' && f.properties.osm_value === 'station' && /\b(trein|train|bahnhof|gare|station)\b/i.test(f.properties.name || '');
+const isPoiF = f => !!f.properties && !!f.properties.name && POI_KEYS.has(f.properties.osm_key);
+const poiIcon = f => SHOP_ICON[f.properties.osm_value] || 'ti-building-store';
 const isAirportF = f => f.properties.osm_key === 'aeroway' && f.properties.osm_value === 'aerodrome';
 function plainItem(f) {
   const { title, sub } = describe(f.properties);
@@ -5645,7 +5652,7 @@ function msUi(force) {
     lbl.querySelector('small').textContent = [p.extra != null ? fmtExtra(p.extra) : fmtDist(p.d), (availOf(p) || {}).text, p.sub].filter(Boolean).join(' · ');
     card.append(lbl);
     // Plekken met kaartjes (Winkels): een tik op het naamkaartje opent ze, bij deze plek
-    if (PLACE_CARDS.has(ms.pois.cat) || p.metro != null) {
+    if (PLACE_CARDS.has(ms.pois.cat) || p.metro != null || p.card) {
       const go = document.createElement('span');
       go.className = 'pgo';
       go.innerHTML = '<i class="ti ti-chevron-right" aria-hidden="true"></i>';
@@ -5664,12 +5671,14 @@ function msUi(force) {
     }
   }
   const hp = h.type === 'poi' && ms.pois?.list[h.i];
-  const placeTap = !a && hp && (PLACE_CARDS.has(ms.pois.cat) || hp.metro != null);
+  const placeTap = !a && hp && (PLACE_CARDS.has(ms.pois.cat) || hp.metro != null || hp.card);
   card.classList.toggle('tap', !!placeTap);
   card.onclick = placeTap ? () => {
     const { list } = ms.pois;
     showPane('textpane');
-    if (hp.metro != null) metroGo(hp, list.filter(q => q.metro != null), list.nearAt); else openPlaces(hp, list);
+    if (hp.metro != null) metroGo(hp, list.filter(q => q.metro != null), list.nearAt);
+    else if (hp.card) { const cards = list.filter(q => q.card); cards.nearAt = list.nearAt; openPlaces(hp, cards); }
+    else openPlaces(hp, list);
   } : null;
   card.hidden = !card.childElementCount;
   const hint = a && a.type === 'insert' ? 'Tik op het nieuwe punt of schuif de kaart'
@@ -5794,8 +5803,9 @@ function msMarkers() {
     const el = document.createElement('button');
     el.type = 'button';
     // Parkeerzones: alleen het tarief; winkels het icoon van hun soort; andere plekken een nummer
-    el.className = p.rate ? 'poimark poizone' : p.icon && PLACE_CARDS.has(ms.pois.cat) ? 'poimark poiicon' : 'poimark';
-    if (p.icon && PLACE_CARDS.has(ms.pois.cat) && !p.rate) el.innerHTML = `<i class="ti ${p.icon || 'ti-building-store'}" aria-hidden="true"></i>`;
+    const withIcon = p.icon && !p.rate && (PLACE_CARDS.has(ms.pois.cat) || ms.pois.cat === 'search');
+    el.className = p.rate ? 'poimark poizone' : withIcon ? 'poimark poiicon' : 'poimark';
+    if (withIcon) el.innerHTML = iconHtml(p.icon);
     else el.textContent = p.rate || i + 1;
     el.addEventListener('click', e => { e.stopPropagation(); msmap.easeTo({ center: ll(p) }); });
     const m = new maplibregl.Marker({ element: el }).setLngLat(ll(p)).addTo(msmap);
