@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '300';
+const VERSION = '301';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9435,9 +9435,12 @@ function updateNav(p) {
 
   const acc = state.fix ? state.fix.acc : 20;
   const tolerance = Math.max(35, Math.min(80, acc * 1.5));
+  // Hemelsbreed tot het eind van de route: vlak bij de bestemming niet meer omrekenen (parkeerplaats, overkant).
+  // Pas op de tweede helft van de route: bij een rondwandeling ligt het eind op het begin.
+  const nearEnd = n.along > n.total / 2 && dist(p, n.shape[n.shape.length - 1]);
   if (best.d > tolerance) {
     n.off++;
-    if (n.off >= 3 && Date.now() - state.lastRouteAt > 8000) { n.off = 0; reroute(); }
+    if (n.off >= 3 && !(nearEnd && nearEnd < 150) && Date.now() - state.lastRouteAt > 8000) { n.off = 0; reroute(); }
   } else {
     n.off = 0;
     n.idx = best.i;
@@ -9460,7 +9463,9 @@ function updateNav(p) {
   trafficTick(n);
   if (!NAVDEMO) { navWx(n); voiceExtras(n, remaining, totalSec); }
 
-  if (remaining < 30) {
+  // Aangekomen: minder dan 30 m langs de route, of hemelsbreed dichtbij het eind (ook als je net naast de
+  // route staat, op een parkeerplaats of aan de overkant; dan telde de afstand langs de route niet mee)
+  if (remaining < 30 || (nearEnd && nearEnd < Math.max(50, Math.min(75, acc)))) {
     $('injam').hidden = true;
     setInstrIcon('ti-flag');
     $('instr-title').textContent = 'Je bent er';
