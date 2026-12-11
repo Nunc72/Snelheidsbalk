@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=305">
+<link rel="stylesheet" href="style.css?v=306">
 </head>
 <body>
 <div id="map"></div>
@@ -163,13 +163,14 @@
       <div class="qwrap">
         <input id="q" name="q" type="search" placeholder="Zoek adres of plaats" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go">
         <button type="button" class="qclear" id="qclear" aria-label="Veld leegmaken" hidden><i class="ti ti-x" aria-hidden="true"></i></button>
+        <button type="button" class="qhere" id="qhere" aria-label="Huidige locatie" hidden><i class="ti ti-current-location" aria-hidden="true"></i></button>
       </div>
       <button type="button" class="icon-btn" id="qmap" aria-label="Zoek op kaart"><i class="ti ti-map-pin" aria-hidden="true"></i></button>
     </form>
     <div class="tabs" role="tablist" aria-label="Bestemmingen">
       <button type="button" role="tab" data-tab="recent" aria-selected="true"><i class="ti ti-history" aria-hidden="true"></i>Recent</button>
       <button type="button" role="tab" data-tab="fav" aria-selected="false"><i class="ti ti-map-pin" aria-hidden="true"></i>Favorieten</button>
-      <button type="button" role="tab" data-tab="near" aria-selected="false"><i class="ti ti-map-pin-search" aria-hidden="true"></i>In de buurt</button>
+      <button type="button" role="tab" data-tab="near" aria-selected="false"><i class="ti ti-map-pin-search" aria-hidden="true"></i>Nabij</button>
       <button type="button" role="tab" data-tab="routes" aria-selected="false"><i class="ti ti-route" aria-hidden="true"></i>Routes</button>
     </div>
     <div class="cats" id="cats" role="radiogroup" aria-label="Soort plek" hidden></div>
@@ -222,6 +223,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=305"></script>
+<script src="app.js?v=306"></script>
 </body>
 </html>

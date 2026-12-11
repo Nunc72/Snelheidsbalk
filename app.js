@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '305';
+const VERSION = '306';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1443,8 +1443,12 @@ async function stationsNear(at, want, withMetro = false) {
     if (times) {
       cands.forEach((p, k) => { p.time = times[0][k]; });
       const ok = cands.filter(p => p.time != null).sort((x, y) => x.time - y.time);
+      // Grote hoofdstations binnen 25 km blijven altijd staan (Amsterdam Centraal vanaf Broek in Waterland:
+      // met de auto trager dan Diemen of Sloterdijk, maar daar wil je naartoe); de rest vult aan tot tien
+      const keep = new Set(ok.filter(p => p.big && p.sub === 'Hoofdstation' && p.d <= 25000));
       const pick = new Set([...ok.slice(0, 5), ...ok.filter(p => p.d <= 25000).slice(0, n), ...ok.filter(p => p.big).slice(0, 3)]);
-      nearTrains = ok.filter(p => pick.has(p)).slice(0, Math.max(10, 5 + 3));
+      let room = Math.max(10, keep.size + 5) - keep.size;
+      nearTrains = ok.filter(p => keep.has(p) || (pick.has(p) && room-- > 0));
       nearTrains.forEach(p => { p.sub += ' · ' + fmtDuration(p.time); });
     }
   }
@@ -1930,8 +1934,10 @@ function onFix(f) {
   if (!NAVDEMO) parkMoved(f);
 }
 
+let gpsOn = false;
 function startGps() {
   if (DEMO || NAVDEMO) { startDemo(); return; }
+  gpsOn = true;
   if (!navigator.geolocation) { toast('Dit toestel geeft geen GPS-positie door.'); return; }
   navigator.geolocation.watchPosition(pos => {
     const c = pos.coords;
@@ -3112,8 +3118,10 @@ function showRecent() {
 
 // Het x-je: bij getypte tekst, of in een regel met een adres (dan maakt het die regel leeg)
 function updateClear() {
-  const s = textFrom !== 'start' && $('textpane') && !$('textpane').hidden && stops[editRow];
+  const s = $('textpane') && !$('textpane').hidden && stops[editRow];
   $('qclear').hidden = !$('q').value && !s;
+  // Nog geen live locatie: het vizier in het veld zet Huidige locatie erin (en vraagt om de locatie)
+  $('qhere').hidden = !$('qclear').hidden || !!state.fix;
 }
 
 // ---------- Het zoekscherm: tekst zoeken, de planner en zoeken op kaart ----------
@@ -3200,8 +3208,8 @@ const rowPlaceholder = (row, from) => from === 'start' ? 'Zoek plaats' : row ===
 function showText(row, from) {
   editRow = row;
   textFrom = from;
-  if (from === 'home' || from === 'start') listTab = 'recent';
-  else try { listTab = localStorage.getItem('listTab') || 'recent'; } catch (e) { /* geen opslag */ }
+  // Altijd de laatst gekozen tab (ook bij Waar naartoe? en Zoek plaats)
+  try { listTab = localStorage.getItem('listTab') || 'recent'; } catch (e) { /* geen opslag */ }
   showPane('textpane');
   // Leeg veld, zodat de tabs te zien zijn; het huidige adres staat er grijs in
   const s = stops[row];
@@ -5000,7 +5008,11 @@ function lookPin(p, fly = true) {
   lookMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(map);
   // Iets verder uitgezoomd dan de plek zelf, voor wat stad of bergen eromheen (land en provincie blijven zo)
   const z = p.z || 16;
-  if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: z >= 10 ? z - LOOK_OUT : z, bearing: 0, pitch: camPitch(), padding: camPadding(), duration: 1600, essential: true });
+  // Verder weg: langer vliegen, zodat de kaart de tegels onderweg kan laden en je ziet waar je heen gaat
+  // (dichtbij 1,6 s, 100 km 3 s, 500 km en verder 4,5 s)
+  const km = dist(map.getCenter().toArray(), [p.lon, p.lat]) / 1000;
+  if (fly) map.flyTo({ center: [p.lon, p.lat], zoom: z >= 10 ? z - LOOK_OUT : z, bearing: 0, pitch: camPitch(), padding: camPadding(),
+    duration: Math.min(4500, 1600 + 900 * Math.log2(1 + km / 50)), curve: 1.3, essential: true });
 }
 
 async function computePreview(note) {
@@ -5571,30 +5583,51 @@ const OH_NL = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterd
 // 9:00, 10:30 (zonder voorloopnul, zoals je het zegt)
 const ohClock = m => Math.floor(m / 60) % 24 + ':' + String(m % 60).padStart(2, '0');
 // Nu open of dicht, met de eerstvolgende tijd
-function hoursNow(week) {
-  const now = new Date(), d = (now.getDay() + 6) % 7, m = now.getHours() * 60 + now.getMinutes(), today = week[d];
+// Open of dicht, in de tijd van de plek zelf ('off': seconden voor UTC daar; null = de tijd van dit toestel).
+// Scheelt dat met de tijd hier, dan staat het verschil erachter: "opent morgen om 9:00 uur (+4)".
+function shopClock(off) {
+  if (off == null) { const n = new Date(); return { day: (n.getDay() + 6) % 7, min: n.getHours() * 60 + n.getMinutes(), diff: '' }; }
+  const n = new Date(Date.now() + off * 1000);
+  const h = (off + new Date().getTimezoneOffset() * 60) / 3600;
+  const diff = !h ? '' : ` (${h > 0 ? '+' : '−'}${Math.floor(Math.abs(h))}${Math.abs(h) % 1 ? ':' + String(Math.round(Math.abs(h) % 1 * 60)).padStart(2, '0') : ''})`;
+  return { day: (n.getUTCDay() + 6) % 7, min: n.getUTCHours() * 60 + n.getUTCMinutes(), diff };
+}
+function hoursNow(week, off = null) {
+  const { day: d, min: m, diff } = shopClock(off), today = week[d];
   if (today == null) return null;
   const open = today.find(([a, b]) => m >= a && m < b);
-  if (open) return { open: true, text: open[1] === 1440 && open[0] === 0 ? 'hele dag' : 'tot ' + ohTime(open[1]) };
+  if (open) return { open: true, text: open[1] === 1440 && open[0] === 0 ? 'hele dag' : 'tot ' + ohTime(open[1]) + diff };
   const later = today.find(([a]) => a > m);
-  if (later) return { open: false, text: 'opent om ' + ohClock(later[0]) + ' uur' };
+  if (later) return { open: false, text: 'opent om ' + ohClock(later[0]) + ' uur' + diff };
   // Niet meer vandaag: de eerstvolgende dag dat hij opengaat (morgen, of de dag van de week)
   for (let k = 1; k <= 7; k++) {
     const w = week[(d + k) % 7];
     if (w == null) return { open: false, text: '' };
-    if (w.length) return { open: false, text: `opent ${k === 1 ? 'morgen' : OH_NL[(d + k) % 7]} om ${ohClock(w[0][0])} uur` };
+    if (w.length) return { open: false, text: `opent ${k === 1 ? 'morgen' : OH_NL[(d + k) % 7]} om ${ohClock(w[0][0])} uur${diff}` };
   }
   return { open: false, text: '' };
+}
+// De tijdzone van een plek (verschil met UTC in seconden), via Open-Meteo; per 0,1 graad onthouden
+const tzMemo = new Map();
+function placeTz(p) {
+  const key = p.lat.toFixed(1) + '|' + p.lon.toFixed(1);
+  if (!tzMemo.has(key)) {
+    const q = new URLSearchParams({ latitude: p.lat.toFixed(2), longitude: p.lon.toFixed(2), timezone: 'auto', forecast_days: 1, current: 'is_day' });
+    tzMemo.set(key, fetch(`${WX_URL}?${q}`).then(r => r.json()).then(d => (typeof d.utc_offset_seconds === 'number' ? d.utc_offset_seconds : null))
+      .catch(() => { tzMemo.delete(key); return null; }));
+  }
+  // Niet langer dan 3 seconden wachten; dan maar met de tijd van dit toestel
+  return Promise.race([tzMemo.get(key), new Promise(ok => setTimeout(() => ok(null), 3000))]);
 }
 const phoneText = t => t.split(';')[0].trim().replace(/^\+31\s*\(?0?\)?\s*/, '0');
 const webText = u => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '');
 
 // De details in een kaartje, zodra ze er zijn. 'done(t)': daarna (bijvoorbeeld de belknop aanzetten)
 function fillShopInfo(box, p, done = () => {}) {
-  shopInfo(p).then(t => {
+  Promise.all([shopInfo(p), placeTz(p)]).then(([t, off]) => {
     done(t);
     if (!t || !box.isConnected) return;
-    const week = parseHours(t.opening_hours), now = week && hoursNow(week);
+    const week = parseHours(t.opening_hours), now = week && hoursNow(week, off);
     const chips = [];
     if (t.wheelchair === 'yes') chips.push('<span class="wc" role="img" aria-label="Rolstoeltoegankelijk"><i class="ti ti-disabled" aria-hidden="true"></i></span>');
     const yes = k => /^(yes|only)$/.test(t[k] || '');
@@ -5602,7 +5635,7 @@ function fillShopInfo(box, p, done = () => {}) {
       ['second_hand', 'ti-recycle', 'Tweedehands'], ['organic', 'ti-leaf', 'Biologisch'], ['diet:vegan', 'ti-leaf', 'Vegan']])
       if (yes(k)) chips.push(`<span><i class="ti ${icon}" aria-hidden="true"></i>${text}</span>`);
     const phone = t.phone || t['contact:phone'], web = t.website || t['contact:website'];
-    const today = (new Date().getDay() + 6) % 7;
+    const today = shopClock(off).day;
     box.innerHTML = (now ? `<div class="oh"><b class="${now.open ? 'ok' : 'shut'}">${now.open ? 'Open' : 'Gesloten'}</b>${now.text ? ' · ' + now.text : ''}</div>` : '')
       + (chips.length ? `<div class="chips">${chips.join('')}</div>` : '')
       + '<ul>'
@@ -6547,7 +6580,23 @@ $('foundto').addEventListener('click', () => placeTo(found));
 $('foundnear').addEventListener('click', () => placeNear(found));
 $('foundgo').addEventListener('click', () => placeGo(found));
 // Tik op de gevonden plek: een andere plaats zoeken
-$('foundfield').addEventListener('click', () => { clearLook(); openSearch(); });
+// Een tik op de gekozen plek: zoeken, met die plek grijs in het veld (het x-je haalt hem weg) en Nabij vanaf daar.
+// Terug zonder iets te kiezen: weer die plek.
+$('foundfield').addEventListener('click', () => {
+  const p = found;
+  clearLook();
+  if (!p) { openSearch(); return; }
+  metroClose();
+  openSheet();
+  forgetPreview();
+  stops = [p];
+  nearFrom = p;
+  showText(0, 'start');
+});
+$('qhere').addEventListener('click', () => {
+  if (!gpsOn) startGps();
+  useChoice(HERE);
+});
 $('foundx').addEventListener('click', () => { clearLook(); clearTrail(); });
 
 // ---------- Lang drukken op de kaart: route, vertrekpunt of een pin ----------
@@ -6831,8 +6880,9 @@ homeControls(true);
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => setListTab(b.dataset.tab)));
 $('qclear').addEventListener('click', () => {
   // Niets getypt: dan maakt het x-je de locatie van de regel leeg (het grijze adres in het veld)
-  if (!$('q').value && stops[editRow] && textFrom !== 'start') {
+  if (!$('q').value && stops[editRow]) {
     stops[editRow] = null;
+    if (textFrom === 'start') nearFrom = null;
     savedPick = null;
     rowCleared = true;
     $('q').placeholder = rowPlaceholder(editRow, textFrom);
