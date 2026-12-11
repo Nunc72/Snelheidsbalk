@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '308';
+const VERSION = '309';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1004,7 +1004,7 @@ function metroFocus(force = false) {
       const b = new maplibregl.LngLatBounds([at.lon, at.lat], [at.lon, at.lat]);
       n.list.forEach(q => b.extend(ll(q)));
       map.fitBounds(b, { padding: pad, bearing: 0, duration: 700, maxZoom: 16 });
-    } else if (!inView([metroAt.lon, metroAt.lat], pad)) map.easeTo({ center: [metroAt.lon, metroAt.lat], duration: 500 });
+    } else keepBoth([metroAt.lon, metroAt.lat], [at.lon, at.lat], pad);
     return;
   }
   map.easeTo({ center: [metroAt.lon, metroAt.lat], zoom: Math.max(15, map.getZoom()), bearing: map.getBearing(),
@@ -1022,7 +1022,12 @@ function metroLow(on) { $('mcard').classList.toggle('low', on); }
 $('mcard').querySelector('.px').addEventListener('click', e => { e.stopPropagation(); metroClose(); });
 $('mcard').addEventListener('click', () => { if ($('mcard').classList.contains('low')) metroLow(false); });
 // De stationsnaam: de kaart terug naar het station
-$('mcard').querySelector('.pt').addEventListener('click', e => { e.stopPropagation(); metroLow(false); metroFocus(true); });
+// Een ingeklapt kaartje: alleen weer groot maken, de kaart blijft stil
+$('mcard').querySelector('.pt').addEventListener('click', e => {
+  e.stopPropagation();
+  if ($('mcard').classList.contains('low')) { metroLow(false); return; }
+  metroFocus(true);
+});
 map.on('movestart', e => { if (e.originalEvent && !$('mcard').hidden) metroLow(true); });
 
 // Uit Dichtbij: de kaart naar het station en het kaartje open. Met 'list' (de metrostations uit de lijst):
@@ -1064,7 +1069,7 @@ function metroMarks() {
   });
   trailLayers('trail');
   map.getSource('trailnear').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[at.lon, at.lat], p] } });
-  if (at.from !== 'jou' || !markerOn) trailMark('<div class="tme"></div>', [at.lon, at.lat]);
+  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from' : ''}"></div>`, [at.lon, at.lat]);
 }
 // De buurkaartjes die links en rechts net achter het kaartje uitsteken (net als bij de andere kaartjes)
 function metroPeek() {
@@ -4115,7 +4120,7 @@ async function showTrailCard(i) {
   trailMarksFor(t, info, c.classList.contains('rev'));
   trailMark(`<div class="tnear"><i class="ti ti-map-pin-down" style="color:${t.color}"></i></div>`, t.nearAt);
   // Zonder je eigen stip op de kaart: een stip waar gezocht is
-  if (at.from !== 'jou' || !markerOn) trailMark('<div class="tme"></div>', [at.lon, at.lat]);
+  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from' : ''}"></div>`, [at.lon, at.lat]);
   const all = [...info.lines.flat(), [at.lon, at.lat]];
   const b = all.reduce((bb, q) => bb.extend(q), new maplibregl.LngLatBounds(all[0], all[0]));
   const bottom = v.sh.classList.contains('low') ? 110 : innerHeight - c.getBoundingClientRect().top;
@@ -4280,7 +4285,7 @@ function showPlaceCard(i) {
   });
   trailLayers('trail');
   map.getSource('trailnear').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[at.lon, at.lat], ll(p)] } });
-  if (at.from !== 'jou' || !markerOn) trailMark('<div class="tme"></div>', [at.lon, at.lat]);
+  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from' : ''}"></div>`, [at.lon, at.lat]);
   if (!c.dataset.done) {
     c.dataset.done = '1';
     placeAddress(p).then(t => {
@@ -4307,7 +4312,15 @@ function showPlaceCard(i) {
     b.extend(ll(p));
     map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, bearing: 0, pitch: 0 });
     map.fitBounds(b, { padding: pad, duration: 700, maxZoom: 16 });
-  } else if (!inView(ll(p), pad)) map.easeTo({ center: ll(p), duration: 500 });
+  } else keepBoth(ll(p), [at.lon, at.lat], pad);
+}
+// Bladeren: de gekozen plek én het Nabij-punt (of je positie) samen in beeld boven het kaartje. Staan ze er
+// allebei al in, dan blijft de kaart stil; anders schuift hij (en zoomt zo nodig uit, nooit in).
+function keepBoth(a, b, pad) {
+  if (inView(a, pad) && inView(b, pad)) return;
+  const bb = new maplibregl.LngLatBounds(a, a).extend(b);
+  const cam = map.cameraForBounds(bb, { padding: pad, maxZoom: map.getZoom() });
+  if (cam) map.easeTo({ ...cam, bearing: map.getBearing(), duration: 500 });
 }
 // Ligt een punt in het zichtbare stuk kaart (zonder de randen die kaartjes en knoppen bedekken)?
 function inView(lnglat, pad) {
@@ -4693,7 +4706,7 @@ function renderStops(fresh = -1) {
     // Eén kruisje: de regel weghalen. Een lege regel alleen als er meer dan twee zijn.
     const canRemove = stops.length > 2 || (stops.length > 1 && !!s);
     li.innerHTML = '<span class="grip" aria-label="Verslepen"><i class="ti ti-grip-vertical" aria-hidden="true"></i></span>'
-      + `<span class="sdot k-${kind}" aria-hidden="true"></span>`
+      + `<span class="sdot k-${kind}${s && s.here ? ' here' : ''}" aria-hidden="true"></span>`
       + `<span class="sbox${i === fresh ? ' new' : ''}"><button type="button" class="sfield${!s ? ' empty' : s.here ? ' here' : ''}${ask ? ' to' : ''}"></button>`
       + '<button type="button" class="sbtn" aria-label="Kies op de kaart"><i class="ti ti-map-pin" aria-hidden="true"></i></button></span>'
       + (canRemove ? '<button type="button" class="sbtn x" aria-label="Regel weghalen"><i class="ti ti-x" aria-hidden="true"></i></button>' : '<span class="xgap"></span>');
@@ -7070,7 +7083,7 @@ function dayText(a, special, day) {
 }
 
 // ---------- In de buurt → Parkeren: zones op straat binnen 500 m, en garages ----------
-const ZONE_NEAR = 1000, GARAGE_NEAR = 1500;
+const ZONE_NEAR = 1500, GARAGE_NEAR = 1500;
 // Alle vakjes met parkeerdata binnen 'm' meter van een punt
 async function parkTilesNear(p, m) {
   const dLat = m / 111320, dLon = dLat / Math.cos(rad(p.lat)), seen = new Set(), out = [];
@@ -7136,8 +7149,7 @@ function zoneRate(a, special, at) {
   if (st.kind === 'free') return 0;
   return st.f.zn || st.f.nc ? null : hourly(st.f);
 }
-// De zone het dichtst bij, en verder alleen zones die even duur zijn (hooguit 2) of goedkoper; is er
-// een goedkopere, dan geldt die als nieuwe maat (weer hooguit 2), en zo verder, tot 1 km ver
+// De zones rond een plek, dichtstbij eerst: tot tien verschillende, binnen 1,5 km
 async function parkZonesNear(p, at = new Date()) {
   const tiles = await parkTilesNear(p, ZONE_NEAR + 100);
   const areas = tiles.flatMap(t => t.a);
@@ -7153,15 +7165,9 @@ async function parkZonesNear(p, at = new Date()) {
     groups.set(key, g);
   }
   const out = [];
-  let level = null, count = 0;
   for (const g of [...groups.values()].sort((x, y) => x.d - y.d)) {
-    const r = zoneRate(g.a, g.special, at);
-    if (out.length) {
-      if (r == null || level == null || r > level) continue;
-      if (r < level) { level = r; count = 0; }
-      if (count >= 2) continue;
-      count++;
-    } else level = r ?? Infinity;  // eerste zone zonder bedrag: elke zone met een bedrag mag erbij
+    // Alle zones in de buurt, dichtstbij eerst (tot tien): ook duurdere, dan kies je zelf
+    if (out.length >= 10) break;
     // Het punt waar de route heen gaat: net binnen de zone (barcelona: op de stoep zelf)
     const pt = g.a.sg ? areaNearest(p, g.a).pt : insidePoint(p, g.a, areas);
     if (!pt) continue;
@@ -8825,6 +8831,9 @@ function setMode(mode) {
   const nav = mode === 'nav' || mode === 'concept';
   $('instr').hidden = mode !== 'nav';
   $('bottom-nav').hidden = !nav;
+  // Live navigatie: de knop onderbreekt de route (pauze-icoon); bij een conceptroute wijzig je hem (potlood)
+  document.body.classList.toggle('livenav', mode === 'nav');
+  $('edit').setAttribute('aria-label', mode === 'nav' ? 'Navigatie onderbreken' : 'Bestemming wijzigen');
   $('bottom-next').hidden = true;
   $('bottom-prev').hidden = true;
   legView = null;
