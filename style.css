@@ -257,12 +257,11 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 /* Plekken uit In de buurt op de kaart, genummerd */
 .poimark { width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #1c1c1e; border: 2.5px solid #1c1c1e;
   font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
-.poimark.on { z-index: 30 !important; background: #1F6FE0; border-color: #fff; color: #fff; }
-/* Winkels: het icoon van de soort in plaats van een nummer; de gekozen groter, de andere vager */
+.poimark.on { z-index: 30 !important; background: #1c1c1e; border-color: #1c1c1e; color: #fff; }
+/* Winkels: het icoon van de soort in plaats van een nummer; de gekozen zwart (negatief), de andere vager */
 .poimark.poiicon { width: 30px; height: 30px; }
 .poimark.poiicon .ti { font-size: 16px; }
-.poimark.poiicon.on { width: 40px; height: 40px; background: #fff; color: #1c1c1e; border: 3px solid #1c1c1e; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
-.poimark.poiicon.on .ti { font-size: 22px; }
+.poimark.poiicon.on { box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 .mapsearch.poisel .poimark.poiicon:not(.on) { opacity: .5 !important; }
 .poimark.poiicon.dim { opacity: .5 !important; }
 /* Naamkaartje van een plek met kaartjes: een tik opent ze (pijltje rechts) */
@@ -583,7 +582,6 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .mcard .mghost.prev { right: calc(100% + 6px); }
 .mcard .mghost.next { left: calc(100% + 6px); }
 .poimark.metromark { font-weight: 700; font-size: 15px; }
-.poimark.metromark.on { font-size: 20px; }
 /* Ruimte voor de ring om een gekozen bolletje: .mbody knipt alles erbuiten af, dus .mbody zelf is 6px breder
    dan de inhoud en de bolletjes hebben 4px lucht boven en onder */
 .mbubbles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 4px 0; }
@@ -915,6 +913,8 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .tacts .tkies { background: #008000; color: #fff; }
   .ncard .paddr { color: #d1d1d6; }
   .ncard .paddr .ti { color: #8e8e93; }
+  /* De gekozen plek op de donkere kaart: zwart met een witte rand, anders valt hij weg */
+  .poimark.on { border-color: #fff; }
   .tbody .psrc { border-color: #2c2c2e; }
   .cnear { border-color: #3D8BFF; color: #3D8BFF; }
   .trows button.more { color: #5EA0FF; }

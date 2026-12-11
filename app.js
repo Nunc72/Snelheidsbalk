@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '307';
+const VERSION = '308';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3121,9 +3121,9 @@ function updateClear() {
   const s = $('textpane') && !$('textpane').hidden && stops[editRow];
   $('qclear').hidden = !$('q').value && !s;
   // Een leeg veld: het vizier zet Huidige locatie erin (en vraagt zo nodig om de locatie). Niet als de enige
-  // andere regel al Huidige locatie is; vanaf drie regels altijd.
+  // andere regel al Huidige locatie is; vanaf drie regels altijd. Niet bij Zoek plaats op het beginscherm.
   const other = stops.length === 2 && stops[1 - editRow];
-  $('qhere').hidden = !$('qclear').hidden || !!(other && other.here);
+  $('qhere').hidden = !$('qclear').hidden || !!(other && other.here) || textFrom === 'start';
 }
 
 // ---------- Het zoekscherm: tekst zoeken, de planner en zoeken op kaart ----------
@@ -3222,9 +3222,9 @@ function showText(row, from) {
   updateClear();
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === listTab)));
   showRecent();
-  // Op iOS opent het toetsenbord alleen als focus direct binnen de tik gebeurt.
-  // Alleen bij Recent: bij de andere tabs zie je zo de hele lijst.
-  if (listTab === 'recent') q.focus();
+  // Op iOS opent het toetsenbord alleen als focus direct binnen de tik gebeurt. Bij elke tab: je kunt meteen
+  // typen; een tik op een tab haalt het toetsenbord weg, dan zie je de hele lijst.
+  q.focus();
 }
 
 // Waar naartoe?: alleen de bestemming invullen, vanaf het vertrekpunt boven het zoekveld.
@@ -4301,10 +4301,12 @@ function showPlaceCard(i) {
   const pad = { top: 70, bottom: Math.min(innerHeight * 0.6, bottom + 30), left: 40, right: 40 };
   if (!v.fitted) {
     v.fitted = true;
+    // Net als Toon op kaart: de vijf dichtstbijzijnde en het Nabij-punt (en de gekozen plek), de rest erbuiten
     const b = new maplibregl.LngLatBounds([at.lon, at.lat], [at.lon, at.lat]);
-    v.list.forEach(q => b.extend(ll(q)));
+    [...v.list].sort((x, y) => dist(ll(at), ll(x)) - dist(ll(at), ll(y))).slice(0, 5).forEach(q => b.extend(ll(q)));
+    b.extend(ll(p));
     map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, bearing: 0, pitch: 0 });
-    map.fitBounds(b, { padding: pad, duration: 700, maxZoom: 17 });
+    map.fitBounds(b, { padding: pad, duration: 700, maxZoom: 16 });
   } else if (!inView(ll(p), pad)) map.easeTo({ center: ll(p), duration: 500 });
 }
 // Ligt een punt in het zichtbare stuk kaart (zonder de randen die kaartjes en knoppen bedekken)?
@@ -5201,7 +5203,8 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
     : kind === 'build' ? resolveStop(stops[0]) || hereNow() : null;
   const routeCoords = kind === 'row' && previewData ? previewData.coords : ms.legs.flat();
   // Plekken met kaartjes: zo ingezoomd dat je de vijf dichtstbijzijnde ziet en je eigen positie
-  const near5 = pois && (PLACE_CARDS.has(pois.cat) || pois.cat === 'train');
+  // Eerst inzoomen op de vijf dichtstbijzijnde en het Nabij-punt (bij elke soort, behalve parkeerzones en zoekresultaten)
+  const near5 = pois && !['parking', 'search'].includes(pois.cat);
   const o = pois && (pois.list.nearAt || (state.fix && { lon: state.fix.lon, lat: state.fix.lat }));
   const all = near5 ? [...pois.list.slice(0, 5).map(ll), ...(o ? [[o.lon, o.lat]] : [])]
     : pois ? pois.list.map(ll) : [...routeCoords, ...ms.pts.map(ll)];
