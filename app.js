@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '309';
+const VERSION = '310';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1964,13 +1964,14 @@ function wakeAfterArrival() {
   syncWake();
 }
 async function syncWake() {
-  const want = ((!!state.nav && state.following) || Date.now() < wakeUntil) && document.visibilityState === 'visible';
+  const want = (!!state.nav || Date.now() < wakeUntil) && document.visibilityState === 'visible';
   if (want === !!wakeLock || wakeBusy || !('wakeLock' in navigator)) return;
   wakeBusy = true;
   try {
     if (want) {
       wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
+      // iOS geeft hem soms zelf terug (stilstaan, melding, oproep): dan meteen opnieuw vragen
+      wakeLock.addEventListener('release', () => { wakeLock = null; setTimeout(syncWake, 300); });
     } else {
       const w = wakeLock; wakeLock = null; await w.release();
     }
@@ -5131,6 +5132,12 @@ function confirmPreview() {
     return;
   }
   clearConcept(true);
+  // Een andere dan de snelste route gekozen: punten op zijn eigen stuk vastzetten, zodat herberekenen
+  // onderweg (of meteen bij vertrek, net naast de lijn) niet terugvalt op de snelste route
+  const pd = previewData;
+  if (pd && pd.routes && pd.routes.length > 1 && pd.routes[0] !== nav && !(nav.via && nav.via.length)) pinChoice(nav, pd.routes.filter(r => r !== nav));
+  voiceWake();
+  voiceLoad();
   // Zelfde bestemming opnieuw berekend: het blauwe beginpunt blijft waar je vertrok
   const dest = list[list.length - 1];
   const same = state.nav && state.dest && state.dest.name === dest.name;
@@ -8521,6 +8528,20 @@ function ownRoute(a, b, fromHere) {
     && r.stops.slice(1, -1).every(x => x.lat != null));
   return hit ? hit.stops.slice(1, -1).map(x => ({ lat: x.lat, lon: x.lon, via: true })) : null;
 }
+// De gekozen route vastpinnen: per stuk dat niet over een van de andere routes gaat (minstens 600 m)
+// het midden als doorrijpunt, hooguit drie
+function pinChoice(nav, others) {
+  const runs = [];
+  let run = null;
+  for (const s of samples(nav)) {
+    if (others.some(o => passes(o, s.p))) { run = null; continue; }
+    if (!run) runs.push(run = []);
+    run.push(s);
+  }
+  const pts = runs.filter(r => r.length >= 3).sort((x, y) => y.length - x.length).slice(0, 3)
+    .map(r => r[r.length >> 1]).sort((x, y) => x.a - y.a).map(s => ({ lat: s.p[1], lon: s.p[0], through: true }));
+  if (pts.length) withVia(nav, pts);
+}
 // Waar de route langs moet, ook als je ervan afwijkt en er een nieuwe route komt (zie reroute)
 function withVia(r, list) {
   r.via = list.map(p => {
@@ -8833,7 +8854,7 @@ function setMode(mode) {
   $('bottom-nav').hidden = !nav;
   // Live navigatie: de knop onderbreekt de route (pauze-icoon); bij een conceptroute wijzig je hem (potlood)
   document.body.classList.toggle('livenav', mode === 'nav');
-  $('edit').setAttribute('aria-label', mode === 'nav' ? 'Navigatie onderbreken' : 'Bestemming wijzigen');
+  $('edit').setAttribute('aria-label', mode === 'nav' ? 'Navigatie stoppen' : 'Bestemming wijzigen');
   $('bottom-next').hidden = true;
   $('bottom-prev').hidden = true;
   legView = null;
@@ -9319,7 +9340,7 @@ try { const v = localStorage.getItem('voiceName'); if (VOICES.some(x => x[0] ===
 function voiceWake() {
   try {
     if (!voice.ac) voice.ac = new (window.AudioContext || window.webkitAudioContext)();
-    if (voice.ac.state !== 'running') voice.ac.resume();
+    if (voice.ac.state !== 'running') voice.ac.resume().catch(() => {});
   } catch (e) { /* geen geluid */ }
 }
 function voiceLoad() {
@@ -9339,8 +9360,10 @@ function voiceStop() {
 // Zinnen achter elkaar, met een heel kort pauzetje. Een nieuwe instructie onderbreekt een vorige
 // instructie; een melding (queue) wacht tot de vorige zin klaar is, en een instructie wacht op een melding.
 function voicePlay(keys, queue = false) {
-  if (!voice.on || voice.muted || !voice.ac || !voice.bufs) return;
-  if (voice.ac.state !== 'running') voice.ac.resume();
+  if (!voice.on || voice.muted || !voice.ac) return;
+  // Stemmen nog niet (goed) geladen, bijvoorbeeld zonder internet bij het openen: opnieuw proberen
+  if (!voice.bufs || !voice.bufs.size) { if (voice.bufs) { voice.bufs = null; voice.loading = null; } voiceLoad(); return; }
+  if (voice.ac.state !== 'running') voice.ac.resume().catch(() => {});
   const busy = voice.playing.length && voice.endAt > voice.ac.currentTime;
   const msg = queue;
   if (busy && voice.msgEnd > voice.ac.currentTime) queue = true;
@@ -9375,7 +9398,8 @@ function voiceClip(m, via) {
 // en vlak ervoor (zo'n 6 seconden).
 // Mijlen-landen: geen afstand (er zijn alleen meters ingesproken), alleen vlak ervoor.
 function voiceNav(n, next, d, via) {
-  if (!voice.on || !voice.bufs || !state.following) return;
+  if (!voice.on) return;
+  if (!voice.bufs) { voiceLoad(); return; }
   const clip = voiceClip(next, via);
   if (!clip) return;
   const v = Math.max(4, state.fix && state.fix.speed || 0);
@@ -9446,7 +9470,7 @@ function voiceExtras(n, remaining, totalSec) {
 // GPS weg: 20 seconden geen positie tijdens het navigeren (niet net na terugkomen in de app)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) voice.visibleAt = Date.now(); });
 setInterval(() => {
-  if (!voice.on || !voice.bufs || !state.nav || !state.following || document.hidden || !state.fix || voice.gpsLost) return;
+  if (!voice.on || !voice.bufs || !state.nav || document.hidden || !state.fix || voice.gpsLost) return;
   const now = Date.now();
   if (now - (state.fix.t || now) > 20000 && now - voice.visibleAt > 20000) {
     voice.gpsLost = true;
@@ -9531,6 +9555,9 @@ $('voicelist').addEventListener('click', e => {
 });
 // Spraak stond al aan: bij de eerste tik klaarzetten (iOS)
 document.addEventListener('pointerdown', () => { if (voice.on) syncVoice(); }, { once: true });
+// iOS zet het geluid stil na een oproep, Siri of de app op de achtergrond: bij elke tik en bij terugkomen weer wekken
+document.addEventListener('touchend', () => { if (voice.on && voice.ac && voice.ac.state !== 'running') voiceWake(); }, true);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && voice.on && voice.ac) voiceWake(); });
 $('voicemenu').setAttribute('aria-checked', String(voice.on));
 syncVoicePick();
 
