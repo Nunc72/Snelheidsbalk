@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '306';
+const VERSION = '307';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3120,8 +3120,10 @@ function showRecent() {
 function updateClear() {
   const s = $('textpane') && !$('textpane').hidden && stops[editRow];
   $('qclear').hidden = !$('q').value && !s;
-  // Nog geen live locatie: het vizier in het veld zet Huidige locatie erin (en vraagt om de locatie)
-  $('qhere').hidden = !$('qclear').hidden || !!state.fix;
+  // Een leeg veld: het vizier zet Huidige locatie erin (en vraagt zo nodig om de locatie). Niet als de enige
+  // andere regel al Huidige locatie is; vanaf drie regels altijd.
+  const other = stops.length === 2 && stops[1 - editRow];
+  $('qhere').hidden = !$('qclear').hidden || !!(other && other.here);
 }
 
 // ---------- Het zoekscherm: tekst zoeken, de planner en zoeken op kaart ----------
@@ -5584,11 +5586,13 @@ const OH_NL = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterd
 const ohClock = m => Math.floor(m / 60) % 24 + ':' + String(m % 60).padStart(2, '0');
 // Nu open of dicht, met de eerstvolgende tijd
 // Open of dicht, in de tijd van de plek zelf ('off': seconden voor UTC daar; null = de tijd van dit toestel).
-// Scheelt dat met de tijd hier, dan staat het verschil erachter: "opent morgen om 9:00 uur (+4)".
+// Scheelt dat met de tijd hier, dan staat erachter hoeveel uur je erbij telt voor de tijd hier:
+// "opent morgen om 14:00 uur (+6)" in New York.
 function shopClock(off) {
   if (off == null) { const n = new Date(); return { day: (n.getDay() + 6) % 7, min: n.getHours() * 60 + n.getMinutes(), diff: '' }; }
   const n = new Date(Date.now() + off * 1000);
-  const h = (off + new Date().getTimezoneOffset() * 60) / 3600;
+  // Zoveel uur later is het hier: New York 14:00 is hier 20:00, dus (+6)
+  const h = -(off + new Date().getTimezoneOffset() * 60) / 3600;
   const diff = !h ? '' : ` (${h > 0 ? '+' : '−'}${Math.floor(Math.abs(h))}${Math.abs(h) % 1 ? ':' + String(Math.round(Math.abs(h) % 1 * 60)).padStart(2, '0') : ''})`;
   return { day: (n.getUTCDay() + 6) % 7, min: n.getUTCHours() * 60 + n.getUTCMinutes(), diff };
 }
