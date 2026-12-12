@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '311';
+const VERSION = '312';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8476,7 +8476,10 @@ function otherWay(routes, list, slower) {
     && (travelMode !== 'auto' || slower(r) <= WORSE_SLOWER || fuel(r) <= fuel(list[0]))
     && ((slower(r) <= OTHER_SLOWER && (r.time <= list[0].time + 60 || list.every(o => detour(r, o) <= DETOUR_MAX)))
       || (list.every(o => overlap(r, o) <= 1 - SIDE_DIFF) && otherSide(r, list))));
-  return ok.reduce((a, b) => (b.time < a.time ? b : a), ok[0]);
+  if (!ok.length) return undefined;
+  // Met de auto net als de voorkeur: niet alleen de snelste, ook tijd tegen zuinigheid (Linnaeusstraat–Broek
+  // in Waterland: over de Schellingwouderbrug 27 s langzamer, 1,6 km korter en 6% zuiniger dan door de A10-tunnel)
+  return travelMode === 'auto' ? preferred(ok, r => r.time) : ok.reduce((a, b) => (b.time < a.time ? b : a), ok[0]);
 }
 function shownRoutes(routes) {
   const most = (list, key) => list.reduce((a, b) => (key(b) < key(a) ? b : a), list[0]);
