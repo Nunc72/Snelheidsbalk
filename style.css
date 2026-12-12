@@ -372,6 +372,9 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .mapsearch[data-pin="start"] .pin path { fill: #2E9E4F; }
 .mapsearch[data-pin="via"] .pin path { fill: #fff; stroke: #8a8a8a; }
 .mapsearch[data-pin="via"] .pin circle { fill: #8a8a8a; }
+/* Vanaf het beginscherm, nog niks gekozen: neutraal blauw */
+.mapsearch[data-pin="look"] .pin path { fill: #1F6FE0; }
+@media (prefers-color-scheme: dark) { .mapsearch[data-pin="look"] .pin path { fill: #3D8BFF; } }
 /* Potlood in plaats van de pin: boven een punt of de route, of als je niet aan het toevoegen bent */
 .pencil { position: absolute; z-index: 2; left: 50%; top: 50%; width: 42px; height: 42px; overflow: visible; pointer-events: none; display: none;
   transform: translate(-16.67%, -83.33%); filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }

@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '313';
+const VERSION = '314';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5238,10 +5238,8 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
   const rowPick = kind === 'row' && !pois;
   $('mapsearch').classList.toggle('rowpick', rowPick);
   $('msrow').hidden = !rowPick;
-  // De pin in de kleur van die regel: vertrekpunt groen, bestemming rood, tussenstop wit
-  const rowKind = row === 0 ? 'start' : row === stops.length - 1 ? 'end' : 'via';
-  $('mapsearch').dataset.pin = rowPick ? rowKind : '';
-  if (rowPick) $('msrowdot').className = 'sdot k-' + rowKind;
+  ms.pts0 = ms.pts.length;
+  msPin();
   ensureMsMap();
   if (!msmap) return;
   // Waar de kaart begint
@@ -5704,8 +5702,21 @@ function fillShopInfo(box, p, done = () => {}) {
 }
 
 // Knoppen en hint; alleen opnieuw opbouwen als er iets verandert
+// De kleur van de pin: één regel kiezen in de kleur van die regel (vertrekpunt groen, bestemming rood,
+// tussenstop wit). Vanaf het beginscherm, zolang je nog niks hebt gekozen, blauw: dan weet je nog niet of
+// het een bestemming, een vertrekpunt of alleen rondkijken wordt. Daarna rood: de volgende bestemming.
+function msPin() {
+  const home = ms.back === 'home' || ms.back === 'text';
+  const kind = ms.kind === 'row' ? (ms.pois ? '' : home && ms.startPick ? 'look'
+    : ms.row === 0 ? 'start' : ms.row === stops.length - 1 ? 'end' : 'via')
+    : home && ms.kind === 'build' && ms.pts.length <= ms.pts0 ? 'look' : '';
+  $('mapsearch').dataset.pin = kind;
+  // Het stipje voor het adres onder de pin: dezelfde kleur (neutraal: het blauw van je eigen positie)
+  if (ms.kind === 'row' && kind) $('msrowdot').className = 'sdot k-' + (kind === 'look' ? 'start here' : kind);
+}
 function msUi(force) {
   const a = ms.action, h = ms.hover;
+  msPin();
   const key = [ms.kind, a && a.type, h.type, h.i, ms.pts.length, ms.adding, ms.front].join('|');
   msZoneHl(h.type === 'poi' ? h.i : null);
   if (key === ms.ui && !force) return;
