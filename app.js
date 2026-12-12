@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '317';
+const VERSION = '318';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5706,10 +5706,15 @@ function fillShopInfo(box, p, done = () => {}) {
 // tussenstop wit). Vanaf het beginscherm, zolang je nog niks hebt gekozen, zwart: dan weet je nog niet of
 // het een bestemming, een vertrekpunt of alleen rondkijken wordt. Daarna rood: de volgende bestemming.
 function msPin() {
-  const home = ms.back === 'home' || ms.back === 'text';
-  const kind = ms.kind === 'row' ? (ms.pois ? '' : home && ms.startPick ? 'look'
-    : ms.row === 0 ? 'start' : ms.row === stops.length - 1 ? 'end' : 'via')
-    : home && ms.kind === 'build' && ms.pts.length <= ms.pts0 ? 'look' : '';
+  const home = ms.back === 'home' || ms.back === 'text', a = ms.action;
+  // Een punt verslepen: de kleur van dat punt; een punt op de route erbij: een tussenstop;
+  // met de + vóór het vertrekpunt: het nieuwe vertrekpunt
+  const at = i => (i === 0 && !ms.prefix.length ? 'start' : i === ms.pts.length - 1 ? 'end' : 'via');
+  const kind = a ? (a.type === 'insert' ? 'via' : a.type === 'move' ? at(a.i) : '')
+    : ms.kind === 'row' ? (ms.pois ? '' : home && ms.startPick ? 'look'
+      : ms.row === 0 ? 'start' : ms.row === stops.length - 1 ? 'end' : 'via')
+    : home && ms.kind === 'build' && ms.pts.length <= ms.pts0 ? 'look'
+    : ms.adding && ms.front ? 'start' : '';
   $('mapsearch').dataset.pin = kind;
   // Het stipje voor het adres onder de pin: dezelfde kleur
   if (ms.kind === 'row' && kind) $('msrowdot').className = 'sdot k-' + kind;
