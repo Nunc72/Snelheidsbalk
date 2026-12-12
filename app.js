@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '315';
+const VERSION = '316';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5703,7 +5703,7 @@ function fillShopInfo(box, p, done = () => {}) {
 
 // Knoppen en hint; alleen opnieuw opbouwen als er iets verandert
 // De kleur van de pin: één regel kiezen in de kleur van die regel (vertrekpunt groen, bestemming rood,
-// tussenstop wit). Vanaf het beginscherm, zolang je nog niks hebt gekozen, blauw: dan weet je nog niet of
+// tussenstop wit). Vanaf het beginscherm, zolang je nog niks hebt gekozen, zwart: dan weet je nog niet of
 // het een bestemming, een vertrekpunt of alleen rondkijken wordt. Daarna rood: de volgende bestemming.
 function msPin() {
   const home = ms.back === 'home' || ms.back === 'text';
@@ -5711,8 +5711,8 @@ function msPin() {
     : ms.row === 0 ? 'start' : ms.row === stops.length - 1 ? 'end' : 'via')
     : home && ms.kind === 'build' && ms.pts.length <= ms.pts0 ? 'look' : '';
   $('mapsearch').dataset.pin = kind;
-  // Het stipje voor het adres onder de pin: dezelfde kleur (neutraal: het blauw van je eigen positie)
-  if (ms.kind === 'row' && kind) $('msrowdot').className = 'sdot k-' + (kind === 'look' ? 'start here' : kind);
+  // Het stipje voor het adres onder de pin: dezelfde kleur
+  if (ms.kind === 'row' && kind) $('msrowdot').className = 'sdot k-' + kind;
 }
 function msUi(force) {
   const a = ms.action, h = ms.hover;

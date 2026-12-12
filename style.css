@@ -189,6 +189,7 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .sdot.k-start.here { background: #1F6FE0; }
 .sdot.k-via { background: #fff; box-shadow: inset 0 0 0 3px #1F6FE0; }
 .sdot.k-end { background: #E5484D; }
+.sdot.k-look { background: #1c1c1e; }
 .sfield { flex: 1; min-width: 0; text-align: left; font-size: 16px; padding: 10px 12px; border-radius: 11px; background: #F1F0EC;
   white-space: nowrap; overflow: hidden; }
 /* Lange namen: afkappen met … binnen het veld (de tekst staat in een span; op een knop zelf werkt … niet overal) */
@@ -369,13 +370,13 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
   filter: drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
 .pin path { fill: #E5484D; stroke: #fff; stroke-width: 2; }
 .pin circle { fill: #fff; }
-/* Eén adresregel kiezen: de pin in de kleur van die regel (vertrekpunt groen, tussenstop wit met grijze rand) */
+/* Eén adresregel kiezen: de pin in de kleur van die regel (vertrekpunt groen, tussenstop wit met blauwe rand,
+   net als de stip voor die regel) */
 .mapsearch[data-pin="start"] .pin path { fill: #2E9E4F; }
-.mapsearch[data-pin="via"] .pin path { fill: #fff; stroke: #8a8a8a; }
-.mapsearch[data-pin="via"] .pin circle { fill: #8a8a8a; }
-/* Vanaf het beginscherm, nog niks gekozen: neutraal blauw */
-.mapsearch[data-pin="look"] .pin path { fill: #1F6FE0; }
-@media (prefers-color-scheme: dark) { .mapsearch[data-pin="look"] .pin path { fill: #3D8BFF; } }
+.mapsearch[data-pin="via"] .pin path { fill: #fff; stroke: #1F6FE0; }
+.mapsearch[data-pin="via"] .pin circle { fill: #1F6FE0; }
+/* Vanaf het beginscherm, nog niks gekozen: neutraal zwart, net als de pin van een gevonden plek */
+.mapsearch[data-pin="look"] .pin path { fill: #1c1c1e; }
 /* Potlood in plaats van de pin: boven een punt of de route, of als je niet aan het toevoegen bent */
 .pencil { position: absolute; z-index: 2; left: 50%; top: 50%; width: 42px; height: 42px; overflow: visible; pointer-events: none; display: none;
   transform: translate(-16.67%, -83.33%); filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
@@ -1065,6 +1066,7 @@ body:not(.planning) .plantag { display: none; }
   .pfl { background: #2c2c2e; color: #5EA0FF; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
   .msrow { background: #1c1c1e; box-shadow: 0 2px 14px rgba(0,0,0,.6); }
   .msrow b { color: #f2f2f7; }
+  .msrow .sdot.k-look { background: #f2f2f7; }
 }
 /* Eigen iconen (trein, vliegtuig) naast die uit de iconenset: even groot, in de tekstkleur */
 svg.mi { width: 1em; height: 1em; fill: currentColor; flex: none; display: inline-block; vertical-align: -0.125em; }
