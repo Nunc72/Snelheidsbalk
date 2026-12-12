@@ -79,15 +79,20 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .car.dot > div > div { display: none; }
 /* Je positie zonder navigatie: een doorschijnende blauwe druppel, zodat je een punt eronder (bijv. je bestemming) ziet */
 .car.marker { z-index: 50; }
-.car.dot { background: rgba(255,255,255,.7); }
-.car.dot > div { background: rgba(31,111,224,.55); }
+/* Glazen bolletje: donkerder blauw, half doorzichtig, licht linksboven, slagschaduw; geen witte rand */
+.car.dot { background: none; box-shadow: none !important; }
+.car.dot > div, .msdot.k-here, .tme:not(.from) {
+  width: 20px; height: 20px; border: 0; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, rgba(255,255,255,.85) 0, rgba(255,255,255,.25) 22%, rgba(255,255,255,0) 40%),
+    radial-gradient(circle at 50% 60%, rgba(31,111,224,.35) 0, rgba(18,70,150,.8) 100%);
+  box-shadow: inset 0 -2px 4px rgba(0,0,0,.3), 0 3px 6px rgba(0,0,0,.4); }
 /* Begin, tussenstops en eind als HTML boven de plekken op de zoekkaart (zoals de stippen in de kaartlaag) */
 .msdot { z-index: 40; width: 18px; height: 18px; border-radius: 50%; border: 3.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; }
 .msdot.k-start { background: #2E9E4F; }
 .msdot.k-look { background: #636366; }
 .msdot.k-end { width: 16px; height: 16px; background: #E5484D; }
 .msdot.k-via { width: 14px; height: 14px; background: #fff; border-color: #1F6FE0; }
-.msdot.k-here { z-index: 50; background: rgba(31,111,224,.55); border-color: rgba(255,255,255,.7); }
+.msdot.k-here { z-index: 50; }
 
 .card { position: absolute; left: 16px; right: 16px; z-index: 6; border-radius: 20px; background: #fff; }
 
@@ -726,7 +731,7 @@ button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1
 .tme.from { background: #636366; }
 /* Bolletjes boven de plekken; je eigen positie nog hoger */
 .tme { z-index: 40; }
-.tme:not(.from) { z-index: 50; background: rgba(31,111,224,.55); box-shadow: 0 0 0 3px rgba(255,255,255,.7), 0 1px 5px rgba(0,0,0,.3); }
+.tme:not(.from) { z-index: 50; }
 /* Tijdens live navigatie: onderbreken (pauze) in plaats van het potlood */
 .edit .ic-pause, body.livenav .edit .ic-edit { display: none; }
 body.livenav .edit .ic-pause { display: inline-block; }
@@ -945,7 +950,6 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   /* De gekozen plek op de donkere kaart: zwart met een witte rand, anders valt hij weg */
   .poimark.on { border-color: #fff; }
   .msdot.k-via { border-color: #3D8BFF; }
-  .msdot.k-here { background: rgba(61,139,255,.55); }
   .tbody .psrc { border-color: #2c2c2e; }
   .cnear { border-color: #3D8BFF; color: #3D8BFF; }
   .trows button.more { color: #5EA0FF; }

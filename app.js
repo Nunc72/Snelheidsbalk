@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '320';
+const VERSION = '321';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4723,10 +4723,10 @@ function endsPaint(dark, start = 13, end = 10, via = 9, width = 4) {
   const blue = dark ? '#3D8BFF' : '#1F6FE0';
   // look: een plek die nog van alles kan worden (vertrek, bestemming of rondkijken): donkergrijs.
   // here: je eigen positie als doorschijnende blauwe druppel, zodat je een punt eronder nog ziet.
-  return { 'circle-radius': ['match', ['get', 'kind'], ['start', 'here', 'look'], start, 'via', via, 'ghost', via, end], 'circle-stroke-width': width,
+  return { 'circle-radius': ['match', ['get', 'kind'], ['start', 'here', 'look'], start, 'via', via, 'ghost', via, end], 'circle-stroke-width': ['match', ['get', 'kind'], 'here', 0, width],
     'circle-stroke-color': ['match', ['get', 'kind'], 'via', blue, 'ghost', '#A9B4C2', '#ffffff'],
-    'circle-color': ['match', ['get', 'kind'], 'start', '#2E9E4F', 'here', blue, 'look', '#636366', 'via', '#ffffff', 'ghost', '#ffffff', '#E5484D'],
-    'circle-opacity': ['match', ['get', 'kind'], 'ghost', 0.7, 'here', 0.55, 1], 'circle-stroke-opacity': ['match', ['get', 'kind'], 'ghost', 0.8, 'here', 0.7, 1] };
+    'circle-color': ['match', ['get', 'kind'], 'start', '#2E9E4F', 'here', '#1F6FE0', 'look', '#636366', 'via', '#ffffff', 'ghost', '#ffffff', '#E5484D'],
+    'circle-opacity': ['match', ['get', 'kind'], 'ghost', 0.7, 'here', 0.75, 1], 'circle-stroke-opacity': ['match', ['get', 'kind'], 'ghost', 0.8, 'here', 0.7, 1] };
 }
 
 function renderStops(fresh = -1) {
@@ -5478,12 +5478,14 @@ function msDraw() {
   if (me && !ms.pts.some(p => p.here)) fc.features.push(pointFeature(ll(me), 'here'));
   // Met plekken op de kaart (HTML) moeten de bolletjes daarboven: dan ook als HTML
   (ms.dots || []).forEach(m => m.remove());
-  ms.dots = ms.pois ? fc.features.map(f => {
+  // Je eigen positie altijd als HTML: een glazen bolletje (dat kan de kaartlaag niet)
+  const html = f => ms.pois || f.properties.kind === 'here';
+  ms.dots = fc.features.filter(html).map(f => {
     const el = document.createElement('div');
     el.className = 'msdot k-' + f.properties.kind;
     return new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(msmap);
-  }) : null;
-  msmap.getSource('pts').setData(ms.pois ? EMPTY_FC : fc);
+  });
+  msmap.getSource('pts').setData({ type: 'FeatureCollection', features: fc.features.filter(f => !html(f)) });
   msMove(true);
 }
 
