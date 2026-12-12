@@ -11,7 +11,7 @@ body {
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
 [hidden] { display: none !important; }
 
-#map { position: absolute; inset: 0; -webkit-touch-callout: none; }
+#map { position: absolute; inset: 0; isolation: isolate; -webkit-touch-callout: none; }
 
 /* Snelheidsbalk: 15% van de schermhoogte */
 .bar {

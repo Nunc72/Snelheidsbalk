@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '310';
+const VERSION = '311';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -633,6 +633,9 @@ const EMPTY_FC = { type: 'FeatureCollection', features: [] };
 const PUBLIC_NL = { place_of_worship: 'Kerk', museum: 'Museum', town_hall: 'Openbaar gebouw', library: 'Bibliotheek', theatre: 'Theater',
   cinema: 'Bioscoop', art_gallery: 'Galerie', hospital: 'Ziekenhuis', college: 'Hogeschool', school: 'School', police: 'Politie',
   fire_station: 'Brandweer', post: 'Postkantoor', castle: 'Kasteel' };
+const PUBLIC_ICON = { place_of_worship: 'ti-building-church', museum: 'ti-building-bank', town_hall: 'ti-building', library: 'ti-books',
+  theatre: 'ti-masks-theater', cinema: 'ti-movie', art_gallery: 'ti-palette', hospital: 'ti-building-hospital', college: 'ti-school',
+  school: 'ti-school', police: 'ti-shield', fire_station: 'ti-flame', post: 'ti-mail', castle: 'ti-building-castle' };
 // Publieke gebouwen met een naam in de kaartdelen die geladen zijn: daar kun je ook op zoeken
 let publicPlaces = [];
 
@@ -654,7 +657,7 @@ function findPublicBuildings(m) {
   if (m === map) {
     const seen = new Set();
     publicPlaces = pois.filter(q => q.name && !seen.has(q.name + q.c[0].toFixed(3)) && seen.add(q.name + q.c[0].toFixed(3)))
-      .map(q => ({ name: q.name, lon: q.c[0], lat: q.c[1], kind: PUBLIC_NL[q.cls] || 'Openbaar gebouw' }));
+      .map(q => ({ name: q.name, lon: q.c[0], lat: q.c[1], kind: PUBLIC_NL[q.cls] || 'Openbaar gebouw', icon: PUBLIC_ICON[q.cls] || 'ti-building' }));
   }
   const out = [];
   if (pois.length) {
@@ -3406,6 +3409,8 @@ function searchFocus() {
   return { lat: c.lat, lon: c.lng };
 }
 function focusParams(params) {
+  // Namen zoals ze ter plekke heten (Museumplein), niet in de taal van de telefoon (Museum Square)
+  params.set('lang', 'default');
   const at = searchFocus();
   params.set('lat', at.lat.toFixed(5));
   params.set('lon', at.lon.toFixed(5));
@@ -3510,11 +3515,14 @@ async function search() {
   firstRecent = recents[0] || null;
   firstResult = null;
   ul.innerHTML = '';
+  // Recente bestemmingen die passen: onder een eigen kopje, zodat duidelijk is waarom ze bovenaan staan
+  if (recents.length) ul.appendChild(sectHead('Recent'));
   for (const d of recents) ul.appendChild(recentItem(d));
   if (q.length < 3) return;
   const known = new Set(recents.map(d => d.name));
+  // Publieke gebouwen van de kaart: meteen (met icoon), straks bij de resultaten
   const local = publicMatches(v).filter(d => !known.has(d.name));
-  for (const d of local) ul.appendChild(publicItem(d));
+  for (const d of local) { const li = publicItem(d); li.dataset.prov = '1'; ul.appendChild(li); }
   const params = new URLSearchParams({ q, limit: '12' });
   focusParams(params);
   const airports = airportMatches(v).catch(() => []);
@@ -3570,8 +3578,8 @@ async function search() {
         && fold(describe(features[0].properties).title) === fold(v.trim());
       const top = exact ? [features.shift()] : [];
       const names = new Set(found.map(f => { const { title, sub } = describe(f.properties); return [title, sub].filter(Boolean).join(', '); }));
-      ul.replaceChildren(...top.map(item), ...found.map(airportItem), ...recents.filter(d => !names.has(d.name)).map(d => recentItem(d)),
-        ...local.map(publicItem));
+      const rec = recents.filter(d => !names.has(d.name));
+      ul.replaceChildren(...top.map(item), ...found.map(airportItem), ...(rec.length ? [sectHead('Recent')] : []), ...rec.map(d => recentItem(d)));
       firstRecent = null;
       firstResult = top[0] || found[0];
     }
@@ -3579,7 +3587,11 @@ async function search() {
     // Stations boven de andere resultaten; een plaats met precies de getypte naam blijft bovenaan,
     // daaronder de buitenlandse stad met die naam in onze taal (Bergen: eerst Bergen NH, dan Mons)
     const city = features[0] && isPlace(features[0]) ? [features.shift()] : [];
-    for (const f of [...city, ...exos, ...nearFirst([...trains, ...features], q)]) ul.appendChild(f.station ? iconItem(f, 'mi-station') : item(f));
+    // Zonder kopje Resultaten (maar één resultaat) en wel recente erboven: toch een kopje
+    if (recents.length && !ul.querySelector('.sect.link') && (features.length + local.length + found.length + trains.length + exos.length + city.length)) ul.appendChild(sectHead('Resultaten'));
+    for (const f of [...city, ...exos]) ul.appendChild(item(f));
+    for (const d of local) ul.appendChild(publicItem(d));
+    for (const f of nearFirst([...trains, ...features], q)) ul.appendChild(f.station ? iconItem(f, 'mi-station') : item(f));
   } catch (e) {
     full = true;
     if (seq !== searchSeq) return;
@@ -3590,6 +3602,13 @@ async function search() {
   }
 }
 
+function sectHead(text) {
+  const li = document.createElement('li');
+  li.className = 'sect';
+  li.innerHTML = '<span class="st"></span>';
+  li.firstChild.textContent = text;
+  return li;
+}
 // Toon op kaart: de gevonden plekken genummerd op de kaart; met de pin erop en ✓ kies je er een
 function resultsMapLink(features) {
   const at = ll(searchFocus());
@@ -4530,7 +4549,8 @@ function publicMatches(v) {
 }
 function publicItem(d) {
   const li = document.createElement('li');
-  li.innerHTML = '<div class="r1"></div><div class="r2"></div>';
+  li.className = 'recent airport';
+  li.innerHTML = `<div class="row">${iconHtml(d.icon || 'ti-building')}<div class="rtext"><div class="r1"></div><div class="r2"></div></div></div>`;
   li.querySelector('.r1').textContent = d.name;
   li.querySelector('.r2').textContent = d.kind;
   li.addEventListener('click', () => choose(d.feature));
@@ -4636,14 +4656,15 @@ const isStationF = f => f.properties.osm_key === 'railway' && ['station', 'halt'
 const isPoiF = f => !!f.properties && !!f.properties.name && POI_KEYS.has(f.properties.osm_key);
 const poiIcon = f => SHOP_ICON[f.properties.osm_value] || 'ti-building-store';
 const isAirportF = f => f.properties.osm_key === 'aeroway' && f.properties.osm_value === 'aerodrome';
+// Een stad, dorp of wijk zelf (geen adres erin): het plaats-icoon
+const PLACE_KINDS = new Set(['city', 'town', 'village', 'hamlet', 'municipality', 'borough', 'suburb', 'quarter', 'neighbourhood', 'island', 'isolated_dwelling']);
+const isTownF = f => !!f.properties && !f.properties.housenumber && !f.properties.street
+  && (f.exo || (f.properties.osm_key === 'place' && PLACE_KINDS.has(f.properties.osm_value))
+    || (f.properties.osm_key === 'boundary' && f.properties.osm_value === 'administrative'));
 function plainItem(f) {
-  const { title, sub } = describe(f.properties);
-  const li = document.createElement('li');
-  li.innerHTML = `<div class="r1"></div><div class="r2"></div>`;
-  li.querySelector('.r1').textContent = title;
-  li.querySelector('.r2').textContent = sub;
-  li.addEventListener('click', () => choose(f));
-  return li;
+  // Alles met een icoon vooraan, zodat de lijst recht onder elkaar staat: een plaats het plaats-icoon,
+  // een adres of straat de speld
+  return iconItem(f, isTownF(f) ? 'ti-building-community' : 'ti-map-pin');
 }
 function iconItem(f, icon) {
   const { title, sub } = describe(f.properties);
@@ -4804,7 +4825,7 @@ function drawAltTags() {
   if (!routes || routes.length < 2) return;
   const fuels = routes.map(fuel);
   const auto = travelMode === 'auto';
-  const fast = routes.reduce((a, r, i) => (r.time < routes[a].time ? i : a), 0);
+  const fast = routes.reduce((a, r, i) => (withJams(r) < withJams(routes[a]) ? i : a), 0);
   const eco = fuels.indexOf(Math.min(...fuels));
   // Onder de 1% met één decimaal, zodat er nooit 0% staat
   const pctText = v => (v < 1 ? v.toFixed(1).replace('.', ',') : String(Math.round(v)));
@@ -4917,6 +4938,7 @@ function selectAlt(i) {
   d.coords = d.routes[i].shape;
   previewNav = d.routes[i];
   plan.altPicked = true;
+  d.userSel = true;
   drawPreview();
   previewSummary(d.note, previewNav.time, previewNav.total);
   previewWx();
@@ -8112,6 +8134,7 @@ async function previewJams() {
   if (state.nav && d.routes.includes(state.nav)) drawNavJams();
   // Het overzicht alleen bijwerken als het nog openstaat met deze routes
   if (seq !== previewJamSeq || d !== previewData || !previewNav) return;
+  repickPreview();
   drawPreview();
   previewSummary(d.note, previewNav.time, previewNav.total);
 }
@@ -8146,6 +8169,7 @@ function toggleJams() {
     d.jamFail = false;
     for (const r of d.routes) navJams.delete(r);
     drawNavJams();
+    repickPreview();
     drawPreview();
   }
   if (previewNav) previewSummary(d.note, previewNav.time, previewNav.total);
@@ -8407,16 +8431,35 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
   if (!data.trip && ex.length) { delete body.exclude_locations; data = await post(body); }
   if (!data.trip) throw new Error(data.error || 'Geen route gevonden');
   let trips = [data.trip, ...(data.alternates || []).map(a => a.trip)];
+  if (mode === 'auto') trips.forEach(slowFloor);
   // Met tussenstops: alternatieven voor de langste etappe, de rest van de route blijft gelijk
   if (alternates && pts.length > 2) trips = [data.trip, ...await legAlternates(data.trip, pts, alternates, mode, opts)];
   return trips.map(t => Object.assign(navFromTrip(t, mode, pts.slice(1).filter(p => !p.through && !p.via)), opts && { opts }));
 }
 
+// Onverharde wegen en bergpaadjes rekent de routedienst met de auto soms op 5 km/u (2,9 km in 26 minuten,
+// langzamer dan de fiets). Per stuk van minstens 150 m daarom niet langzamer dan 15 km/u.
+const SLOW_FLOOR = 15;
+function slowFloor(trip) {
+  let all = 0;
+  for (const leg of trip.legs) {
+    let cut = 0;
+    for (const m of leg.maneuvers) {
+      if (!(m.length >= 0.15) || !m.time) continue;
+      const min = m.length / SLOW_FLOOR * 3600;
+      if (m.time > min) { cut += m.time - min; m.time = min; }
+    }
+    leg.summary.time -= cut;
+    all += cut;
+  }
+  trip.summary.time -= all;
+}
+
 // Welke routes je te zien krijgt, de gekozen route eerst.
 // Auto: de snelste en de zuinigste (van de routes die hooguit 20% langzamer zijn). Allebei als de
 // snelste meer dan 2 minuten sneller is en ze voor minstens 30% over andere wegen gaan; anders alleen de
-// voorkeur. Voorkeur (blauw): de zuinigste als hij hooguit 10% langzamer is en minstens half zoveel
-// procent zuiniger als langzamer (4% langzamer, dan minstens 2% zuiniger); anders de snelste.
+// voorkeur. Voorkeur (blauw): zie preferred (hooguit 10% langzamer en minstens half zoveel procent
+// zuiniger als langzamer; de route met de meeste winst, met files mee zodra die bekend zijn).
 // Daarbij zo mogelijk een andere weg: de snelste van de rest die voor minstens 35% over andere
 // wegen gaat dan alle getoonde, hooguit 20% langzamer is dan de snelste en geen omweg maakt (waar
 // hij afwijkt hooguit 25% langer dan het stuk dat hij vervangt; Vall del Bac–Barcelona langs
@@ -8450,7 +8493,7 @@ function shownRoutes(routes) {
   const saving = r => 1 - f.get(r) / f.get(fast), slower = r => r.time / fast.time - 1;
   // De zuinigste van de routes die hooguit 20% langzamer zijn
   const eco = most(routes.filter(r => slower(r) <= ECO_SLOWER), r => f.get(r));
-  const pick = eco !== fast && slower(eco) <= PICK_SLOWER && saving(eco) >= PICK_RATIO * slower(eco) ? eco : fast;
+  const pick = preferred(routes, r => r.time, f);
   // Bijna dezelfde route (70% dezelfde wegen) of nauwelijks zuiniger: alleen de voorkeur
   const both = eco !== fast && eco.time - fast.time > ECO_GAP
     && saving(eco) >= 0.005 && overlap(eco, fast) < SAME_WAY;
@@ -8458,6 +8501,30 @@ function shownRoutes(routes) {
   const other = otherWay(routes, list, slower);
   if (other) { other.otherWay = true; list.push(other); }
   return list;
+}
+
+// De voorkeur: van de routes die hooguit 10% langzamer zijn dan de snelste en minstens half zoveel procent
+// zuiniger als langzamer, de route met de meeste winst (procent zuiniger min procent langzamer). Dus niet
+// alleen de allerzuinigste: New York–Cortlandt, 1 minuut langzamer en 4% zuiniger wint van de snelste.
+// timeOf: met files mee als die bekend zijn.
+function preferred(routes, timeOf, f = new Map(routes.map(r => [r, fuel(r)]))) {
+  const fast = routes.reduce((a, b) => (timeOf(b) < timeOf(a) ? b : a), routes[0]);
+  const slower = r => timeOf(r) / timeOf(fast) - 1, saving = r => 1 - f.get(r) / f.get(fast);
+  const ok = routes.filter(r => slower(r) <= PICK_SLOWER && saving(r) >= PICK_RATIO * slower(r));
+  return ok.reduce((a, b) => (saving(b) - slower(b) > saving(a) - slower(a) + 1e-9 ? b : a), fast);
+}
+const withJams = r => r.time + (jamsOf(r) ? jamSec(jamsOf(r), 0, Infinity) : 0);
+// Files bekend (of weer uit): opnieuw de voorkeur kiezen, tenzij je zelf al een route hebt gekozen
+function repickPreview() {
+  const d = previewData;
+  if (!d || !d.routes || d.routes.length < 2 || d.userSel || travelMode !== 'auto') return;
+  const i = d.routes.indexOf(preferred(d.routes, withJams));
+  if (i < 0 || i === d.sel) return;
+  d.sel = i;
+  d.coords = d.routes[i].shape;
+  previewNav = d.routes[i];
+  previewWx();
+  syncStopBtn();
 }
 
 async function legAlternates(trip, pts, alternates, mode, opts) {
@@ -8745,7 +8812,17 @@ async function reroute() {
   try {
     // Langs de punten van de gekozen andere weg die nog voor je liggen
     const ahead = n.legIdx === 0 ? (n.via || []).filter(v => v.at > (n.along || 0) + 300) : [];
-    const [nav] = await fetchRoutes([hereNow(), ...ahead, ...n.legStops.slice(n.legIdx)], 0, n.mode, n.opts);
+    const pts = [hereNow(), ...ahead, ...n.legStops.slice(n.legIdx)];
+    // Met de auto dezelfde keuze als in het overzicht: ook de varianten die de afstand meewegen, en dan de
+    // voorkeur (snel én zuinig). Alleen de gewone route van de routedienst ging vanuit Landsmeer naar de
+    // Linnaeusstraat weer over Zeeburgereiland (15,7 km) in plaats van door de IJtunnel (12,3 km, even snel).
+    let nav;
+    if (n.mode === 'auto') {
+      const tries = [null, ...SHORT].map(o => fetchRoutes(pts, 0, 'auto', o).catch(() => []));
+      const list = distinctRoutes((await Promise.all(tries)).flat());
+      if (!list.length) throw new Error('geen route');
+      nav = preferred(list, r => r.time);
+    } else [nav] = await fetchRoutes(pts, 0, n.mode, n.opts);
     if (state.nav !== n) return;
     if (ahead.length) withVia(nav, ahead);
     nav.jams = n.jams;
