@@ -170,7 +170,8 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .lookbig { background: #1F6FE0; }
 .lookpin { width: 30px; height: 40px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35)); }
 .lookpin svg { width: 30px; height: 40px; display: block; }
-.lookpin path { fill: #E5484D; stroke: #fff; stroke-width: 2; }
+/* Gevonden plek: zwart, want het kan nog een vertrekpunt, bestemming of alleen rondkijken worden */
+.lookpin path { fill: #1c1c1e; stroke: #fff; stroke-width: 2; }
 .lookpin circle { fill: #fff; }
 .viewbig { background: #1F6FE0; }
 .addbig { background: #F1F0EC; color: #3a3a3c; }
@@ -438,7 +439,7 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 /* Gevonden plek: een ingevuld veld, tik erop om opnieuw te zoeken */
 .foundfield { display: flex; align-items: center; background: #F1F0EC; border-radius: 12px; margin: 0 0 10px; }
 .foundtxt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 12px 4px 12px 14px; font-size: 18px; text-align: left; }
-.foundtxt .ti { font-size: 22px; color: #E5484D; flex: none; }
+.foundtxt .ti { font-size: 22px; color: inherit; flex: none; }
 .foundtxt span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .foundfield #foundx { width: 44px; height: 44px; flex: none; }
 /* Gevonden plek: links blauw Hier vandaan, rechts groen Hier naartoe */
