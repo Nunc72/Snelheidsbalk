@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '319';
+const VERSION = '320';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1542,6 +1542,17 @@ function drawRouteEnds() {
   src.setData(stopPoints([state.navStart || n.shape[0], ...vias, n.shape[n.shape.length - 1]]));
 }
 
+// De bolletjes (begin, tussenstops, eind) altijd bovenop de kaart: een laag die later
+// bovenop komt (verkeer, wandelroutes) schuift eronder
+const DOT_LAYERS = ['route-ends', 'concept-ends', 'pends', 'pts'];
+{
+  const add = map.addLayer.bind(map);
+  map.addLayer = (layer, before) => {
+    const r = add(layer, before);
+    if (!before && !DOT_LAYERS.includes(layer.id)) for (const id of DOT_LAYERS) if (map.getLayer(id)) map.moveLayer(id);
+    return r;
+  };
+}
 map.on('style.load', () => {
   addClosureLayer(map);
   addZoneLayers(map);
@@ -4710,10 +4721,12 @@ function stopPoints(pts) {
 }
 function endsPaint(dark, start = 13, end = 10, via = 9, width = 4) {
   const blue = dark ? '#3D8BFF' : '#1F6FE0';
-  return { 'circle-radius': ['match', ['get', 'kind'], ['start', 'here'], start, 'via', via, 'ghost', via, end], 'circle-stroke-width': width,
+  // look: een plek die nog van alles kan worden (vertrek, bestemming of rondkijken): donkergrijs.
+  // here: je eigen positie als doorschijnende blauwe druppel, zodat je een punt eronder nog ziet.
+  return { 'circle-radius': ['match', ['get', 'kind'], ['start', 'here', 'look'], start, 'via', via, 'ghost', via, end], 'circle-stroke-width': width,
     'circle-stroke-color': ['match', ['get', 'kind'], 'via', blue, 'ghost', '#A9B4C2', '#ffffff'],
-    'circle-color': ['match', ['get', 'kind'], 'start', '#2E9E4F', 'here', blue, 'via', '#ffffff', 'ghost', '#ffffff', '#E5484D'],
-    'circle-opacity': ['match', ['get', 'kind'], 'ghost', 0.7, 1], 'circle-stroke-opacity': ['match', ['get', 'kind'], 'ghost', 0.8, 1] };
+    'circle-color': ['match', ['get', 'kind'], 'start', '#2E9E4F', 'here', blue, 'look', '#636366', 'via', '#ffffff', 'ghost', '#ffffff', '#E5484D'],
+    'circle-opacity': ['match', ['get', 'kind'], 'ghost', 0.7, 'here', 0.55, 1], 'circle-stroke-opacity': ['match', ['get', 'kind'], 'ghost', 0.8, 'here', 0.7, 1] };
 }
 
 function renderStops(fresh = -1) {
@@ -5372,6 +5385,8 @@ function leaveMsMap(stay) {
   const sv = ms.saved;
   ms.pois = null;
   msMarkers();
+  (ms.dots || []).forEach(m => m.remove());
+  ms.dots = null;
   for (const id of MS_LAYERS) if (map.getLayer(id)) map.removeLayer(id);
   for (const id of MS_SOURCES) if (map.getSource(id)) map.removeSource(id);
   map.setMaxPitch(sv.maxPitch);
@@ -5455,10 +5470,20 @@ function msDraw() {
     features: [...oldLegs].filter(i => ms.legs[i]).map(i => lineFeature(ms.legs[i])) });
   const fc = stopPoints(ms.pts);
   if (a && a.type === 'move') fc.features[a.i].properties.kind = 'ghost';
+  // De plek waarvandaan je kiest (Nabij vanaf het beginscherm) is nog niks: grijs
+  const f0 = ms.kind === 'row' && ms.startPick && fc.features[ms.row];
+  if (f0 && f0.properties.kind !== 'here') f0.properties.kind = 'look';
   // Je eigen positie altijd als blauwe stip, ook als die (nog) geen adresregel is
   const me = hereNow();
-  if (me && !ms.pts.some(p => p.here)) fc.features.unshift(pointFeature(ll(me), 'here'));
-  msmap.getSource('pts').setData(fc);
+  if (me && !ms.pts.some(p => p.here)) fc.features.push(pointFeature(ll(me), 'here'));
+  // Met plekken op de kaart (HTML) moeten de bolletjes daarboven: dan ook als HTML
+  (ms.dots || []).forEach(m => m.remove());
+  ms.dots = ms.pois ? fc.features.map(f => {
+    const el = document.createElement('div');
+    el.className = 'msdot k-' + f.properties.kind;
+    return new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(msmap);
+  }) : null;
+  msmap.getSource('pts').setData(ms.pois ? EMPTY_FC : fc);
   msMove(true);
 }
 
@@ -5711,7 +5736,7 @@ function msPin() {
   // met de + vóór het vertrekpunt: het nieuwe vertrekpunt
   const at = i => (i === 0 && !ms.prefix.length ? 'start' : i === ms.pts.length - 1 ? 'end' : 'via');
   const kind = a ? (a.type === 'insert' ? 'via' : a.type === 'move' ? at(a.i) : '')
-    : ms.kind === 'row' ? (ms.pois ? '' : home && ms.startPick ? 'look'
+    : ms.kind === 'row' ? ((home || ms.pois) && ms.startPick ? 'look'
       : ms.row === 0 ? 'start' : ms.row === stops.length - 1 ? 'end' : 'via')
     : home && ms.kind === 'build' && ms.pts.length <= ms.pts0 ? 'look'
     : ms.adding && ms.front ? 'start' : '';

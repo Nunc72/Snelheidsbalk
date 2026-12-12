@@ -77,6 +77,17 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .car.dot { width: 24px; height: 24px; }
 .car.dot > div { width: 17px; height: 17px; transform: none !important; }
 .car.dot > div > div { display: none; }
+/* Je positie zonder navigatie: een doorschijnende blauwe druppel, zodat je een punt eronder (bijv. je bestemming) ziet */
+.car.marker { z-index: 50; }
+.car.dot { background: rgba(255,255,255,.7); }
+.car.dot > div { background: rgba(31,111,224,.55); }
+/* Begin, tussenstops en eind als HTML boven de plekken op de zoekkaart (zoals de stippen in de kaartlaag) */
+.msdot { z-index: 40; width: 18px; height: 18px; border-radius: 50%; border: 3.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; }
+.msdot.k-start { background: #2E9E4F; }
+.msdot.k-look { background: #636366; }
+.msdot.k-end { width: 16px; height: 16px; background: #E5484D; }
+.msdot.k-via { width: 14px; height: 14px; background: #fff; border-color: #1F6FE0; }
+.msdot.k-here { z-index: 50; background: rgba(31,111,224,.55); border-color: rgba(255,255,255,.7); }
 
 .card { position: absolute; left: 16px; right: 16px; z-index: 6; border-radius: 20px; background: #fff; }
 
@@ -171,7 +182,7 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .lookpin { width: 30px; height: 40px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35)); }
 .lookpin svg { width: 30px; height: 40px; display: block; }
 /* Gevonden plek: grijs, want het kan nog een vertrekpunt, bestemming of alleen rondkijken worden */
-.lookpin path { fill: #8a8a8a; stroke: #fff; stroke-width: 2; }
+.lookpin path { fill: #636366; stroke: #fff; stroke-width: 2; }
 .lookpin circle { fill: #fff; }
 .viewbig { background: #1F6FE0; }
 .addbig { background: #F1F0EC; color: #3a3a3c; }
@@ -189,7 +200,7 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .sdot.k-start.here { background: #1F6FE0; }
 .sdot.k-via { background: #fff; box-shadow: inset 0 0 0 3px #1F6FE0; }
 .sdot.k-end { background: #E5484D; }
-.sdot.k-look { background: #8a8a8a; }
+.sdot.k-look { background: #636366; }
 .sfield { flex: 1; min-width: 0; text-align: left; font-size: 16px; padding: 10px 12px; border-radius: 11px; background: #F1F0EC;
   white-space: nowrap; overflow: hidden; }
 /* Lange namen: afkappen met … binnen het veld (de tekst staat in een span; op een knop zelf werkt … niet overal) */
@@ -260,7 +271,7 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 /* Plekken uit In de buurt op de kaart, genummerd */
 .poimark { width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #1c1c1e; border: 2.5px solid #1c1c1e;
   font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
-.poimark.on { z-index: 30 !important; background: #1c1c1e; border-color: #1c1c1e; color: #fff; }
+.poimark.on { z-index: 30 !important; background: #636366; border-color: #636366; color: #fff; }
 /* Winkels: het icoon van de soort in plaats van een nummer; de gekozen zwart (negatief), de andere vager */
 .poimark.poiicon { width: 30px; height: 30px; }
 .poimark.poiicon .ti { font-size: 16px; }
@@ -376,7 +387,7 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .mapsearch[data-pin="via"] .pin path { fill: #fff; stroke: #1F6FE0; }
 .mapsearch[data-pin="via"] .pin circle { fill: #1F6FE0; }
 /* Vanaf het beginscherm, nog niks gekozen: neutraal grijs, net als de pin van een gevonden plek */
-.mapsearch[data-pin="look"] .pin path { fill: #8a8a8a; }
+.mapsearch[data-pin="look"] .pin path { fill: #636366; }
 /* Potlood in plaats van de pin: boven een punt of de route, of als je niet aan het toevoegen bent */
 .pencil { position: absolute; z-index: 2; left: 50%; top: 50%; width: 42px; height: 42px; overflow: visible; pointer-events: none; display: none;
   transform: translate(-16.67%, -83.33%); filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
@@ -440,7 +451,7 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 /* Gevonden plek: een ingevuld veld, tik erop om opnieuw te zoeken */
 .foundfield { display: flex; align-items: center; background: #F1F0EC; border-radius: 12px; margin: 0 0 10px; }
 .foundtxt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 12px 4px 12px 14px; font-size: 18px; text-align: left; }
-.foundtxt .ti { font-size: 22px; color: #8a8a8a; flex: none; }
+.foundtxt .ti { font-size: 22px; color: #636366; flex: none; }
 .foundtxt span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .foundfield #foundx { width: 44px; height: 44px; flex: none; }
 /* Gevonden plek: links blauw Hier vandaan, rechts groen Hier naartoe */
@@ -712,7 +723,10 @@ button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1
 .tnear .ti { font-size: 16px; }
 .tme { width: 14px; height: 14px; border-radius: 50%; background: #1F6FE0; box-shadow: 0 0 0 3px #fff, 0 1px 5px rgba(0,0,0,.3); }
 /* Een ander vertrekpunt dan je live locatie: groen, net als het vertrekpunt van een route */
-.tme.from { background: #2E9E4F; }
+.tme.from { background: #636366; }
+/* Bolletjes boven de plekken; je eigen positie nog hoger */
+.tme { z-index: 40; }
+.tme:not(.from) { z-index: 50; background: rgba(31,111,224,.55); box-shadow: 0 0 0 3px rgba(255,255,255,.7), 0 1px 5px rgba(0,0,0,.3); }
 /* Tijdens live navigatie: onderbreken (pauze) in plaats van het potlood */
 .edit .ic-pause, body.livenav .edit .ic-edit { display: none; }
 body.livenav .edit .ic-pause { display: inline-block; }
@@ -930,6 +944,8 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .ncard .paddr .ti { color: #8e8e93; }
   /* De gekozen plek op de donkere kaart: zwart met een witte rand, anders valt hij weg */
   .poimark.on { border-color: #fff; }
+  .msdot.k-via { border-color: #3D8BFF; }
+  .msdot.k-here { background: rgba(61,139,255,.55); }
   .tbody .psrc { border-color: #2c2c2e; }
   .cnear { border-color: #3D8BFF; color: #3D8BFF; }
   .trows button.more { color: #5EA0FF; }
