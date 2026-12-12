@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '312';
+const VERSION = '313';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4702,16 +4702,17 @@ function submitSearch() {
 let previewNav = null, previewSeq = 0, previewData = null;
 
 const pointFeature = (pt, kind) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: pt }, properties: { kind } });
-// Begin blauw, tussenstops wit met blauwe rand, eind rood
+// Begin groen (je eigen positie blauw, zoals je stip), tussenstops wit met blauwe rand, eind rood:
+// dezelfde kleuren als de stippen voor de adresregels
 function stopPoints(pts) {
   return { type: 'FeatureCollection', features: pts.map((p, i) => pointFeature(Array.isArray(p) ? p : [p.lon, p.lat],
-    i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'via')) };
+    i === 0 ? (p.here ? 'here' : 'start') : i === pts.length - 1 ? 'end' : 'via')) };
 }
 function endsPaint(dark, start = 13, end = 10, via = 9, width = 4) {
   const blue = dark ? '#3D8BFF' : '#1F6FE0';
-  return { 'circle-radius': ['match', ['get', 'kind'], 'start', start, 'via', via, 'ghost', via, end], 'circle-stroke-width': width,
+  return { 'circle-radius': ['match', ['get', 'kind'], ['start', 'here'], start, 'via', via, 'ghost', via, end], 'circle-stroke-width': width,
     'circle-stroke-color': ['match', ['get', 'kind'], 'via', blue, 'ghost', '#A9B4C2', '#ffffff'],
-    'circle-color': ['match', ['get', 'kind'], 'start', blue, 'via', '#ffffff', 'ghost', '#ffffff', '#E5484D'],
+    'circle-color': ['match', ['get', 'kind'], 'start', '#2E9E4F', 'here', blue, 'via', '#ffffff', 'ghost', '#ffffff', '#E5484D'],
     'circle-opacity': ['match', ['get', 'kind'], 'ghost', 0.7, 1], 'circle-stroke-opacity': ['match', ['get', 'kind'], 'ghost', 0.8, 1] };
 }
 
@@ -5237,7 +5238,10 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
   const rowPick = kind === 'row' && !pois;
   $('mapsearch').classList.toggle('rowpick', rowPick);
   $('msrow').hidden = !rowPick;
-  if (rowPick) $('msrowdot').className = 'sdot k-' + (row === 0 ? 'start' : row === stops.length - 1 ? 'end' : 'via');
+  // De pin in de kleur van die regel: vertrekpunt groen, bestemming rood, tussenstop wit
+  const rowKind = row === 0 ? 'start' : row === stops.length - 1 ? 'end' : 'via';
+  $('mapsearch').dataset.pin = rowPick ? rowKind : '';
+  if (rowPick) $('msrowdot').className = 'sdot k-' + rowKind;
   ensureMsMap();
   if (!msmap) return;
   // Waar de kaart begint

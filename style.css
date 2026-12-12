@@ -368,6 +368,10 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
   filter: drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
 .pin path { fill: #E5484D; stroke: #fff; stroke-width: 2; }
 .pin circle { fill: #fff; }
+/* Eén adresregel kiezen: de pin in de kleur van die regel (vertrekpunt groen, tussenstop wit met grijze rand) */
+.mapsearch[data-pin="start"] .pin path { fill: #2E9E4F; }
+.mapsearch[data-pin="via"] .pin path { fill: #fff; stroke: #8a8a8a; }
+.mapsearch[data-pin="via"] .pin circle { fill: #8a8a8a; }
 /* Potlood in plaats van de pin: boven een punt of de route, of als je niet aan het toevoegen bent */
 .pencil { position: absolute; z-index: 2; left: 50%; top: 50%; width: 42px; height: 42px; overflow: visible; pointer-events: none; display: none;
   transform: translate(-16.67%, -83.33%); filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
