@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '318';
+const VERSION = '319';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5703,7 +5703,7 @@ function fillShopInfo(box, p, done = () => {}) {
 
 // Knoppen en hint; alleen opnieuw opbouwen als er iets verandert
 // De kleur van de pin: één regel kiezen in de kleur van die regel (vertrekpunt groen, bestemming rood,
-// tussenstop wit). Vanaf het beginscherm, zolang je nog niks hebt gekozen, zwart: dan weet je nog niet of
+// tussenstop wit). Vanaf het beginscherm, zolang je nog niks hebt gekozen, grijs: dan weet je nog niet of
 // het een bestemming, een vertrekpunt of alleen rondkijken wordt. Daarna rood: de volgende bestemming.
 function msPin() {
   const home = ms.back === 'home' || ms.back === 'text', a = ms.action;

@@ -170,8 +170,8 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .lookbig { background: #1F6FE0; }
 .lookpin { width: 30px; height: 40px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35)); }
 .lookpin svg { width: 30px; height: 40px; display: block; }
-/* Gevonden plek: zwart, want het kan nog een vertrekpunt, bestemming of alleen rondkijken worden */
-.lookpin path { fill: #1c1c1e; stroke: #fff; stroke-width: 2; }
+/* Gevonden plek: grijs, want het kan nog een vertrekpunt, bestemming of alleen rondkijken worden */
+.lookpin path { fill: #8a8a8a; stroke: #fff; stroke-width: 2; }
 .lookpin circle { fill: #fff; }
 .viewbig { background: #1F6FE0; }
 .addbig { background: #F1F0EC; color: #3a3a3c; }
@@ -189,7 +189,7 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .sdot.k-start.here { background: #1F6FE0; }
 .sdot.k-via { background: #fff; box-shadow: inset 0 0 0 3px #1F6FE0; }
 .sdot.k-end { background: #E5484D; }
-.sdot.k-look { background: #1c1c1e; }
+.sdot.k-look { background: #8a8a8a; }
 .sfield { flex: 1; min-width: 0; text-align: left; font-size: 16px; padding: 10px 12px; border-radius: 11px; background: #F1F0EC;
   white-space: nowrap; overflow: hidden; }
 /* Lange namen: afkappen met … binnen het veld (de tekst staat in een span; op een knop zelf werkt … niet overal) */
@@ -375,8 +375,8 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .mapsearch[data-pin="start"] .pin path { fill: #2E9E4F; }
 .mapsearch[data-pin="via"] .pin path { fill: #fff; stroke: #1F6FE0; }
 .mapsearch[data-pin="via"] .pin circle { fill: #1F6FE0; }
-/* Vanaf het beginscherm, nog niks gekozen: neutraal zwart, net als de pin van een gevonden plek */
-.mapsearch[data-pin="look"] .pin path { fill: #1c1c1e; }
+/* Vanaf het beginscherm, nog niks gekozen: neutraal grijs, net als de pin van een gevonden plek */
+.mapsearch[data-pin="look"] .pin path { fill: #8a8a8a; }
 /* Potlood in plaats van de pin: boven een punt of de route, of als je niet aan het toevoegen bent */
 .pencil { position: absolute; z-index: 2; left: 50%; top: 50%; width: 42px; height: 42px; overflow: visible; pointer-events: none; display: none;
   transform: translate(-16.67%, -83.33%); filter: drop-shadow(0 1px 2px rgba(0,0,0,.3)); }
@@ -440,7 +440,7 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 /* Gevonden plek: een ingevuld veld, tik erop om opnieuw te zoeken */
 .foundfield { display: flex; align-items: center; background: #F1F0EC; border-radius: 12px; margin: 0 0 10px; }
 .foundtxt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 12px 4px 12px 14px; font-size: 18px; text-align: left; }
-.foundtxt .ti { font-size: 22px; color: inherit; flex: none; }
+.foundtxt .ti { font-size: 22px; color: #8a8a8a; flex: none; }
 .foundtxt span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .foundfield #foundx { width: 44px; height: 44px; flex: none; }
 /* Gevonden plek: links blauw Hier vandaan, rechts groen Hier naartoe */
@@ -1066,7 +1066,6 @@ body:not(.planning) .plantag { display: none; }
   .pfl { background: #2c2c2e; color: #5EA0FF; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
   .msrow { background: #1c1c1e; box-shadow: 0 2px 14px rgba(0,0,0,.6); }
   .msrow b { color: #f2f2f7; }
-  .msrow .sdot.k-look { background: #f2f2f7; }
 }
 /* Eigen iconen (trein, vliegtuig) naast die uit de iconenset: even groot, in de tekstkleur */
 svg.mi { width: 1em; height: 1em; fill: currentColor; flex: none; display: inline-block; vertical-align: -0.125em; }
