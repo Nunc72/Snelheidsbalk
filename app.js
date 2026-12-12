@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '316';
+const VERSION = '317';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5457,7 +5457,7 @@ function msDraw() {
   if (a && a.type === 'move') fc.features[a.i].properties.kind = 'ghost';
   // Je eigen positie altijd als blauwe stip, ook als die (nog) geen adresregel is
   const me = hereNow();
-  if (me && !ms.pts.some(p => p.here)) fc.features.unshift(pointFeature(ll(me), 'start'));
+  if (me && !ms.pts.some(p => p.here)) fc.features.unshift(pointFeature(ll(me), 'here'));
   msmap.getSource('pts').setData(fc);
   msMove(true);
 }
