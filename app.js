@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '326';
+const VERSION = '327';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1072,7 +1072,7 @@ function metroMarks() {
   });
   trailLayers('trail');
   map.getSource('trailnear').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[at.lon, at.lat], p] } });
-  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from' : ''}"></div>`, [at.lon, at.lat]);
+  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from k-' + (at.kind || 'look') : ''}"></div>`, [at.lon, at.lat]);
 }
 // De buurkaartjes die links en rechts net achter het kaartje uitsteken (net als bij de andere kaartjes)
 function metroPeek() {
@@ -2939,13 +2939,6 @@ function nearItem(p, cat, list, route) {
   li.addEventListener('click', () => {
     // Een metrostation: naar het station op de kaart, met het lage kaartje (geen route)
     if (p.metro != null) { metroGo(p, list && list.filter(q => q.metro != null), list && list.nearAt); return; }
-    // Bij een route (ook vanuit de navigatie): de plek op de kaart, tussen de andere en bij de route.
-    // Het plekkaartje zit daar achter het pijltje in het kaartje onderin.
-    if (PLACE_CARDS.has(cat) && list && textFrom !== 'start') {
-      $('q').blur();
-      openMapSearch('row', 'near', editRow, { list, cat, route, focus: p });
-      return;
-    }
     // Winkels: de kaartjes onderin, bij deze plek; opzij vegen gaat de lijst af
     if (PLACE_CARDS.has(cat) && list) { openPlaces(p, list); return; }
     if (p.zone) ZONES.set(zoneKey(p), p.zone);
@@ -3012,7 +3005,11 @@ async function showNear() {
     const where = c ? stopLabel(c) : prev && editRow > 0 && !prev.here ? stopLabel(prev) : 'je positie';
     // Het Nabij-punt: vanaf hier tonen de kaart en de kaartjes de stippellijn (net als bij wandelpaden)
     const here = !(c || editRow > 0 && prev) || (c || prev).here;
-    const origin = { lat: at.lat, lon: at.lon, from: here ? (state.fix ? 'jou' : 'het midden van de kaart') : where };
+    // kind: de kleur van het Nabij-punt. Bij een route die van het waypoint (groen, wit of rood);
+    // vanaf het beginscherm is de plek nog niks (grijs)
+    const ri = c ? editRow : editRow - 1, last = stops.length - 1;
+    const kind = here ? 'here' : textFrom === 'start' ? 'look' : ri === 0 ? 'start' : ri >= last ? 'end' : 'via';
+    const origin = { lat: at.lat, lon: at.lon, from: here ? (state.fix ? 'jou' : 'het midden van de kaart') : where, kind };
     // Stations: metro, trein en vliegveld elk een eigen kopje, met elk een eigen Kaart
     if (cat === 'train') {
       const sec = nearSection('Dichtbij', where);
@@ -4158,7 +4155,7 @@ async function showTrailCard(i) {
   trailMarksFor(t, info, c.classList.contains('rev'));
   trailMark(`<div class="tnear"><i class="ti ti-map-pin-down" style="color:${t.color}"></i></div>`, t.nearAt);
   // Zonder je eigen stip op de kaart: een stip waar gezocht is
-  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from' : ''}"></div>`, [at.lon, at.lat]);
+  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from k-' + (at.kind || 'look') : ''}"></div>`, [at.lon, at.lat]);
   const all = [...info.lines.flat(), [at.lon, at.lat]];
   const b = all.reduce((bb, q) => bb.extend(q), new maplibregl.LngLatBounds(all[0], all[0]));
   const bottom = v.sh.classList.contains('low') ? 110 : innerHeight - c.getBoundingClientRect().top;
@@ -4266,7 +4263,14 @@ function fillTrailCard(c, t, info) {
 const PLACE_CARDS = new Set(['shops', 'food', 'shop', 'sleep', 'culture']);
 function openPlaces(p, list) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
-  const at = list.nearAt || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' });
+  let at = list.nearAt || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' });
+  // Een waypoint van de lopende route: het Nabij-punt precies op de stip van de route (die ligt op de weg), anders zie je er twee
+  const n = state.nav;
+  if (n && ['start', 'via', 'end'].includes(at.kind)) {
+    const pts = [state.navStart || n.shape[0], ...n.legs.slice(n.legIdx, -1).map(l => n.shape[l.endIdx]), n.shape.at(-1)];
+    const best = pts.map(c => ({ c, d: dist(c, [at.lon, at.lat]) })).sort((x, y) => x.d - y.d)[0];
+    if (best && best.d < 150) at = { ...at, lon: best.c[0], lat: best.c[1] };
+  }
   openTrail(p, at, list, placeCard, showPlaceCard);
 }
 function placeCard(p) {
@@ -4323,7 +4327,7 @@ function showPlaceCard(i) {
   });
   trailLayers('trail');
   map.getSource('trailnear').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[at.lon, at.lat], ll(p)] } });
-  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from' : ''}"></div>`, [at.lon, at.lat]);
+  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from k-' + (at.kind || 'look') : ''}"></div>`, [at.lon, at.lat]);
   if (!c.dataset.done) {
     c.dataset.done = '1';
     placeAddress(p).then(t => {

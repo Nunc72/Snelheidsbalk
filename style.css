@@ -429,6 +429,8 @@ body.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) +
 /* In het overzicht is de instructie weg (display: none, niet hidden): het menu dan niet lager */
 body.planning .instr:not([hidden]) ~ .mapctl { top: calc(15vh + 10px); }
 body.planning.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 10px); }
+body.trailview .instr:not([hidden]) ~ .mapctl { top: calc(15vh + 10px); }
+body.trailview.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 10px); }
 body.driving .mapctl { opacity: 0; pointer-events: none; }
 /* Open menu: boven de kaartjes, meldingen en de knoppen (maar onder bladen van onderen) */
 body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
@@ -734,6 +736,17 @@ button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1
 .tme { width: 14px; height: 14px; border-radius: 50%; background: #1F6FE0; box-shadow: 0 0 0 3px #fff, 0 1px 5px rgba(0,0,0,.3); }
 /* Een ander vertrekpunt dan je live locatie: groen, net als het vertrekpunt van een route */
 .tme.from { background: #636366; }
+/* Het Nabij-punt bij een route: kleur en maat van het waypoint (zoals de stippen in het overzicht) */
+.tme.from.k-start { width: 20px; height: 20px; background: #2E9E4F; box-shadow: 0 0 0 3.5px #fff, 0 1px 5px rgba(0,0,0,.3); }
+.tme.from.k-end { width: 18px; height: 18px; background: #E5484D; box-shadow: 0 0 0 3.5px #fff, 0 1px 5px rgba(0,0,0,.3); }
+.tme.from.k-via { width: 14px; height: 14px; background: #fff; box-shadow: 0 0 0 3.5px #1F6FE0, 0 1px 5px rgba(0,0,0,.3); }
+.tme.from.k-look { width: 20px; height: 20px; box-shadow: 0 0 0 3.5px #fff, 0 1px 5px rgba(0,0,0,.3); }
+/* Tijdens navigatie zijn de stippen van de route groter (straal 13/10/9, rand 4) */
+body.livenav .tme.from.k-start { width: 26px; height: 26px; box-shadow: 0 0 0 4px #fff, 0 1px 5px rgba(0,0,0,.3); }
+body.livenav .tme.from.k-end { width: 20px; height: 20px; box-shadow: 0 0 0 4px #fff, 0 1px 5px rgba(0,0,0,.3); }
+body.livenav .tme.from.k-via { width: 18px; height: 18px; box-shadow: 0 0 0 4px #1F6FE0, 0 1px 5px rgba(0,0,0,.3); }
+/* Plekkaartjes: de navigatie-instructie hoort er niet boven */
+body.trailview #instr { display: none; }
 /* Bolletjes boven de plekken; je eigen positie nog hoger */
 .tme { z-index: 40; }
 .tme:not(.from) { z-index: 50; }
