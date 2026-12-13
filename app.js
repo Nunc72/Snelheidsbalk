@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '401';
+const VERSION = '402';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -6087,6 +6087,8 @@ function homeGo() {
   metroClose();
   if (!inSearch()) openSheet();
   forgetPreview();
+  // Terug (ook vanuit het overzicht): weer het beginscherm, niet de bestemming als plek
+  plan.backHome = true;
   stops = [HERE, null];
   showText(1, 'home');
 }
@@ -6154,8 +6156,8 @@ $('stop').addEventListener('click', () => {
     closeSearch();
     return;
   }
-  // Geen route live: de grijze pijl gaat terug naar de gezochte plek (met Nabij, Vanaf, Route en Start).
-  // Er wordt niets geannuleerd. Kwam je via lang drukken, dan terug naar de kaart.
+  // Geen route live: de grijze pijl gaat terug naar de gezochte plek (met Vanaf en Route).
+  // Er wordt niets geannuleerd. Kwam je via Vertrek of lang drukken, dan terug naar het beginscherm.
   if (!plan.live) {
     const back = !plan.backHome && (plan.from || [...stops].reverse().find(s => s && !s.here));
     const cam = back && back === plan.from && plan.cam;

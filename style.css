@@ -118,11 +118,11 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
   padding: 14px 18px; box-shadow: 0 2px 14px rgba(0,0,0,.14);
 }
 .whererow { display: flex; gap: 8px; }
-/* Beginscherm: Zoek en Pin (een plek bekijken), Vertrek (groen, breder: de gewone weg naar een route) */
+/* Beginscherm: Zoek en Pin (een plek bekijken), Vertrek (breder: de gewone weg naar een route) */
 .hbtn { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   padding: 8px 2px; border-radius: 12px; background: #F1F0EC; color: #1c1c1e; font-size: 14px; font-weight: 600; }
 .hbtn .ti { font-size: 22px; }
-.hbtn.hgo { flex: 2; flex-direction: row; gap: 8px; background: #008000; color: #fff; font-size: 17px; }
+.hbtn.hgo { flex: 2; flex-direction: row; gap: 8px; font-size: 17px; }
 .hbtn.hgo .ti { font-size: 24px; }
 .where {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
@@ -856,7 +856,6 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .where { background: #2c2c2e; color: #a1a1a6; }
   .wheremap, .addbig, .sfield { background: #2c2c2e; color: #f2f2f7; }
   .hbtn { background: #2c2c2e; color: #f2f2f7; }
-  .hbtn.hgo { background: #008000; color: #fff; }
   .stopbig.backbig { background: #2c2c2e; color: #f2f2f7; }
   .nearb { background: #2c2c2e; color: #f2f2f7; }
   .tob { background: #12321A; color: #4CC764; }
