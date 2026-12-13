@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '400';
+const VERSION = '401';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2807,6 +2807,9 @@ function nearList(cat, at, want = 5) {
 }
 
 // De etappe waar de regel in valt: van het adres ervoor tot het adres erna
+// De vertrekregel is nog leeg en er is al een bestemming (Route vanaf een plek): Nabij kijkt rond die bestemming.
+// Heb je je positie als vertrek gekozen, dan is de regel niet leeg en kijkt Nabij gewoon vanaf jou.
+const nearAround = next => (editRow === 0 && !stops[0] && next && !next.here ? next : null);
 function nearLeg() {
   const prev = resolveStop(stops.slice(0, editRow).filter(Boolean).pop());
   const next = resolveStop(stops.slice(editRow + 1).find(Boolean));
@@ -3018,8 +3021,8 @@ async function showNear() {
   const fail = (sec, e) => { if (seq === searchSeq) sec.note.textContent = 'Zoeken lukt nu niet: ' + e.message; };
   const cur = stops[editRow] && !stops[editRow].here ? resolveStop(stops[editRow]) : null;
   const onSub = p => 'vanaf ' + p.label + ' · 15 min';
-  // Vertrekregel met al een bestemming
-  if (editRow === 0 && next) {
+  // Vertrekregel met al een bestemming (en al een vertrek: je positie of een plek)
+  if (editRow === 0 && next && stops[0]) {
     const a = cur ? { ...cur, label: stopLabel(cur) } : state.fix ? { lat: state.fix.lat, lon: state.fix.lon, label: 'je positie' } : null;
     if (a) {
       const sec = nearSection('Op route', onSub(a));
@@ -3033,13 +3036,16 @@ async function showNear() {
   }
   if (!(prev && next)) {
     const c = !(editRow === 0 && next) && cur;
-    const at = c || editRow > 0 && prev || nearCentre();
-    const where = c ? stopLabel(c) : prev && editRow > 0 && !prev.here ? stopLabel(prev) : 'je positie';
+    // Nog geen vertrekpunt (Route vanaf een plek): rond de bestemming, niet rond je positie
+    const around = nearAround(next);
+    const base = c || around || editRow > 0 && prev;
+    const at = base || nearCentre();
+    const where = c ? stopLabel(c) : around ? stopLabel(around) : prev && editRow > 0 && !prev.here ? stopLabel(prev) : 'je positie';
     // Het Nabij-punt: vanaf hier tonen de kaart en de kaartjes de stippellijn (net als bij wandelpaden)
-    const here = !(c || editRow > 0 && prev) || (c || prev).here;
+    const here = !base || base.here;
     // kind: de kleur van het Nabij-punt. Bij een route die van het waypoint (groen, wit of rood);
     // vanaf het beginscherm is de plek nog niks (grijs)
-    const ri = c ? editRow : editRow - 1, last = stops.length - 1;
+    const ri = c ? editRow : around ? stops.indexOf(around) : editRow - 1, last = stops.length - 1;
     const kind = here ? 'here' : textFrom === 'start' ? 'look' : ri === 0 ? 'start' : ri >= last ? 'end' : 'via';
     const origin = { lat: at.lat, lon: at.lon, from: here ? (state.fix ? 'jou' : 'het midden van de kaart') : where, kind };
     // Stations: metro, trein en vliegveld elk een eigen kopje, met elk een eigen Kaart
@@ -3966,9 +3972,9 @@ function walkItem(t, at, list) {
 // Eén lijst rond je positie (of de plek in de regel die je invult)
 async function showWalkNear(seq) {
   const ul = $('results');
-  const { prev } = nearLeg();
+  const { prev, next } = nearLeg();
   const cur = stops[editRow] && !stops[editRow].here ? stops[editRow] : null;
-  const base = cur || editRow > 0 && prev;
+  const base = cur || nearAround(next) || editRow > 0 && prev;
   // 'from': waar de afstand vandaan is (in het detailblad: '1,2 km vanaf Olot')
   const at = base ? { lat: base.lat, lon: base.lon, from: base.here ? 'jou' : stopLabel(base), place: base.here ? null : base }
     : { ...nearCentre(), from: state.fix ? 'jou' : 'het midden van de kaart' };
@@ -4315,10 +4321,9 @@ function placeCard(p) {
     + '<button type="button" class="px" aria-label="Sluiten"><i class="ti ti-x" aria-hidden="true"></i></button></div>'
     + `<div class="phead"><span class="psym"><i class="ti ${p.icon || 'ti-map-pin'}" aria-hidden="true"></i></span><div class="ph"><div class="t1"></div><div class="t2"></div></div></div>`
     + '<div class="paddr" hidden><i class="ti ti-map-pin" aria-hidden="true"></i><span></span></div>'
-    + '<div class="tacts three">'
+    + '<div class="tacts two">'
     + '<button type="button" data-act="call" disabled><i class="ti ti-phone" aria-hidden="true"></i>Bel</button>'
-    + '<button type="button" data-act="pick" class="tkies"><i class="ti ti-check" aria-hidden="true"></i>Kies</button>'
-    + '<button type="button" data-act="go" class="tgo"><i class="ti ti-arrow-ramp-right" aria-hidden="true"></i>Start</button></div>'
+    + '<button type="button" data-act="pick" class="tkies"><i class="ti ti-check" aria-hidden="true"></i>Kies</button></div>'
     + '<div class="shopinfo"></div>';
   c.querySelector('.t1').textContent = p.title;
   c.querySelector('.t2').textContent = [fmtDist(p.d), p.kind || p.sub].filter(Boolean).join(' · ');
@@ -4329,21 +4334,11 @@ function placeCard(p) {
   call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
   const dest = { lat: p.lat, lon: p.lon, name: p.name, poi: { icon: p.icon || 'ti-building-store', kind: p.kind || '' } };
   // Kies: de plek in het veld waar je mee bezig was (zoals de groene knop op de kaart). Vanaf het beginscherm
-  // (Zoek) wordt het de gevonden plek, met Vanaf en Route. Start: meteen erheen vanaf je positie.
+  // (Zoek) wordt het de gevonden plek, met Vanaf en Route. Geen Start: niet ongemerkt vanaf je positie.
   const home = () => textFrom === 'start';
   c.querySelector('[data-act="pick"]').addEventListener('click', () => {
     closeTrail();
     if (home()) pickStart(dest); else useChoice(dest);
-  });
-  c.querySelector('[data-act="go"]').addEventListener('click', async () => {
-    closeTrail();
-    if (home()) { pickStart(dest); placeGo(found); return; }
-    stops[editRow] = dest;
-    savedPick = null;
-    showPane('overview');
-    renderStops();
-    await computePreview();
-    if (previewNav && planning()) confirmPreview();
   });
   cardGestures(c);
   return c;
