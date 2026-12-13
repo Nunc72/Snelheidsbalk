@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '335';
+const VERSION = '336';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -114,6 +114,17 @@ function decodePolyline6(str) {
     }
     lat += vals[0]; lon += vals[1];
     out.push([lon / 1e6, lat / 1e6]);
+  }
+  return out;
+}
+
+function encodePolyline6(coords) {
+  let out = '', plat = 0, plon = 0;
+  const enc = v => { v = v < 0 ? ~(v << 1) : v << 1; while (v >= 32) { out += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } out += String.fromCharCode(v + 63); };
+  for (const [lon, lat] of coords) {
+    const a = Math.round(lat * 1e6), b = Math.round(lon * 1e6);
+    enc(a - plat); enc(b - plon);
+    plat = a; plon = b;
   }
   return out;
 }
@@ -8493,7 +8504,7 @@ function trafficTick(n) {
 
 // ---------- Route (Valhalla) ----------
 // Door alle punten, in volgorde. Je eigen positie als vertrek rijdt in je rijrichting weg.
-async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) {
+async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null, avoid = null) {
   const locations = pts.map((p, i) => {
     // Doorrijpunt (zie betterStarts): geen stop, en in de rijrichting van de route
     if (p.through) return { lat: p.lat, lon: p.lon, type: 'through', heading: p.heading, heading_tolerance: p.tolerance || 45,
@@ -8524,6 +8535,8 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
   // Met de auto om afsluitingen heen. Ligt je start of bestemming er zelf in, dan zonder.
   const ex = mode === 'auto' ? closureExcludes(pts) : [];
   if (ex.length) body.exclude_locations = ex;
+  // Om een trage pont heen (zie otherFerry)
+  if (avoid) body.exclude_polygons = avoid;
   // Druk bij de routedienst (te veel vragen tegelijk): na een seconde nog één keer
   const once = b => fetch(`${VALHALLA}/route`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
     .then(r => (r.status === 429 || r.status >= 500 ? Promise.reject(new Error('routedienst bezet')) : r.json()));
@@ -8533,6 +8546,7 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
   if (!data.trip) throw new Error(data.error || 'Geen route gevonden');
   let trips = [data.trip, ...(data.alternates || []).map(a => a.trip)];
   if (mode === 'auto') trips.forEach(slowFloor);
+  await Promise.all(trips.map(t => ferryTime(t, costing)));
   if (mode === 'bicycle' && opts && opts.bicycle_type === 'Mountain') trips.forEach(t => scaleTrip(t, BIKE_PATHS_SPEED));
   // Met tussenstops: alternatieven voor de langste etappe, de rest van de route blijft gelijk
   if (alternates && pts.length > 2) trips = [data.trip, ...await legAlternates(data.trip, pts, alternates, mode, opts)];
@@ -8544,6 +8558,88 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
     if (walkBike) quietBends(n.maneuvers, n.shape, n.cum);
     return n;
   });
+}
+
+// De pont: de routedienst rekent alleen de overtocht, niet het wachten en niet of hij vaart. Het Oostveer
+// (F1, Azartplein–Zamenhofstraat) vaart om de 20 minuten en tot 22:20, de Buiksloterwegpont achter Centraal
+// dag en nacht om de 6 minuten: daarmee was Oosterpark–Asterweg via het Oostveer 3 minuten sneller, maar
+// met gemiddeld 10 minuten wachten 7 minuten langzamer. Per pont uit OpenStreetMap (duration, interval,
+// opening_hours), een week bewaard: de overtocht plus de helft van de tijd tussen twee ponten (onbekend: 10
+// minuten). Vaart hij niet als je er bent: wachten tot hij weer vaart (zo valt die route vanzelf af).
+const FERRY_INTERVAL = 10, FERRY_KEEP = 7 * 864e5;
+const ferryTags = JSON.parse(localStorage.getItem('ferryTags') || '{}');
+async function ferryInfo(ids) {
+  const want = ids.filter(id => !(ferryTags[id] && Date.now() - ferryTags[id].at < FERRY_KEEP));
+  if (want.length) {
+    try {
+      const r = await fetch(`https://api.openstreetmap.org/api/0.6/ways.json?ways=${want.join(',')}`).then(x => x.json());
+      for (const w of r.elements || []) ferryTags[w.id] = { at: Date.now(), t: w.tags || {} };
+      localStorage.setItem('ferryTags', JSON.stringify(ferryTags));
+    } catch (e) { /* zonder: de tijd van de routedienst */ }
+  }
+  return ids.map(id => (ferryTags[id] || {}).t);
+}
+// Minuten: '6', '00:05', '1:10'
+const minutesOf = v => (!v ? null : v.includes(':') ? v.split(':').reduce((t, x) => t * 60 + +x, 0) : +v);
+// Hoe lang wachten tot de pont vaart, in minuten, op tijdstip d (opening_hours: '24/7', 'Mo-Fr 07:00-24:00; Sa,Su,PH 09:30-24:00')
+const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+function ferryClosedWait(oh, d) {
+  if (!oh || oh.trim() === '24/7') return 0;
+  const rules = [];
+  for (const part of oh.split(';')) {
+    const m = part.trim().match(/^([A-Za-z,\- ]+)\s+(\d\d?:\d\d)-(\d\d?:\d\d)$/);
+    if (!m) return 0;
+    const days = new Set();
+    for (const g of m[1].split(',').map(x => x.trim())) {
+      if (g === 'PH') continue;
+      const [x, y = x] = g.split('-'), a = DAYS.indexOf(x), b = DAYS.indexOf(y);
+      if (a < 0 || b < 0) return 0;
+      for (let i = a, k = 0; k < 7; i = (i + 1) % 7, k++) { days.add(i); if (i === b) break; }
+    }
+    rules.push({ days, from: minutesOf(m[2]), to: minutesOf(m[3]) });
+  }
+  // De komende 2 dagen per minuut van de dag nalopen is te veel: per dag het eerste open moment
+  const now = d.getHours() * 60 + d.getMinutes();
+  for (let k = 0; k < 3; k++) {
+    const day = (d.getDay() + k) % 7;
+    for (const r of rules.filter(x => x.days.has(day)).sort((x, y) => x.from - y.from)) {
+      if (k === 0 && now >= r.from && now < r.to) return 0;
+      if (k > 0 || r.from > now) return k * 1440 + r.from - now;
+    }
+  }
+  return 0;
+}
+async function ferryTime(trip, costing) {
+  if (!trip.legs.some(l => l.maneuvers.some(m => m.type === 28))) return;
+  let before = 0;
+  for (const leg of trip.legs) {
+    const ferries = leg.maneuvers.filter(m => m.type === 28);
+    if (!ferries.length) { before += leg.summary.time; continue; }
+    let ids = [];
+    try {
+      const r = await fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ encoded_polyline: leg.shape, shape_match: 'walk_or_snap', costing, costing_options: { [costing]: { ferry_cost: 0 } },
+          filters: { attributes: ['edge.use', 'edge.way_id'], action: 'include' } }) }).then(x => x.json());
+      for (const e of r.edges || []) if (e.use === 'ferry' && ids.at(-1) !== e.way_id) ids.push(e.way_id);
+    } catch (e) { /* geen gegevens: de tijd van de routedienst */ }
+    const tags = ids.length === ferries.length ? await ferryInfo(ids) : [];
+    let extra = 0, at = before;
+    for (const m of leg.maneuvers) {
+      const i = ferries.indexOf(m);
+      if (i >= 0 && tags[i]) {
+        const t = tags[i], cross = minutesOf(t.duration), every = minutesOf(t.interval) || FERRY_INTERVAL;
+        const closed = ferryClosedWait(t.opening_hours, new Date(Date.now() + at * 1000));
+        const sec = ((cross || m.time / 60) + every / 2 + closed) * 60;
+        extra += sec - m.time;
+        m.time = sec;
+        m.ferry = { name: t.name, every, closed };
+      }
+      at += m.time;
+    }
+    leg.summary.time += extra;
+    trip.summary.time += extra;
+    before += leg.summary.time;
+  }
 }
 
 // Onverharde wegen en bergpaadjes rekent de routedienst met de auto soms op 5 km/u (2,9 km in 26 minuten,
@@ -8746,6 +8842,96 @@ function quietWalk(n) {
     if (part && !(m.type >= 4 && m.type <= 6) && (part[1] - part[0] < 200 || bendAt(n.shape, n.cum, at) < 60)) m.quiet = true;
   }
 }
+// Even lopen aan het begin of eind: vanaf de oostkant van het Oosterpark naar de Amstel fietste hij om via
+// Muiderpoort (3,6 km), omdat de fiets vanaf je voordeur alleen die kant op kan (de Linnaeusstraat staat als
+// 'in aanbouw' op de kaart); 50 m lopen naar de overkant en je fietst rechtstreeks. Is de fietsroute veel
+// langer dan lopen (25%), dan de fietstijden vanaf een paar punten op de looproute (40 tot 250 m ver) en tot
+// een paar punten ervoor, allemaal in één vraag (sources_to_targets: de routedienst is zuinig met vragen,
+// te veel achter elkaar en hij sluit je een tijd buiten). Daarna alleen de gekozen fietsroute en loopstukken.
+const WALK_ENDS = [40, 100, 250], WALK_ENDS_DETOUR = 1.25;
+async function walkEnds(pts, bikes, ped) {
+  if (pts.length !== 2 || !bikes.length || !ped) return [];
+  const best = bikes.reduce((a, b) => (b.time < a.time ? b : a), bikes[0]);
+  if (best.total <= ped.total * WALK_ENDS_DETOUR) return [];
+  const at = a => { const [lon, lat] = shapeAt(ped.shape, ped.cum, a); return { lat, lon }; };
+  const ws = [0, ...WALK_ENDS.filter(a => a < ped.total / 3)];
+  const srcs = ws.map(w => (w ? at(w) : pts[0])), tgts = ws.map(w => (w ? at(ped.total - w) : pts[1]));
+  let m;
+  try {
+    m = await fetch(`${VALHALLA}/sources_to_targets`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sources: srcs.map(p => ({ lat: p.lat, lon: p.lon })), targets: tgts.map(p => ({ lat: p.lat, lon: p.lon })),
+        costing: 'bicycle', costing_options: { bicycle: { ferry_cost: 0 } } }) }).then(x => x.json());
+  } catch (e) { return []; }
+  const rows = m.sources_to_targets || [];
+  let pick = null;
+  ws.forEach((w0, i) => ws.forEach((w1, j) => {
+    const c = (rows[i] || [])[j];
+    if (!c || c.time == null || (!w0 && !w1)) return;
+    const t = c.time + (w0 + w1) / 1000 / WALK_KMH * 3600;
+    if (!pick || t < pick.t) pick = { t, w0, w1, i, j };
+  }));
+  // Minstens een halve minuut sneller dan gewoon fietsen
+  if (!pick || pick.t > best.time - 30) return [];
+  const { w0, w1, i, j } = pick;
+  try {
+    const [[mid], a, z] = await Promise.all([fetchRoutes([srcs[i], tgts[j]], 0, 'bicycle'),
+      w0 ? fetchRoutes([pts[0], srcs[i]], 0, 'pedestrian').then(([r]) => r) : null,
+      w1 ? fetchRoutes([tgts[j], pts[1]], 0, 'pedestrian').then(([r]) => r) : null]);
+    return [joinWalk([a, mid, z], pts)];
+  } catch (e) { return []; }
+}
+// Routes achter elkaar als één fietsroute; de stukken lopen (a en z) als loopstukken met looptijd
+function joinWalk([a, mid, z], pts) {
+  const shape = [], maneuvers = [];
+  let time = 0, length = 0;
+  for (const [n, walk] of [[a, true], [mid, false], [z, true]]) {
+    if (!n) continue;
+    const off = shape.length ? shape.length - 1 : 0;
+    shape.push(...(shape.length ? n.shape.slice(1) : n.shape));
+    const last = n === (z || mid);
+    for (const m of n.maneuvers) {
+      // Tussen de stukken: geen "bestemming", en geen nieuw vertrek
+      if (!last && m.type >= 4 && m.type <= 6) continue;
+      if (off && m.type >= 1 && m.type <= 3) continue;
+      const t = walk ? m.length / WALK_KMH * 3600 : m.time;
+      maneuvers.push({ ...m, time: t, begin_shape_index: m.begin_shape_index + off, end_shape_index: m.end_shape_index + off });
+    }
+    const t = walk ? n.total / 1000 / WALK_KMH * 3600 : n.time;
+    time += t;
+    length += n.total / 1000;
+  }
+  const trip = { legs: [{ shape: encodePolyline6(shape), maneuvers, summary: { time, length } }], summary: { time, length } };
+  const n = Object.assign(navFromTrip(trip, 'bicycle', pts.slice(1)), { walk: (a ? a.total : 0) + (z ? z.total : 0) });
+  // Het laatste stukje lopen naar de bestemming telt hier wel mee: dat is het hele punt
+  n.walkParts = [...(a ? [[0, a.total]] : []), ...(z ? [[n.total - z.total, n.total]] : [])];
+  quietWalk(n);
+  return n;
+}
+// Een pont met lang wachten (het Oostveer: om de 20 minuten): de routedienst kent het wachten niet en geeft
+// dan geen route met een andere pont als alternatief (Oosterpark–Asterweg: nooit de Buiksloterwegpont achter
+// Centraal). Kost de snelste route bij een pont minstens 5 minuten wachten, dan een vraag zonder die pont
+// (een vakje van 100 m om het midden van de overtocht). Neemt die route weer een trage pont (de Distelwegpont
+// op zondag dicht), dan ook zonder die; hooguit 3 vragen.
+const FERRY_SLOW = 5 * 60, FERRY_BOX = 50, FERRY_TRIES = 3;
+const slowFerries = r => r.maneuvers.filter(m => m.ferry && (m.ferry.every / 2 + m.ferry.closed) * 60 >= FERRY_SLOW).map(m => {
+  const [lon, lat] = r.shape[Math.round((m.begin_shape_index + m.end_shape_index) / 2)];
+  const dy = FERRY_BOX / 111320, dx = dy / Math.cos(rad(lat));
+  return [[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]];
+});
+async function otherFerry(pts, routes) {
+  if (travelMode === 'auto' || pts.length !== 2 || !routes.length) return [];
+  const fast = routes.reduce((a, b) => (b.time < a.time ? b : a), routes[0]);
+  const avoid = slowFerries(fast), out = [];
+  for (let k = 0; k < FERRY_TRIES && avoid.length; k++) {
+    const [r] = await fetchRoutes(pts, 0, travelMode, null, avoid).catch(() => []);
+    if (!r) break;
+    const slow = slowFerries(r);
+    if (!slow.length) { out.push(r); break; }
+    avoid.push(...slow);
+  }
+  return out;
+}
+
 async function fetchWithShort(pts) {
   // De sterk verkorte variant ook met alternatieven: die beginnen dan ook goed (bijv. via de
   // Wibautstraat), in plaats van allemaal met dezelfde omweg als de gewone route
@@ -8757,6 +8943,13 @@ async function fetchWithShort(pts) {
   // Fiets aan de hand alleen als het echt scheelt (zie WALK_BIKE)
   const bikeMin = Math.min(...[routes, ...short].flat().filter(r => !('walk' in r)).map(r => r.total));
   const flat = short.flat().filter(r => !('walk' in r) || (r.walk <= WALK_BIKE_MAX && r.total <= bikeMin - WALK_BIKE_GAIN));
+  if (travelMode === 'bicycle') {
+    const plain = [...routes, ...short.flat()];
+    // De looproute van "fiets aan de hand" (de kortste looproute) als basis
+    const ped = plain.find(r => 'walk' in r);
+    flat.push(...await walkEnds(pts, plain.filter(r => !('walk' in r)), ped));
+  }
+  flat.push(...await otherFerry(pts, [...routes, ...flat]));
   let all = distinctRoutes([...routes, ...flat]);
   // Alleen de routes die je te zien krijgt (hooguit drie) een beter begin geven, met de beginnen
   // van alle routes: dat scheelt de helft van de vragen aan de routedienst. Daarna opnieuw
