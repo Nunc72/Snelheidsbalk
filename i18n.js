@@ -1,4 +1,31 @@
 'use strict';
+// Diagnose (?diag=1): foutmeldingen en wat er bovenop ligt waar je tikt, in een vakje op het scherm
+if (/[?&]diag\b/.test(location.search)) {
+  const lines = [];
+  const show = s => {
+    lines.unshift(s); lines.length = Math.min(lines.length, 12);
+    let box = document.getElementById('diagbox');
+    if (!box && document.body) {
+      box = document.createElement('pre'); box.id = 'diagbox'; box.setAttribute('data-nt', '');
+      box.style.cssText = 'position:fixed;left:4px;right:4px;top:40%;z-index:2147483647;pointer-events:none;margin:0;padding:6px;'
+        + 'background:rgba(0,0,0,.8);color:#fff;font:10px/1.3 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;border-radius:6px';
+      document.body.appendChild(box);
+    }
+    if (box) box.textContent = lines.join('\n');
+  };
+  const desc = e => (e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.classList && e.classList.length ? '.' + [...e.classList].join('.') : '') : '-');
+  addEventListener('error', e => show('FOUT ' + e.message + ' @' + String(e.filename).split('/').pop() + ':' + e.lineno));
+  addEventListener('unhandledrejection', e => show('BELOFTE ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  addEventListener('touchstart', e => {
+    const p = e.touches[0];
+    const stack = document.elementsFromPoint(p.clientX, p.clientY).slice(0, 4).map(el => {
+      const cs = getComputedStyle(el);
+      return desc(el) + ' z' + cs.zIndex + ' o' + cs.opacity + ' pe:' + cs.pointerEvents;
+    });
+    show(Math.round(p.clientX) + ',' + Math.round(p.clientY) + ' ' + stack.join(' > '));
+  }, { capture: true, passive: true });
+  addEventListener('DOMContentLoaded', () => show('start ' + navigator.language + ' ' + innerWidth + 'x' + innerHeight));
+}
 // ---------- Talen ----------
 // Nederlands is de brontaal: alle teksten staan in het Nederlands in index.html en app.js. Voor een andere taal
 // staat per taal een woordenlijst in lang/xx.json (Nederlandse tekst → vertaling, met {0}, {1} voor wat
