@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '329';
+const VERSION = '330';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3573,8 +3573,9 @@ async function search() {
     const same = f => local.some(d => d.name.toLowerCase() === describe(f.properties).title.toLowerCase() && dist([d.lon, d.lat], f.geometry.coordinates) < 300);
     const features = nearFirst(dedupe(data.features), q)
       .filter(f => { const { title, sub } = describe(f.properties); return !known.has([title, sub].filter(Boolean).join(', ')) && !same(f); })
-      // Een station dat al uit de stationslijst komt niet nog een keer
-      .filter(f => !trains.some(t => dist(t.geometry.coordinates, f.geometry.coordinates) < 600
+      // Een station dat al uit de stationslijst komt niet nog een keer. Een plaats nooit: het midden van
+      // Zwolle of Steenwijk ligt vlak bij het station met dezelfde naam, maar is iets anders
+      .filter(f => isPlace(f) || !trains.some(t => dist(t.geometry.coordinates, f.geometry.coordinates) < 600
         && (isStationF(f) || fold(describe(f.properties).title) === fold(t.properties.name))))
       .slice(0, 8 - local.length);
     firstResult = features[0] || null;
@@ -4726,11 +4727,11 @@ function submitSearch() {
 let previewNav = null, previewSeq = 0, previewData = null;
 
 const pointFeature = (pt, kind) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: pt }, properties: { kind } });
-// Begin groen (je eigen positie blauw, zoals je stip), tussenstops wit met blauwe rand, eind rood:
-// dezelfde kleuren als de stippen voor de adresregels
+// Begin groen (ook als dat je eigen positie is; die staat er als blauw bolletje bovenop),
+// tussenstops wit met blauwe rand, eind rood
 function stopPoints(pts) {
   return { type: 'FeatureCollection', features: pts.map((p, i) => pointFeature(Array.isArray(p) ? p : [p.lon, p.lat],
-    i === 0 ? (p.here ? 'here' : 'start') : i === pts.length - 1 ? 'end' : 'via')) };
+    i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'via')) };
 }
 function endsPaint(dark, start = 13, end = 10, via = 9, width = 4) {
   const blue = dark ? '#3D8BFF' : '#1F6FE0';
@@ -5487,10 +5488,10 @@ function msDraw() {
   if (a && a.type === 'move') fc.features[a.i].properties.kind = 'ghost';
   // De plek waarvandaan je kiest (Nabij vanaf het beginscherm) is nog niks: grijs
   const f0 = ms.kind === 'row' && ms.startPick && fc.features[ms.row];
-  if (f0 && f0.properties.kind !== 'here') f0.properties.kind = 'look';
+  if (f0 && !(ms.pts[ms.row] || {}).here) f0.properties.kind = 'look';
   // Je eigen positie altijd als blauwe stip, ook als die (nog) geen adresregel is
   const me = hereNow();
-  if (me && !ms.pts.some(p => p.here)) fc.features.push(pointFeature(ll(me), 'here'));
+  if (me) fc.features.push(pointFeature(ll(me), 'here'));
   // Met plekken op de kaart (HTML) moeten de bolletjes daarboven: dan ook als HTML
   (ms.dots || []).forEach(m => m.remove());
   // Je eigen positie altijd als HTML: een glazen bolletje (dat kan de kaartlaag niet)
