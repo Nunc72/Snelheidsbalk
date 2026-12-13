@@ -1122,6 +1122,8 @@ body:not(.planning) .plantag { display: none; }
 }
 /* Eigen iconen (trein, vliegtuig) naast die uit de iconenset: even groot, in de tekstkleur */
 svg.mi { width: 1em; height: 1em; fill: currentColor; flex: none; display: inline-block; vertical-align: -0.125em; }
+/* Eigen lijn-icoon (zie ICON_STROKES): lijnen zoals de iconenset, niet gevuld */
+svg.mi.si { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Weer linksboven op de kaart (alleen op het beginscherm, niet tijdens rijden of plannen) */
 .wx { position: absolute; left: 16px; top: calc(env(safe-area-inset-top) + 14px); z-index: 6; display: flex; align-items: center; gap: 4px;

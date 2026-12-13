@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '404';
+const VERSION = '405';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1496,9 +1496,17 @@ async function stationsNear(at, want, withMetro = false) {
   return [...metro, ...nearTrains, ...planes];
 }
 
-// Dezelfde iconen als op de kaart (trein, vliegtuig); 'mi-…' is zo'n eigen icoon, de rest komt uit de iconenset
+// Eigen lijn-iconen in de stijl van de iconenset (lijn 2, ronde uiteinden), voor wat die set niet heeft
+const ICON_STROKES = {
+  // Dierentuin: de set heeft alleen een pootje, en dat is ook de dierenwinkel
+  elephant: '<path d="M9 5h5a7 7 0 0 1 7 7v7h-3v-4h-6v4h-3v-4.5"/><path d="M9 5a6 6 0 0 0 -6 6v6a1 1 0 0 0 2 0v-4a4 4 0 0 0 4 1.5"/>'
+    + '<path d="M11 6v3a3 3 0 0 0 3 3h1"/><path d="M6.5 9h.01"/>',
+};
+// Dezelfde iconen als op de kaart (trein, vliegtuig); 'mi-…' is zo'n eigen icoon, 'si-…' een eigen lijn-icoon,
+// de rest komt uit de iconenset
 const iconHtml = icon => (icon.startsWith('mi-')
   ? `<svg class="ti mi" viewBox="0 0 24 24" aria-hidden="true"><path${icon === 'mi-metro' ? ' fill-rule="evenodd"' : ''} d="${ICON_PATHS[icon.slice(3)]}"/></svg>`
+  : icon.startsWith('si-') ? `<svg class="ti mi si" viewBox="0 0 24 24" aria-hidden="true">${ICON_STROKES[icon.slice(3)]}</svg>`
   : `<i class="ti ${icon}" aria-hidden="true"></i>`);
 
 // Een streepje voor de conceptroute: een effen blauw rechthoekje (2x scherp), in de lijnrichting
@@ -2563,10 +2571,21 @@ const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_fo
   ice_cream: 'ti-ice-cream', hotel: 'ti-bed', guest_house: 'ti-home', hostel: 'ti-bed', motel: 'ti-bed', camp_site: 'ti-tent',
   chalet: 'ti-home', museum: 'ti-building-bank', gallery: 'ti-palette', attraction: 'ti-star', theatre: 'ti-masks-theater',
   arts_centre: 'ti-palette', cinema: 'ti-movie', castle: 'ti-building-castle', monument: 'ti-building-monument', ruins: 'ti-wall',
-  archaeological_site: 'ti-shovel', fort: 'ti-building-castle', manor: 'ti-home', city_gate: 'ti-building-arch',
-  memorial: 'ti-building-monument', windmill: 'ti-windmill', zoo: 'ti-paw', theme_park: 'ti-star', aquarium: 'ti-fish', supermarket: 'ti-shopping-cart', bakery: 'ti-baguette', butcher: 'ti-meat', clothes: 'ti-shirt', shoes: 'ti-shoe',
+  archaeological_site: 'ti-shovel', fort: 'ti-building-castle', manor: 'ti-building-estate', city_gate: 'ti-building-arch',
+  memorial: 'ti-building-monument', windmill: 'ti-windmill', zoo: 'si-elephant', theme_park: 'ti-building-carousel', aquarium: 'ti-fish', supermarket: 'ti-shopping-cart', bakery: 'ti-baguette', butcher: 'ti-meat', clothes: 'ti-shirt', shoes: 'ti-shoe',
   chemist: 'ti-spray', hairdresser: 'ti-scissors', bicycle: 'ti-bike', books: 'ti-book', florist: 'ti-flower', doityourself: 'ti-hammer',
   hardware: 'ti-hammer', pet: 'ti-paw', pharmacy: 'ti-pill', doctors: 'ti-stethoscope', dentist: 'ti-dental' };
+// Een icoon delen mag alleen binnen zo'n groep (echt hetzelfde soort plek). Verschillende dingen met hetzelfde
+// icoon (dierentuin en dierenwinkel hadden allebei een pootje) geven een waarschuwing in de console.
+const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_house', 'chalet'], ['gallery', 'arts_centre'],
+  ['castle', 'fort'], ['monument', 'memorial'], ['doityourself', 'hardware']];
+{
+  const by = {};
+  for (const [k, v] of Object.entries(SHOP_ICON)) (by[v] = by[v] || []).push(k);
+  for (const [v, ks] of Object.entries(by)) {
+    if (ks.length > 1 && !ICON_SAME.some(g => ks.every(k => g.includes(k)))) console.warn(`Zelfde icoon ${v} voor ${ks.join(', ')}`);
+  }
+}
 let nearCat = 'fuel';
 try { nearCat = localStorage.getItem('nearCat') || 'fuel'; } catch (e) { /* geen opslag */ }
 if (nearCat === 'history') nearCat = 'culture';  // Cultuur en Historie zijn samengevoegd
@@ -4319,7 +4338,7 @@ function placeCard(p) {
   c.className = 'tcard ncard';
   c.innerHTML = '<div class="tgrab"><div class="handle" aria-hidden="true"></div>'
     + '<button type="button" class="px" aria-label="Sluiten"><i class="ti ti-x" aria-hidden="true"></i></button></div>'
-    + `<div class="phead"><span class="psym"><i class="ti ${p.icon || 'ti-map-pin'}" aria-hidden="true"></i></span><div class="ph"><div class="t1"></div><div class="t2"></div></div></div>`
+    + `<div class="phead"><span class="psym">${iconHtml(p.icon || 'ti-map-pin')}</span><div class="ph"><div class="t1"></div><div class="t2"></div></div></div>`
     + '<div class="paddr" hidden><i class="ti ti-map-pin" aria-hidden="true"></i><span></span></div>'
     + '<div class="tacts two">'
     + '<button type="button" data-act="call" disabled><i class="ti ti-phone" aria-hidden="true"></i>Bel</button>'
@@ -4351,7 +4370,7 @@ function showPlaceCard(i) {
   const p = v.list[i], c = v.cards[i], at = v.at;
   // Alle plekken met hun icoon; een tik erop gaat naar dat kaartje
   v.list.forEach((q, j) => {
-    const m = trailMark(`<button type="button" class="poimark poiicon${j === i ? ' on' : ' dim'}"><i class="ti ${q.icon || 'ti-map-pin'}" aria-hidden="true"></i></button>`, ll(q));
+    const m = trailMark(`<button type="button" class="poimark poiicon${j === i ? ' on' : ' dim'}">${iconHtml(q.icon || 'ti-map-pin')}</button>`, ll(q));
     m.getElement().style.zIndex = j === i ? 30 : 10;
     m.getElement().addEventListener('click', e => { e.stopPropagation(); if (trailView === v && j !== v.idx) { v.scrollTo(j); v.show(j); } });
   });
