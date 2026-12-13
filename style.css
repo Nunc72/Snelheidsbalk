@@ -83,7 +83,8 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .car.dot { background: none; box-shadow: none !important; }
 .car.dot > div, .msdot.k-here, .tme:not(.from) {
   width: 15px; height: 15px; border: 0; border-radius: 50%;
-  background: radial-gradient(circle at 30% 26%, #fff 0, rgba(255,255,255,.95) 9%, rgba(255,255,255,.35) 20%, rgba(255,255,255,0) 34%),
+  background: radial-gradient(circle at 30% 26%, #fff 0, #fff 11%, rgba(255,255,255,.55) 22%, rgba(255,255,255,0) 38%),
+    radial-gradient(circle at 70% 82%, rgba(255,255,255,.45) 0, rgba(255,255,255,0) 26%),
     radial-gradient(circle at 30% 26%, #3D8BFF 0, #1F6FE0 50%, #1756b5 100%);
   box-shadow: inset -1px -2px 3px rgba(0,0,0,.3), 2px 3px 5px rgba(0,0,0,.4); }
 /* Begin, tussenstops en eind als HTML boven de plekken op de zoekkaart (zoals de stippen in de kaartlaag) */
