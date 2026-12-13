@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '331';
+const VERSION = '332';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8496,6 +8496,7 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
   if (!data.trip) throw new Error(data.error || 'Geen route gevonden');
   let trips = [data.trip, ...(data.alternates || []).map(a => a.trip)];
   if (mode === 'auto') trips.forEach(slowFloor);
+  if (mode === 'bicycle' && opts && opts.bicycle_type === 'Mountain') trips.forEach(t => scaleTrip(t, BIKE_PATHS_SPEED));
   // Met tussenstops: alternatieven voor de langste etappe, de rest van de route blijft gelijk
   if (alternates && pts.length > 2) trips = [data.trip, ...await legAlternates(data.trip, pts, alternates, mode, opts)];
   return trips.map(t => Object.assign(navFromTrip(t, mode, pts.slice(1).filter(p => !p.through && !p.via)), opts && { opts }));
@@ -8504,6 +8505,13 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
 // Onverharde wegen en bergpaadjes rekent de routedienst met de auto soms op 5 km/u (2,9 km in 26 minuten,
 // langzamer dan de fiets). Per stuk van minstens 150 m daarom niet langzamer dan 15 km/u.
 const SLOW_FLOOR = 15;
+function scaleTrip(trip, k) {
+  for (const leg of trip.legs) {
+    for (const m of leg.maneuvers) m.time *= k;
+    leg.summary.time *= k;
+  }
+  trip.summary.time *= k;
+}
 function slowFloor(trip) {
   let all = 0;
   for (const leg of trip.legs) {
@@ -8609,11 +8617,17 @@ async function legAlternates(trip, pts, alternates, mode, opts) {
 // Amsterdam-Oost over de Wibautstraat naar de A10 in plaats van via Zeeburgereiland.
 // Welke routes je te zien krijgt en welke voorgekozen is: zie shownRoutes.
 const SHORT = [{ use_distance: 0.2 }, { use_distance: 0.6 }];
+// Fiets: de gewone fiets (Hybrid) fietst niet graag over voetpaden waar fietsen mag, ook niet door een park.
+// Het Oosterpark (Wagenaarstraat–Eerste Oosterparkstraat): 1,76 km langs de straat, door het park 1,47 km.
+// Als 'Mountain' kiest de routedienst die paden wel; elders gaf hij dezelfde routes (Vondelpark, Utrecht–Zeist,
+// Hilversum–Baarn). Die rekent wel met 16 in plaats van 18 km/u: de tijd rekenen we terug (zie fetchRoutes).
+const BIKE_PATHS = { bicycle_type: 'Mountain' }, BIKE_PATHS_SPEED = 16 / 18;
 async function fetchWithShort(pts) {
   // De sterk verkorte variant ook met alternatieven: die beginnen dan ook goed (bijv. via de
   // Wibautstraat), in plaats van allemaal met dezelfde omweg als de gewone route
   const [routes, ...short] = await Promise.all([fetchRoutes(pts, 2),
-    ...(travelMode === 'auto' ? SHORT.map(o => fetchRoutes(pts, o.use_distance >= 0.5 ? 2 : 0, 'auto', o).catch(() => [])) : [])]);
+    ...(travelMode === 'auto' ? SHORT.map(o => fetchRoutes(pts, o.use_distance >= 0.5 ? 2 : 0, 'auto', o).catch(() => [])) : []),
+    ...(travelMode === 'bicycle' ? [fetchRoutes(pts, 0, 'bicycle', BIKE_PATHS).catch(() => [])] : [])]);
   let all = distinctRoutes([...routes, ...short.flat()]);
   // Alleen de routes die je te zien krijgt (hooguit drie) een beter begin geven, met de beginnen
   // van alle routes: dat scheelt de helft van de vragen aan de routedienst. Daarna opnieuw
@@ -8858,6 +8872,7 @@ function navFromTrip(trip, mode, legStops) {
   });
   const cum = [0];
   for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
+  if (mode === 'pedestrian') quietBends(maneuvers, shape, cum);
   let begin = 0;
   for (const l of legs) { l.begin = begin; l.end = cum[l.endIdx]; begin = l.end; }
   const nav = { shape, cum, maneuvers, legs, legStops, total: cum[cum.length - 1], time: trip.summary.time, mode,
@@ -8865,6 +8880,32 @@ function navFromTrip(trip, mode, legStops) {
   // De ruwe route van de dienst, niet opgeslagen (zie legAlternates)
   Object.defineProperty(nav, 'trip', { value: trip, enumerable: false });
   return nav;
+}
+
+// Lopen: de routedienst geeft bij elke knik van een paar meter een afslag ("linksaf", meteen daarna "rechtsaf"),
+// terwijl de weg nagenoeg rechtdoor loopt. Wat er echt verandert meten we zelf: de richting over 20 m ervoor
+// en 20 m erna. Minder dan 40 graden is geen afslag (quiet): niet op het scherm en niet in de stem.
+const BEND_SPAN = 20, BEND_MIN = 40;
+const BEND_TYPES = new Set([7, 8, 9, 10, 15, 16, 17, 22, 23, 24]);
+function shapeAt(shape, cum, at) {
+  at = Math.max(0, Math.min(cum[cum.length - 1], at));
+  let i = 1;
+  while (i < cum.length - 1 && cum[i] < at) i++;
+  const a = shape[i - 1], b = shape[i], f = cum[i] > cum[i - 1] ? (at - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0;
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+}
+function bendAt(shape, cum, at) {
+  const p0 = shapeAt(shape, cum, at - BEND_SPAN), p1 = shapeAt(shape, cum, at), p2 = shapeAt(shape, cum, at + BEND_SPAN);
+  let d = bearing(p1, p2) - bearing(p0, p1);
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  return Math.abs(d);
+}
+function quietBends(maneuvers, shape, cum) {
+  for (const m of maneuvers) {
+    if (!BEND_TYPES.has(m.type)) continue;
+    if (bendAt(shape, cum, cum[m.begin_shape_index]) < BEND_MIN) m.quiet = true;
+  }
 }
 
 // Van de route afgeraakt: opnieuw vanaf je positie, langs de stops die nog komen
@@ -9463,7 +9504,7 @@ const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-8
   'tussenstop', 'tussenstop-links', 'tussenstop-rechts', 'veerpont-verlaten', 'rotonde-6',
   'betaald-parkeren', 'parkeren-starten', 'parkeren-stoppen',
   'file-verderop', 'file', 'stilstand', 'file-einde', 'sneller', 'afsluiting',
-  'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug'];
+  'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug', 'goede-weg'];
 const VOICE_DIST = [[2000, 'over-2km'], [1500, 'over-1500m'], [1000, 'over-1km'], [800, 'over-800m'], [500, 'over-500m'],
   [300, 'over-300m'], [200, 'over-200m'], [100, 'over-100m']];
 // Zelfde woorden als op het scherm (flauw rechtsaf heet daar ook rechtsaf). "Ga verder" (alleen een andere
@@ -9490,8 +9531,11 @@ function voiceWake() {
 function voiceLoad() {
   if (voice.bufs || voice.loading || !voice.ac) return voice.loading;
   const name = voice.name, dir = name === 'javier' ? 'stem/' : `stem/${name}/`;
-  const p = voice.loading = Promise.all(VOICE_CLIPS.map(k => fetch(`${dir}${k}.m4a`).then(r => r.arrayBuffer())
-    .then(b => new Promise((ok, no) => voice.ac.decodeAudioData(b, ok, no))).then(buf => [k, buf], () => [k, null])))
+  // Een zin die (nog) niet is ingesproken (bijv. goede-weg) blijft gewoon stil: niet ophalen of omzetten,
+  // anders meldt de browser een fout
+  const decode = b => new Promise((ok, no) => { const pr = voice.ac.decodeAudioData(b, ok, no); if (pr && pr.catch) pr.catch(no); });
+  const p = voice.loading = Promise.all(VOICE_CLIPS.map(k => fetch(`${dir}${k}.m4a`).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('geen ' + k))))
+    .then(decode).then(buf => [k, buf], () => [k, null])))
     // Intussen een andere stem gekozen: deze laten vallen
     .then(list => { if (voice.loading === p) voice.bufs = new Map(list.filter(x => x[1])); })
     .catch(() => { if (voice.loading === p) voice.loading = null; });
@@ -9526,7 +9570,7 @@ function voicePlay(keys, queue = false) {
     voice.playing.push(s);
     last = s;
   }
-  if (last) { voice.endAt = t; if (msg) voice.msgEnd = t; }
+  if (last) { voice.endAt = t; if (msg) voice.msgEnd = t; if (state.nav) { voice.spokeNav = state.nav; voice.spokeAt = state.nav.along; } }
   if (last) last.onended = () => {
     if (voice.playing.at(-1) !== last) return;
     voice.playing = [];
@@ -9555,7 +9599,7 @@ function voiceNav(n, next, d, via) {
     voice.said.set(next, 3);
     const keys = [clip];
     // Vlak daarna nog een afslag: meteen meezeggen
-    const after = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && n.cum[m.begin_shape_index] > n.cum[next.begin_shape_index] + 1);
+    const after = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && !m.quiet && n.cum[m.begin_shape_index] > n.cum[next.begin_shape_index] + 1);
     const gap = after ? n.cum[after.begin_shape_index] - n.cum[next.begin_shape_index] : Infinity;
     const clip2 = after && voiceClip(after);
     if (clip2 && gap < Math.max(150, v * 10)) { keys.push('daarna', clip2); voice.said.set(after, 2); }
@@ -9574,6 +9618,73 @@ function voiceNav(n, next, d, via) {
   voice.said.set(next, 2);
   if (step) voicePlay([step[1], clip]);
 }
+// Lopen: lang niks horen is onzeker. Daarom (alleen als er niet al een instructie komt):
+// - zo'n 30 m na een afslag "Je bent op de goede weg";
+// - vlak voor een kruising met een straat waar je rechtdoor oversteekt "Rechtdoor";
+// - na 200 m zonder iets te horen weer "Je bent op de goede weg".
+// De kruisingen vragen we één keer per route op bij de routedienst (trace_attributes): een knooppunt waar je
+// een gewone straat (woonstraat of groter) kruist, niet een voetpad, fietspad of parkeerstrook.
+// Een grotere kruising: een doorgaande weg (tertiair of groter), of een kruispunt met straten aan beide kanten.
+// Een zijstraat (één straat erbij) niet: dan zou je bij elke zijstraat "rechtdoor" horen.
+const WALK_CONFIRM = 200, XING_MAIN = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']),
+  XING_CLASSES = new Set([...XING_MAIN, 'unclassified', 'residential']);
+async function walkCrossings(n) {
+  n.xing = [];
+  if (!n.trip) return;
+  let off = 0;
+  for (const leg of n.trip.legs) {
+    const body = { encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian',
+      filters: { attributes: ['edge.end_shape_index', 'node.intersecting_edge.road_class', 'node.intersecting_edge.use'], action: 'include' } };
+    try {
+      const r = await fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json());
+      for (const e of r.edges || []) {
+        const roads = ((e.end_node || {}).intersecting_edges || []).filter(x => x.use === 'road' && XING_CLASSES.has(x.road_class));
+        if ((roads.length >= 2 || roads.some(x => XING_MAIN.has(x.road_class))) && e.end_shape_index != null) n.xing.push(n.cum[e.end_shape_index + off]);
+      }
+    } catch (err) { /* zonder kruisingen */ }
+    off += decodePolyline6(leg.shape).length - 1;
+  }
+  n.xing.sort((a, b) => a - b);
+  // Twee knooppunten vlak na elkaar (een straat met een fietspad ernaast) zijn één oversteek
+  n.xing = n.xing.filter((a, i, l) => !i || a - l[i - 1] > 30);
+}
+function walkVoice(n, next, d) {
+  if (!voice.on || !voice.bufs) return;
+  if (!n.xing) { walkCrossings(n); return; }
+  const along = n.along;
+  // Er komt zo al een instructie: dan niks extra's
+  if (d < 40) return;
+  const turns = n.maneuvers.filter(m => !SKIP_TYPES.has(m.type) && !m.quiet && !(m.type >= 4 && m.type <= 6));
+  const turnAt = m => n.cum[m.begin_shape_index];
+  // Een straat oversteken, rechtdoor (geen afslag vlakbij): gaat voor de rest
+  const x = n.xing.find(a => a > along + 5);
+  // (Niet als er binnen 150 m een afslag komt: dan hoorde je net "over 100 meter linksaf".)
+  if (x != null && x - along <= 20 && d >= 150 && !(n.xSaid && n.xSaid.has(x)) && !turns.some(m => Math.abs(turnAt(m) - x) < 30)) {
+    (n.xSaid = n.xSaid || new Set()).add(x);
+    n.confirmAt = along;
+    voicePlay(['rechtdoor']);
+    return;
+  }
+  // Net iets gezegd, of de bestemming is vlakbij: geen bevestiging
+  if ((voice.spokeNav === n && along - voice.spokeAt < 25) || (next.type >= 4 && next.type <= 6 && d < 150)) return;
+  // Een oversteek komt eraan: dan die, niet eerst nog een bevestiging
+  if (x != null && x - along < 50) return;
+  // Net een afslag gehad
+  const prev = turns.filter(m => turnAt(m) <= along).at(-1);
+  if (prev && d >= 100 && (voice.said.get(prev) || 0) < 4 && along - turnAt(prev) >= 25 && along - turnAt(prev) < 80) {
+    voice.said.set(prev, 4);
+    n.confirmAt = along;
+    voicePlay(['goede-weg']);
+    return;
+  }
+  // Lang niks gehoord
+  const last = Math.max(voice.spokeNav === n ? voice.spokeAt : 0, n.confirmAt || 0);
+  if (along - last >= WALK_CONFIRM && d >= 100) {
+    n.confirmAt = along;
+    voicePlay(['goede-weg']);
+  }
+}
+
 // Weer onderweg, in volgorde van belang: de eerste die in de komende uren voorkomt
 // Meldingen tijdens het navigeren (bij elke positie): parkeren, weer, te hard, GPS terug
 // Weer onderweg: bij vertrek één melding op het scherm (en de stem), één keer per bestemming
@@ -9771,7 +9882,7 @@ function updateNav(p) {
     return;
   }
 
-  let next = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && n.cum[m.begin_shape_index] > n.along + 1);
+  let next = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && !m.quiet && n.cum[m.begin_shape_index] > n.along + 1);
   if (!next) return;
   let d = n.cum[next.begin_shape_index] - n.along;
   if (NAVDEMO) ({ m: next, d } = navDemoFrame());
@@ -9781,7 +9892,7 @@ function updateNav(p) {
   setInstrIcon(via ? 'ti-map-pin' : icon, !via && next.type === 26 ? rbtAngle(n, next) : null);
   const what = via ? 'Tussenstop' : 'Bestemming';
   const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
-  if (!NAVDEMO) voiceNav(n, next, d, via);
+  if (!NAVDEMO) { voiceNav(n, next, d, via); if (n.mode === 'pedestrian') walkVoice(n, next, d); }
   if (simpleNav) {
     // Pijl en afstand; rechts het afritnummer, anders een A- of N-weg, of de afslag op de rotonde.
     // De E-weg en straat of richting blijven op de regel eronder.
