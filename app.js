@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '332';
+const VERSION = '333';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8475,13 +8475,15 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
     if (i === 0 && p.here && state.heading != null && state.speedKmh > 5) { l.heading = Math.round(state.heading); l.heading_tolerance = 60; }
     return l;
   });
+  // Fiets aan de hand: de looproute, maar navigeren als fiets (zie WALK_BIKE)
+  const walkBike = !!(opts && opts.walkBike), costing = walkBike ? 'pedestrian' : mode;
   const body = {
     locations,
-    costing: mode,
+    costing,
     language: 'nl-NL',
     directions_options: { units: 'kilometers', language: 'nl-NL' },
   };
-  if (opts) body.costing_options = { [mode]: opts };
+  if (opts) body.costing_options = walkBike ? { pedestrian: WALK_BIKE_COST } : { [mode]: opts };
   // Alternatieven kent de routedienst alleen zonder tussenstops
   if (alternates && pts.length === 2) body.alternates = alternates;
   // Met de auto om afsluitingen heen. Ligt je start of bestemming er zelf in, dan zonder.
@@ -8499,7 +8501,13 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
   if (mode === 'bicycle' && opts && opts.bicycle_type === 'Mountain') trips.forEach(t => scaleTrip(t, BIKE_PATHS_SPEED));
   // Met tussenstops: alternatieven voor de langste etappe, de rest van de route blijft gelijk
   if (alternates && pts.length > 2) trips = [data.trip, ...await legAlternates(data.trip, pts, alternates, mode, opts)];
-  return trips.map(t => Object.assign(navFromTrip(t, mode, pts.slice(1).filter(p => !p.through && !p.via)), opts && { opts }));
+  if (walkBike) await Promise.all(trips.map(walkBikeTime));
+  return trips.map(t => {
+    const n = Object.assign(navFromTrip(t, mode, pts.slice(1).filter(p => !p.through && !p.via)), opts && { opts }, walkBike && { walk: t.walk });
+    // Fiets aan de hand gaat over voetpaden: ook daar geen "linksaf" bij elke knik
+    if (walkBike) quietBends(n.maneuvers, n.shape, n.cum);
+    return n;
+  });
 }
 
 // Onverharde wegen en bergpaadjes rekent de routedienst met de auto soms op 5 km/u (2,9 km in 26 minuten,
@@ -8559,7 +8567,10 @@ function shownRoutes(routes) {
   routes.forEach(r => { delete r.otherWay; });
   if (travelMode !== 'auto') {
     const short = most(routes, r => r.total);
-    const list = short !== fast && short.total < fast.total * 0.95 ? [fast, short] : [fast];
+    let list = short !== fast && short.total < fast.total * 0.95 ? [fast, short] : [fast];
+    // Fietsen: minstens 15% korter en hooguit 10% langzamer, dan de kortste voorop (fiets aan de hand
+    // vanaf het Oosterpark naar station Amstel: 2,2 in plaats van 2,9 km, een halve minuut langzamer)
+    if (travelMode === 'bicycle' && list.length > 1 && short.total <= fast.total * 0.85 && short.time <= fast.time * 1.1) list = [short, fast];
     const other = otherWay(routes, list, r => r.time / fast.time - 1);
     if (other) { other.otherWay = true; list.push(other); }
     return list;
@@ -8622,13 +8633,51 @@ const SHORT = [{ use_distance: 0.2 }, { use_distance: 0.6 }];
 // Als 'Mountain' kiest de routedienst die paden wel; elders gaf hij dezelfde routes (Vondelpark, Utrecht–Zeist,
 // Hilversum–Baarn). Die rekent wel met 16 in plaats van 18 km/u: de tijd rekenen we terug (zie fetchRoutes).
 const BIKE_PATHS = { bicycle_type: 'Mountain' }, BIKE_PATHS_SPEED = 16 / 18;
+// Fiets aan de hand: een stukje lopen (een voetpad, een stoep, de straat oversteken) kan een hele omweg
+// schelen. Vanaf de oostkant van het Oosterpark naar station Amstel: de fietsroute 2,9 km via de Pontanusstraat
+// en de Ringdijk, de looproute 2,2 km, waarvan 0,45 km over voetpaden. Dus ook de looproute, met de tijd
+// als fiets: lopen met de fiets 5 km/u, de rest 15 km/u (zoals de routedienst met stoplichten en bochten).
+// Alleen als hij minstens 10% korter is dan de fietsroute en je hooguit een kilometer (en een kwart) loopt.
+const WALK_BIKE = { walkBike: true }, WALK_BIKE_COST = { step_penalty: 900, elevator_penalty: 900 },
+  WALK_KMH = 5, BIKE_KMH = 15, WALK_BIKE_MAX = 1000, WALK_BIKE_SHARE = 0.25, WALK_BIKE_SHORTER = 0.9;
+// Waar je niet mag fietsen: voetpaden, stoepen, voetgangersgebied, trappen, roltrappen en liften
+const WALK_ONLY = new Set(['footway', 'sidewalk', 'pedestrian', 'steps', 'elevator', 'escalator']);
+async function walkBikeTime(trip) {
+  let walk = 0, all = 0;
+  for (const leg of trip.legs) {
+    const body = { encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian',
+      filters: { attributes: ['edge.use', 'edge.length', 'edge.cycle_lane'], action: 'include' } };
+    // Druk bij de routedienst: na een seconde nog één keer
+    const once = () => fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(x => (x.ok ? x.json() : Promise.reject(new Error('routedienst bezet'))));
+    const r = await once().catch(() => new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(once)).catch(() => ({}));
+    let w = 0, b = 0;
+    for (const e of r.edges || []) {
+      // Een voetpad waar fietsen mag (cycle_lane: shared) telt als fietsen
+      if (WALK_ONLY.has(e.use) && !['shared', 'dedicated', 'separated'].includes(e.cycle_lane)) w += e.length; else b += e.length;
+    }
+    if (!r.edges) b = leg.summary.length;
+    const sec = (w / WALK_KMH + b / BIKE_KMH) * 3600, k = sec / (leg.summary.time || sec);
+    for (const m of leg.maneuvers) m.time *= k;
+    leg.summary.time = sec;
+    walk += w * 1000;
+    all += sec;
+  }
+  trip.summary.time = all;
+  trip.walk = walk;
+}
 async function fetchWithShort(pts) {
   // De sterk verkorte variant ook met alternatieven: die beginnen dan ook goed (bijv. via de
   // Wibautstraat), in plaats van allemaal met dezelfde omweg als de gewone route
   const [routes, ...short] = await Promise.all([fetchRoutes(pts, 2),
     ...(travelMode === 'auto' ? SHORT.map(o => fetchRoutes(pts, o.use_distance >= 0.5 ? 2 : 0, 'auto', o).catch(() => [])) : []),
-    ...(travelMode === 'bicycle' ? [fetchRoutes(pts, 0, 'bicycle', BIKE_PATHS).catch(() => [])] : [])]);
-  let all = distinctRoutes([...routes, ...short.flat()]);
+    ...(travelMode === 'bicycle' ? [fetchRoutes(pts, 0, 'bicycle', BIKE_PATHS).catch(() => []),
+      fetchRoutes(pts, 0, 'bicycle', WALK_BIKE).catch(() => [])] : [])]);
+  // Fiets aan de hand alleen als het echt scheelt (zie WALK_BIKE)
+  const bikeMin = Math.min(...[routes, ...short].flat().filter(r => !r.walk && r.walk !== 0).map(r => r.total));
+  const flat = short.flat().filter(r => !('walk' in r) || (r.walk >= 30 && r.walk <= WALK_BIKE_MAX
+    && r.walk <= r.total * WALK_BIKE_SHARE && r.total <= bikeMin * WALK_BIKE_SHORTER));
+  let all = distinctRoutes([...routes, ...flat]);
   // Alleen de routes die je te zien krijgt (hooguit drie) een beter begin geven, met de beginnen
   // van alle routes: dat scheelt de helft van de vragen aan de routedienst. Daarna opnieuw
   // kiezen, want een verbeterde route kan een andere verdringen.
@@ -8752,7 +8801,9 @@ function distinctRoutes(all) {
   const byTime = [...all].sort((a, b) => a.time - b.time);
   const kept = [];
   for (const r of byTime) {
-    if (!kept.some(o => o.time <= r.time + 60 && o.total <= r.total + 1000 && sameish(r, o))) kept.push(r);
+    // Fiets aan de hand is er juist om de omweg: die valt alleen af tegen een route die niet langer is
+    const more = 'walk' in r ? 0 : 1000;
+    if (!kept.some(o => o.time <= r.time + 60 && o.total <= r.total + more && sameish(r, o))) kept.push(r);
   }
   return kept;
 }
