@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '405';
+const VERSION = '406';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2371,7 +2371,7 @@ function recentItem(d, { star = false, handle = false } = {}) {
   li.className = 'recent';
   const fav = !list && isFav(d);
   li.innerHTML = '<div class="row">' + (handle ? '<span class="grip" aria-label="Verslepen"><i class="ti ti-grip-vertical" aria-hidden="true"></i></span>'
-    : route ? '<i class="ti ti-route" aria-hidden="true"></i>' : iconHtml(d.poi ? d.poi.icon : d.z ? 'ti-building-community' : isPoi(d) ? 'ti-building-store' : 'ti-map-pin'))
+    : route ? '<i class="ti ti-route" aria-hidden="true"></i>' : iconHtml(d.poi ? savedIcon(d.poi) : d.z ? 'ti-building-community' : isPoi(d) ? 'ti-building-store' : 'ti-map-pin'))
     + '<div class="rtext"><div class="r1"></div><div class="r2"></div></div></div>';
   li.querySelector('.r1').textContent = first;
   li.querySelector('.r2').textContent = rest.join(', ');
@@ -2498,7 +2498,7 @@ function isPoi(d) {
 function openPoi(d) {
   const parts = d.name.split(', ');
   const item = { lat: d.lat, lon: d.lon, title: parts[0], sub: parts.at(-1) === parts[0] ? '' : parts.filter(x => !/\d/.test(x)).slice(1).at(-1) || '',
-    name: d.name, d: dist(ll(searchFocus()), [d.lon, d.lat]), icon: (d.poi && d.poi.icon) || 'ti-building-store', kind: (d.poi && d.poi.kind) || '', named: true };
+    name: d.name, d: dist(ll(searchFocus()), [d.lon, d.lat]), icon: (d.poi && savedIcon(d.poi)) || 'ti-building-store', kind: (d.poi && d.poi.kind) || '', named: true };
   openPlaces(item, [item]);
 }
 
@@ -2586,6 +2586,9 @@ const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_
     if (ks.length > 1 && !ICON_SAME.some(g => ks.every(k => g.includes(k)))) console.warn(`Zelfde icoon ${v} voor ${ks.join(', ')}`);
   }
 }
+// Bewaarde plekken (Recent, favorieten) hebben het icoon van toen; via de soort krijgen ze het huidige icoon
+const KIND_ICON = Object.fromEntries(Object.entries(KIND_NL).filter(([k]) => SHOP_ICON[k]).map(([k, v]) => [v, SHOP_ICON[k]]));
+const savedIcon = poi => KIND_ICON[poi.kind] || poi.icon;
 let nearCat = 'fuel';
 try { nearCat = localStorage.getItem('nearCat') || 'fuel'; } catch (e) { /* geen opslag */ }
 if (nearCat === 'history') nearCat = 'culture';  // Cultuur en Historie zijn samengevoegd
@@ -8597,7 +8600,7 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null, 
   // de fiets van het Oosterpark naar Noord om via de oostkant (6,4 km) in plaats van met de pont achter
   // Centraal (5,1 km, 2 minuten sneller)
   const base = costing === 'bicycle' || costing === 'pedestrian' ? { ferry_cost: 0 } : null;
-  const own = walkBike ? WALK_BIKE_COST : opts;
+  const own = walkBike ? { ...WALK_BIKE_COST, ...opts.cost } : opts;
   if (base || own) body.costing_options = { [costing]: { ...base, ...own } };
   // Alternatieven kent de routedienst alleen zonder tussenstops
   if (alternates && pts.length === 2) body.alternates = alternates;
@@ -8773,10 +8776,13 @@ function shownRoutes(routes) {
     // Lopen: de kortste voorop, tenzij hij meer dan 10% langzamer is (de routedienst rekent soms met
     // een omweg door het park even snel). Fietsen: minstens 100 m korter en hooguit 15% langzamer, dan de
     // kortste voorop (fiets aan de hand vanaf het Oosterpark: 1 km in plaats van 1,8 km om).
-    const first = short !== fast && short.total <= fast.total - 100 ? (short.time <= fast.time * 1.15 ? short : fast)
+    // Fietsen met een kort loopstuk door een mooie doorsteek (zie shortcuts): voorop tot 15% langzamer, anders erbij
+    const cut = travelMode === 'bicycle' && most(routes.filter(r => r.shortcut), r => r.time);
+    const first = cut && cut.time <= fast.time * (1 + SHORTCUT_FIRST) ? cut
+      : short !== fast && short.total <= fast.total - 100 ? (short.time <= fast.time * 1.15 ? short : fast)
       : travelMode === 'pedestrian' && short.time <= fast.time * 1.1 ? short : fast;
-    const second = first === fast ? short : fast;
-    const list = second !== first && second.total <= first.total - 100 || (first === short && second.time < first.time - 60) ? [first, second] : [first];
+    const second = first === fast ? (cut || short) : fast;
+    const list = second !== first && (cut && [first, second].includes(cut) || second.total <= first.total - 100) || (first === short && second.time < first.time - 60) ? [first, second] : [first];
     const other = otherWay(routes, list, r => r.time / fast.time - 1);
     if (other) { other.otherWay = true; list.push(other); }
     return list;
@@ -8952,14 +8958,16 @@ async function walkEnds(pts, bikes, ped) {
   } catch (e) { return []; }
 }
 // Routes achter elkaar als één fietsroute; de stukken lopen (a en z) als loopstukken met looptijd
-function joinWalk([a, mid, z], pts) {
-  const shape = [], maneuvers = [];
-  let time = 0, length = 0;
-  for (const [n, walk] of [[a, true], [mid, false], [z, true]]) {
-    if (!n) continue;
+const joinWalk = ([a, mid, z], pts) => joinParts([[a, true], [mid, false], [z, true]], pts);
+// Stukken (fietsen of lopen) achter elkaar als één fietsroute, de loopstukken met looptijd
+function joinParts(parts, pts) {
+  const shape = [], maneuvers = [], joins = [], walks = [];
+  let time = 0, length = 0, at = 0;
+  const list = parts.filter(([n]) => n);
+  list.forEach(([n, walk], k) => {
     const off = shape.length ? shape.length - 1 : 0;
     shape.push(...(shape.length ? n.shape.slice(1) : n.shape));
-    const last = n === (z || mid);
+    const last = k === list.length - 1;
     for (const m of n.maneuvers) {
       // Tussen de stukken: geen "bestemming", en geen nieuw vertrek
       if (!last && m.type >= 4 && m.type <= 6) continue;
@@ -8967,16 +8975,56 @@ function joinWalk([a, mid, z], pts) {
       const t = walk ? m.length / WALK_KMH * 3600 : m.time;
       maneuvers.push({ ...m, time: t, begin_shape_index: m.begin_shape_index + off, end_shape_index: m.end_shape_index + off });
     }
-    const t = walk ? n.total / 1000 / WALK_KMH * 3600 : n.time;
-    time += t;
+    if (off) joins.push({ idx: off, dep: n.maneuvers.find(m => m.type >= 1 && m.type <= 3) });
+    if (walk) walks.push([at, at + n.total]);
+    at += n.total;
+    time += walk ? n.total / 1000 / WALK_KMH * 3600 : n.time;
     length += n.total / 1000;
-  }
+  });
   const trip = { legs: [{ shape: encodePolyline6(shape), maneuvers, summary: { time, length } }], summary: { time, length } };
-  const n = Object.assign(navFromTrip(trip, 'bicycle', pts.slice(1)), { walk: (a ? a.total : 0) + (z ? z.total : 0) });
+  const n = Object.assign(navFromTrip(trip, 'bicycle', pts.slice(1)), { walk: walks.reduce((t, [x, y]) => t + y - x, 0) });
+  // Waar twee stukken aansluiten viel het vertrek weg; gaat de weg daar echt de hoek om, dan een afslag
+  for (const { idx, dep } of joins) {
+    const d = bendSigned(n.shape, n.cum, n.cum[idx]);
+    if (Math.abs(d) < BEND_MIN) continue;
+    const type = d > 0 ? (d > 135 ? 11 : 10) : (d < -135 ? 14 : 15);
+    n.maneuvers.push({ type, begin_shape_index: idx, end_shape_index: idx, length: 0, time: 0, instruction: '',
+      ...(dep && dep.street_names && { street_names: dep.street_names }) });
+  }
+  n.maneuvers.sort((x, y) => x.begin_shape_index - y.begin_shape_index);
   // Het laatste stukje lopen naar de bestemming telt hier wel mee: dat is het hele punt
-  n.walkParts = [...(a ? [[0, a.total]] : []), ...(z ? [[n.total - z.total, n.total]] : [])];
+  n.walkParts = walks;
   quietWalk(n);
   return n;
+}
+// Even lopen onderweg: een trap of voetpad dat een hele omweg scheelt. Vanaf Artis naar de Dappermarkt fietst
+// de routedienst om (1,9 km), terwijl je over de Oliphantsbrug (met een trapje, fiets dragen) 1,7 km hebt.
+// "Fiets aan de hand" mijdt trappen (en loopt dan veel), dus ook een looproute waar een trap weinig kost.
+// Elk kort loopstuk daarvan (hooguit 80 m, niet aan begin of eind: zie walkEnds) wordt lopen, de rest fietsen
+// we zoals de routedienst wil. Hooguit twee loopstukken; met de tijd van het lopen plus op- en afstappen.
+// Volgens de routedienst is zo'n route vaak even snel (Artis–Wagenaarstraat: 2,18 tegen 2,20 km, een minuut
+// langzamer), maar hij is rustiger en mooier. Hooguit 20% langzamer en niet langer: hij doet mee, en tot 15%
+// langzamer staat hij voorop (zie shownRoutes).
+const WALK_STEPS = { walkBike: true, shortest: true, cost: { step_penalty: 30 } };
+const SHORTCUT_MAX = 80, SHORTCUT_EDGE = 40, SHORTCUT_GAIN = 100, SHORTCUT_STOP = 15, SHORTCUT_SLOWER = 0.2, SHORTCUT_FIRST = 0.15;
+async function shortcuts(pts, base, bikes) {
+  if (pts.length !== 2 || !base || !base.walkParts || !bikes.length) return [];
+  const best = bikes.reduce((a, b) => (b.time < a.time ? b : a), bikes[0]);
+  if (base.total > Math.min(...bikes.map(r => r.total)) - SHORTCUT_GAIN) return [];
+  const cuts = base.walkParts.filter(([a, z]) => z - a <= SHORTCUT_MAX && a >= SHORTCUT_EDGE && z <= base.total - SHORTCUT_EDGE).slice(0, 2);
+  if (!cuts.length) return [];
+  const at = d => { const [lon, lat] = shapeAt(base.shape, base.cum, d); return { lat, lon }; };
+  // Net voor en na het loopstuk: daar kan de fiets nog
+  const stops = [pts[0], ...cuts.flatMap(([a, z]) => [at(a - 10), at(z + 10)]), pts[1]];
+  try {
+    const navs = await Promise.all(stops.slice(1).map((q, i) => (i % 2
+      ? fetchRoutes([stops[i], q], 0, 'pedestrian', WALK_SHORTEST) : fetchRoutes([stops[i], q], 0, 'bicycle')).then(([r]) => r)));
+    const n = joinParts(navs.map((r, i) => [r, i % 2 === 1]), pts);
+    n.time += cuts.length * SHORTCUT_STOP;
+    if (loops(n) || n.total > best.total || n.time > best.time * (1 + SHORTCUT_SLOWER)) return [];
+    n.shortcut = true;
+    return [n];
+  } catch (e) { return []; }
 }
 // Een pont met lang wachten (het Oostveer: om de 20 minuten): de routedienst kent het wachten niet en geeft
 // dan geen route met een andere pont als alternatief (Oosterpark–Asterweg: nooit de Buiksloterwegpont achter
@@ -9006,6 +9054,7 @@ async function otherFerry(pts, routes) {
 async function fetchWithShort(pts) {
   // De sterk verkorte variant ook met alternatieven: die beginnen dan ook goed (bijv. via de
   // Wibautstraat), in plaats van allemaal met dezelfde omweg als de gewone route
+  const steps = travelMode === 'bicycle' && pts.length === 2 ? fetchRoutes(pts, 0, 'bicycle', WALK_STEPS).catch(() => []) : [];
   const [routes, ...short] = await Promise.all([fetchRoutes(pts, 2),
     ...(travelMode === 'auto' ? SHORT.map(o => fetchRoutes(pts, o.use_distance >= 0.5 ? 2 : 0, 'auto', o).catch(() => [])) : []),
     ...(travelMode === 'bicycle' ? [fetchRoutes(pts, 0, 'bicycle', BIKE_PATHS).catch(() => []),
@@ -9018,7 +9067,9 @@ async function fetchWithShort(pts) {
     const plain = [...routes, ...short.flat()];
     // De looproute van "fiets aan de hand" (de kortste looproute) als basis
     const ped = plain.find(r => 'walk' in r);
-    flat.push(...await walkEnds(pts, plain.filter(r => !('walk' in r)), ped));
+    const bikes = plain.filter(r => !('walk' in r));
+    const [ends, cut] = await Promise.all([walkEnds(pts, bikes, ped), steps.then(([base]) => shortcuts(pts, base, bikes))]);
+    flat.push(...ends, ...cut);
   }
   flat.push(...await otherFerry(pts, [...routes, ...flat]));
   let all = distinctRoutes([...routes, ...flat]);
@@ -9268,6 +9319,7 @@ function navFromTrip(trip, mode, legStops) {
   const cum = [0];
   for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
   if (mode === 'pedestrian') quietBends(maneuvers, shape, cum);
+  if (mode !== 'auto') tidyTurns(maneuvers, shape, cum);
   let begin = 0;
   for (const l of legs) { l.begin = begin; l.end = cum[l.endIdx]; begin = l.end; }
   const nav = { shape, cum, maneuvers, legs, legStops, total: cum[cum.length - 1], time: trip.summary.time, mode,
@@ -9289,17 +9341,53 @@ function shapeAt(shape, cum, at) {
   const a = shape[i - 1], b = shape[i], f = cum[i] > cum[i - 1] ? (at - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0;
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 }
-function bendAt(shape, cum, at) {
-  const p0 = shapeAt(shape, cum, at - BEND_SPAN), p1 = shapeAt(shape, cum, at), p2 = shapeAt(shape, cum, at + BEND_SPAN);
+// Hoeveel de richting draait (positief: naar rechts), over 20 m ervoor en erna (of een eigen stuk)
+function bendSigned(shape, cum, at, before = BEND_SPAN, after = BEND_SPAN) {
+  const p0 = shapeAt(shape, cum, at - before), p1 = shapeAt(shape, cum, at), p2 = shapeAt(shape, cum, at + after);
   let d = bearing(p1, p2) - bearing(p0, p1);
   while (d > 180) d -= 360;
   while (d < -180) d += 360;
-  return Math.abs(d);
+  return d;
 }
+const bendAt = (shape, cum, at) => Math.abs(bendSigned(shape, cum, at));
 function quietBends(maneuvers, shape, cum) {
   for (const m of maneuvers) {
     if (!BEND_TYPES.has(m.type)) continue;
     if (bendAt(shape, cum, cum[m.begin_shape_index]) < BEND_MIN) m.quiet = true;
+  }
+}
+
+// Fietsen en lopen: een knikje in de weg (linksaf en binnen 30 m weer rechtsaf, of andersom, en daarna
+// ongeveer dezelfde kant op als ervoor) is geen afslag: niet op het scherm en niet in de stem. Binnen 30 m
+// twee keer dezelfde kant op: alleen de afslag, niet ook het aanhouden.
+// Een ruime bocht waar de routedienst "ga verder" zegt (de weg buigt af, een zijstraat gaat rechtdoor):
+// "houd links aan" of "houd rechts aan", gemeten over 30 m ervoor en erna (30 tot 100 graden).
+const JOG_MAX = 30, JOG_NET = 35, WIDE_MIN = 30, WIDE_MAX = 100;
+const TURN_RIGHT = new Set([9, 10, 23]), TURN_LEFT = new Set([15, 16, 24]), GO_ON = new Set([7, 8, 17, 22]);
+function tidyTurns(maneuvers, shape, cum) {
+  for (const m of maneuvers) {
+    if (m.quiet || !GO_ON.has(m.type)) continue;
+    const d = bendSigned(shape, cum, cum[m.begin_shape_index], 30, 30);
+    if (Math.abs(d) >= WIDE_MIN && Math.abs(d) < WIDE_MAX) m.type = d > 0 ? 23 : 24;
+  }
+  const isTurn = m => !m.quiet && (TURN_RIGHT.has(m.type) || TURN_LEFT.has(m.type));
+  // Eerst de knikjes, daarna van wat overblijft twee keer dezelfde kant op ("houd links", 6 m later "linksaf"):
+  // alleen de echte afslag
+  let turns = maneuvers.filter(isTurn);
+  for (let i = 0; i + 1 < turns.length; i++) {
+    const a = turns[i], b = turns[i + 1], x = cum[a.begin_shape_index], y = cum[b.begin_shape_index];
+    if (y - x >= JOG_MAX || TURN_RIGHT.has(a.type) === TURN_RIGHT.has(b.type)) continue;
+    let d = bearing(shapeAt(shape, cum, y), shapeAt(shape, cum, y + 20)) - bearing(shapeAt(shape, cum, x - 20), shapeAt(shape, cum, x));
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    if (Math.abs(d) < JOG_NET) { a.quiet = b.quiet = true; i++; }
+  }
+  const weak = m => [9, 16, 23, 24].includes(m.type);
+  turns = maneuvers.filter(isTurn);
+  for (let i = 0; i + 1 < turns.length; i++) {
+    const a = turns[i], b = turns[i + 1];
+    if (cum[b.begin_shape_index] - cum[a.begin_shape_index] < JOG_MAX && TURN_RIGHT.has(a.type) === TURN_RIGHT.has(b.type)
+      && weak(a) !== weak(b)) (weak(a) ? a : b).quiet = true;
   }
 }
 
@@ -9806,9 +9894,9 @@ function maneuverInfo(m) {
   const table = {
     4: ['bestemming', 'ti-flag'], 5: ['bestemming rechts', 'ti-flag'], 6: ['bestemming links', 'ti-flag'],
     7: ['rechtdoor', 'ti-arrow-up'], 8: ['rechtdoor', 'ti-arrow-up'], 22: ['rechtdoor', 'ti-arrow-up'], 17: ['rechtdoor', 'ti-arrow-up'],
-    9: ['rechtsaf', 'ti-arrow-up-right'], 10: ['rechtsaf', 'ti-arrow-right'], 11: ['scherp rechtsaf', 'ti-arrow-right'],
+    9: ['houd rechts', 'ti-arrow-up-right'], 10: ['rechtsaf', 'ti-arrow-right'], 11: ['scherp rechtsaf', 'ti-arrow-right'],
     12: ['omkeren', 'ti-arrow-back-up'], 13: ['omkeren', 'ti-arrow-back-up'],
-    14: ['scherp linksaf', 'ti-arrow-left'], 15: ['linksaf', 'ti-arrow-left'], 16: ['linksaf', 'ti-arrow-up-left'],
+    14: ['scherp linksaf', 'ti-arrow-left'], 15: ['linksaf', 'ti-arrow-left'], 16: ['houd links', 'ti-arrow-up-left'],
     18: ['oprit rechts', 'ti-arrow-ramp-right'], 19: ['oprit links', 'ti-arrow-ramp-left'],
     20: ['afrit rechts', 'ti-arrow-ramp-right'], 21: ['afrit links', 'ti-arrow-ramp-left'],
     23: ['houd rechts', 'ti-arrow-up-right'], 24: ['houd links', 'ti-arrow-up-left'],
@@ -9902,10 +9990,10 @@ const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-8
   'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug', 'goede-weg'];
 const VOICE_DIST = [[2000, 'over-2km'], [1500, 'over-1500m'], [1000, 'over-1km'], [800, 'over-800m'], [500, 'over-500m'],
   [300, 'over-300m'], [200, 'over-200m'], [100, 'over-100m']];
-// Zelfde woorden als op het scherm (flauw rechtsaf heet daar ook rechtsaf). "Ga verder" (alleen een andere
+// Zelfde woorden als op het scherm (flauw rechtsaf heet daar "houd rechts", in de stem "houd rechts aan"). "Ga verder" (alleen een andere
 // straatnaam) wordt niet uitgesproken.
-const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechtsaf', 10: 'rechtsaf',
-  11: 'scherp-rechtsaf', 12: 'keer-om', 13: 'keer-om', 14: 'scherp-linksaf', 15: 'linksaf', 16: 'linksaf',
+const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechts-aanhouden', 10: 'rechtsaf',
+  11: 'scherp-rechtsaf', 12: 'keer-om', 13: 'keer-om', 14: 'scherp-linksaf', 15: 'linksaf', 16: 'links-aanhouden',
   17: 'rechtdoor-aanhouden', 18: 'oprit-rechts', 19: 'oprit-links', 20: 'afrit-rechts', 21: 'afrit-links',
   22: 'rechtdoor-aanhouden', 23: 'rechts-aanhouden', 24: 'links-aanhouden', 25: 'invoegen', 37: 'invoegen', 38: 'invoegen',
   28: 'veerpont', 29: 'veerpont-verlaten' };
