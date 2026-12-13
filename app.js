@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '337';
+const VERSION = '338';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5591,6 +5591,31 @@ function msHover() {
   return best || { type: 'free' };
 }
 
+// Het punt of de plek op de lijn onder een tik (ruim: een vinger is groter dan de lijn); anders null
+function msRouteAt(pt) {
+  let best = null;
+  ms.pts.forEach(p => {
+    if (ms.pts.length === 1 && p.here) return;
+    const q = msmap.project(ll(p)), d = Math.hypot(q.x - pt.x, q.y - pt.y);
+    if (d < 28 && (!best || d < best.d)) best = { d, at: ll(p) };
+  });
+  if (best) return best.at;
+  ms.legs.forEach((l, i) => {
+    const line = l || [ll(ms.pts[i]), ll(ms.pts[i + 1])];
+    const step = Math.max(1, Math.ceil(line.length / 400));
+    let a = line[0], prev = msmap.project(a);
+    for (let k = step; k < line.length + step - 1; k += step) {
+      const b = line[Math.min(k, line.length - 1)], q = msmap.project(b);
+      const dx = q.x - prev.x, dy = q.y - prev.y, len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, ((pt.x - prev.x) * dx + (pt.y - prev.y) * dy) / len2)) : 0;
+      const d = Math.hypot(prev.x + t * dx - pt.x, prev.y + t * dy - pt.y);
+      if (d < 22 && (!best || d < best.d)) best = { d, at: msmap.unproject([prev.x + t * dx, prev.y + t * dy]).toArray() };
+      a = b; prev = q;
+    }
+  });
+  return best && best.at;
+}
+
 function msMove(force) {
   if (!msmap || !msmap.getSource('guide')) return;
   ms.hover = msHover();
@@ -6882,6 +6907,12 @@ map.on('click', e => {
     if (e.msTap) return;
     const p = snapAt(e.point), at = e.lngLat;
     tapTimer = setTimeout(() => { if (msmap) msGoTo(p, at); }, 250);
+    return;
+  }
+  // Route wijzigen (potlood): een tik op een punt of op de lijn zet het potlood daar
+  const onRoute = msmap && ms.kind !== 'row' && !ms.action && !ms.pois && !e.msTap && msRouteAt(e.point);
+  if (onRoute) {
+    tapTimer = setTimeout(() => { if (msmap) msmap.easeTo({ center: onRoute, duration: 350 }); }, 250);
     return;
   }
   // Een tik op de kaart (niet op een station of halte) laat het kaartje zakken, nog een tik haalt het terug;
