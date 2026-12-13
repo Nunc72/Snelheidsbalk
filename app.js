@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '406';
+const VERSION = '407';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10090,13 +10090,17 @@ function voiceClip(m, via) {
 // Momenten per instructie: op de snelweg al op 2 km, vooraf (zo'n 30 seconden ervoor, met afstand)
 // en vlak ervoor (zo'n 6 seconden).
 // Mijlen-landen: geen afstand (er zijn alleen meters ingesproken), alleen vlak ervoor.
+// Fietsen: een gewone afslag (links, rechts, aanhouden) één keer, zo'n 50 m ervoor; geen "over 100 meter"
+// meer. Rotonde, pont en bestemming zoals altijd.
+const BIKE_TURN = new Set([9, 10, 11, 14, 15, 16, 23, 24]), BIKE_TURN_AT = 50;
 function voiceNav(n, next, d, via) {
   if (!voice.on) return;
   if (!voice.bufs) { voiceLoad(); return; }
   const clip = voiceClip(next, via);
   if (!clip) return;
   const v = Math.max(4, state.fix && state.fix.speed || 0);
-  const nowAt = Math.max(30, v * 6);
+  const bikeTurn = n.mode === 'bicycle' && !via && BIKE_TURN.has(next.type);
+  const nowAt = bikeTurn ? Math.max(BIKE_TURN_AT, v * 10) : Math.max(30, v * 6);
   const said = voice.said.get(next) || 0;
   if (d <= nowAt) {
     // Bestemming of tussenstop: bij aankomst (zie updateNav), niet ook nog vlak ervoor
@@ -10111,7 +10115,7 @@ function voiceNav(n, next, d, via) {
     voicePlay(keys);
     return;
   }
-  if (said >= 2 || imperial()) return;
+  if (said >= 2 || imperial() || bikeTurn) return;
   if (v > 22 && said < 1 && d <= 2100) {
     voice.said.set(next, 1);
     if (d >= 1700) { voicePlay(['over-2km', clip]); return; }
