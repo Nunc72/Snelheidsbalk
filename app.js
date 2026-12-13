@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '333';
+const VERSION = '334';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1560,12 +1560,14 @@ map.on('style.load', () => {
   if (map.getStyle().glyphs) addStationLayers(map);
   addRouteLayers(map, routeCoords); addPlanLayers(map); addJamLayer(map, 8); addRouteEnds(map); addConceptLayers(map);
   addPlanEnds(map);
+  addWalkLayer(map);
   addTrafficLayers(map);
   scaleLines(map, { 'route-casing': 13, 'route-line': 8, ...PLAN_WIDTHS, ...(trafficReady() ? { rjam: 8 } : {}) });
   syncTraffic();
   drawNavJams();
   syncPlanLayers();
   drawPreview();
+  syncWalk();
   if (msmap) { showMainLayers(false); addMsLayers(map); msDraw(); msTilt(true); }
   // Kaartjes open (wandelpad, winkel): na een nieuwe stijl (licht/donker) de lijnen en de stippellijn opnieuw tekenen
   if (trailView && trailView.idx >= 0) trailView.show(trailView.idx);
@@ -1609,6 +1611,27 @@ function setRouteLine(coords) {
   routeCoords = coords;
   const src = map.getSource('route');
   if (src) src.setData(lineFeature(coords));
+  syncWalk();
+}
+
+// Fiets aan de hand: waar je loopt, witte stippen over de blauwe lijn (in de planner op de gekozen route)
+function addWalkLayer(m) {
+  m.addSource('walkparts', { type: 'geojson', data: EMPTY_FC });
+  m.addLayer({ id: 'walkparts', type: 'line', source: 'walkparts', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': 3.5, 'line-dasharray': [0.01, 2] } });
+}
+function partLine(n, a, z) {
+  const c = [shapeAt(n.shape, n.cum, a)];
+  for (let i = 0; i < n.shape.length; i++) if (n.cum[i] > a && n.cum[i] < z) c.push(n.shape[i]);
+  c.push(shapeAt(n.shape, n.cum, z));
+  return lineFeature(c);
+}
+function syncWalk() {
+  const src = map && map.getSource('walkparts');
+  if (!src) return;
+  const d = previewData;
+  const n = planning() ? d && d.routes && d.routes[d.sel] : msmap ? null : state.nav;
+  src.setData({ type: 'FeatureCollection', features: ((n && n.walkParts) || []).map(([a, z]) => partLine(n, a, z)) });
 }
 
 function stopFollowing() {
@@ -4907,6 +4930,7 @@ function syncPlanLayers() {
   for (const id of PLAN_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   showMainLayers(!on && !msmap);
   syncOldRoute();
+  syncWalk();
 }
 function syncOldRoute() {
   const on = planning() && plan.live && !!state.nav && planDirty();
@@ -4931,6 +4955,7 @@ function drawPreview() {
   map.getSource('palts').setData({ type: 'FeatureCollection',
     features: (routes || []).map((r, i) => ({ ...lineFeature(r.shape), properties: { i } })).filter((_, i) => i !== sel) });
   map.getSource('pends').setData(stopPoints(pts));
+  syncWalk();
   if (!planning()) return;
   drawNavJams();
   // Eén keer inzoomen op nieuwe routes; daarna blijft de kaart waar jij hem neerzet
@@ -4954,7 +4979,10 @@ function drawPreview() {
 function previewSummary(note, time, d) {
   const n = filled().length - 2;
   time += previewJamLine();
+  // Fiets aan de hand: hoeveel je loopt
+  const w = travelMode === 'bicycle' && previewNav && previewNav.walk >= 10 ? previewNav.walk : 0;
   $('psum').textContent = (note ? note + ' · ' : '') + `${fmtDuration(time)} · ${fmtDist(d)} · ${MODE_LABEL[travelMode]}`
+    + (w ? `, ${fmtDist(w)} lopen` : '')
     + (n > 0 ? ` · ${n} ${n === 1 ? 'tussenstop' : 'tussenstops'}` : '');
   updateParkChip();
 }
@@ -8504,6 +8532,7 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
   if (walkBike) await Promise.all(trips.map(walkBikeTime));
   return trips.map(t => {
     const n = Object.assign(navFromTrip(t, mode, pts.slice(1).filter(p => !p.through && !p.via)), opts && { opts }, walkBike && { walk: t.walk });
+    if (walkBike) { n.walkParts = walkParts(n, t.walkIdx); quietWalk(n); }
     // Fiets aan de hand gaat over voetpaden: ook daar geen "linksaf" bij elke knik
     if (walkBike) quietBends(n.maneuvers, n.shape, n.cum);
     return n;
@@ -8567,10 +8596,13 @@ function shownRoutes(routes) {
   routes.forEach(r => { delete r.otherWay; });
   if (travelMode !== 'auto') {
     const short = most(routes, r => r.total);
-    let list = short !== fast && short.total < fast.total * 0.95 ? [fast, short] : [fast];
-    // Fietsen: minstens 15% korter en hooguit 10% langzamer, dan de kortste voorop (fiets aan de hand
-    // vanaf het Oosterpark naar station Amstel: 2,2 in plaats van 2,9 km, een halve minuut langzamer)
-    if (travelMode === 'bicycle' && list.length > 1 && short.total <= fast.total * 0.85 && short.time <= fast.time * 1.1) list = [short, fast];
+    // Lopen: de kortste voorop, tenzij hij meer dan 10% langzamer is (de routedienst rekent soms met
+    // een omweg door het park even snel). Fietsen: minstens 100 m korter en hooguit 15% langzamer, dan de
+    // kortste voorop (fiets aan de hand vanaf het Oosterpark: 1 km in plaats van 1,8 km om).
+    const first = short !== fast && short.total <= fast.total - 100 ? (short.time <= fast.time * 1.15 ? short : fast)
+      : travelMode === 'pedestrian' && short.time <= fast.time * 1.1 ? short : fast;
+    const second = first === fast ? short : fast;
+    const list = second !== first && second.total <= first.total - 100 || (first === short && second.time < first.time - 60) ? [first, second] : [first];
     const other = otherWay(routes, list, r => r.time / fast.time - 1);
     if (other) { other.otherWay = true; list.push(other); }
     return list;
@@ -8637,25 +8669,40 @@ const BIKE_PATHS = { bicycle_type: 'Mountain' }, BIKE_PATHS_SPEED = 16 / 18;
 // schelen. Vanaf de oostkant van het Oosterpark naar station Amstel: de fietsroute 2,9 km via de Pontanusstraat
 // en de Ringdijk, de looproute 2,2 km, waarvan 0,45 km over voetpaden. Dus ook de looproute, met de tijd
 // als fiets: lopen met de fiets 5 km/u, de rest 15 km/u (zoals de routedienst met stoplichten en bochten).
-// Alleen als hij minstens 10% korter is dan de fietsroute en je hooguit een kilometer (en een kwart) loopt.
-const WALK_BIKE = { walkBike: true }, WALK_BIKE_COST = { step_penalty: 900, elevator_penalty: 900 },
-  WALK_KMH = 5, BIKE_KMH = 15, WALK_BIKE_MAX = 1000, WALK_BIKE_SHARE = 0.25, WALK_BIKE_SHORTER = 0.9;
-// Waar je niet mag fietsen: voetpaden, stoepen, voetgangersgebied, trappen, roltrappen en liften
-const WALK_ONLY = new Set(['footway', 'sidewalk', 'pedestrian', 'steps', 'elevator', 'escalator']);
+// Alleen als hij minstens 100 m korter is dan de fietsroute en je hooguit een kilometer loopt. Ook zonder
+// loopstuk: de Linnaeusstraat staat (eind 2026) als 'in aanbouw' op de kaart, dan fietst de routedienst
+// vanaf de oostkant van het Oosterpark via station Muiderpoort (1,8 km), te voet over de stoep is het 1 km.
+// Lopen: de kortste route ook, die gaat rechtdoor door het park waar de gewone met een bocht omloopt.
+const WALK_BIKE = { walkBike: true, shortest: true }, WALK_BIKE_COST = { step_penalty: 900, elevator_penalty: 900, shortest: true },
+  WALK_KMH = 5, BIKE_KMH = 15, WALK_BIKE_MAX = 1000, WALK_BIKE_GAIN = 100, WALK_SHORTEST = { shortest: true };
 async function walkBikeTime(trip) {
-  let walk = 0, all = 0;
-  for (const leg of trip.legs) {
-    const body = { encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian',
-      filters: { attributes: ['edge.use', 'edge.length', 'edge.cycle_lane'], action: 'include' } };
-    // Druk bij de routedienst: na een seconde nog één keer
+  let walk = 0, all = 0, off = 0;
+  const parts = [];
+  // Druk bij de routedienst: na een seconde nog één keer
+  const trace = body => {
     const once = () => fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(x => (x.ok ? x.json() : Promise.reject(new Error('routedienst bezet'))));
-    const r = await once().catch(() => new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(once)).catch(() => ({}));
+    return once().catch(() => new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(once)).catch(() => ({}));
+  };
+  for (const leg of trip.legs) {
+    // De looproute zelf, en welke wegen een fiets erlangs kan volgen (de routedienst weet bij een voetpad wel
+    // of fietsen mag, bicycle=yes in het park, maar zegt dat niet: de fiets op dezelfde lijn laten zoeken)
+    const [r, bike] = await Promise.all([
+      trace({ encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian',
+        filters: { attributes: ['edge.use', 'edge.length', 'edge.way_id', 'edge.begin_shape_index', 'edge.end_shape_index'], action: 'include' } }),
+      trace({ encoded_polyline: leg.shape, shape_match: 'map_snap', costing: 'bicycle', costing_options: { bicycle: BIKE_PATHS },
+        filters: { attributes: ['edge.way_id'], action: 'include' } })]);
+    const canBike = new Set((bike.edges || []).map(e => e.way_id));
     let w = 0, b = 0;
     for (const e of r.edges || []) {
-      // Een voetpad waar fietsen mag (cycle_lane: shared) telt als fietsen
-      if (WALK_ONLY.has(e.use) && !['shared', 'dedicated', 'separated'].includes(e.cycle_lane)) w += e.length; else b += e.length;
+      if (bike.edges && !canBike.has(e.way_id)) {
+        w += e.length;
+        // Waar: als stukjes van de vorm van deze etappe, samengevoegd als ze aansluiten
+        const last = parts.at(-1), a = e.begin_shape_index + off, z = e.end_shape_index + off;
+        if (last && a - last[1] <= 1) last[1] = z; else parts.push([a, z]);
+      } else b += e.length;
     }
+    off += decodePolyline6(leg.shape).length - 1;
     if (!r.edges) b = leg.summary.length;
     const sec = (w / WALK_KMH + b / BIKE_KMH) * 3600, k = sec / (leg.summary.time || sec);
     for (const m of leg.maneuvers) m.time *= k;
@@ -8665,6 +8712,27 @@ async function walkBikeTime(trip) {
   }
   trip.summary.time = all;
   trip.walk = walk;
+  trip.walkIdx = parts;
+}
+// De loopstukken als afstanden langs de route; korter dan 10 m (een stoeprand, een stukje plein) telt niet
+function walkParts(n, idx) {
+  const out = [];
+  for (const [a, z] of idx || []) {
+    const from = n.cum[a], to = n.cum[z];
+    const last = out.at(-1);
+    if (last && from - last[1] < 25) last[1] = to; else out.push([from, to]);
+  }
+  // Het laatste stukje naar de bestemming (de stoep, een pleintje) is geen afstappen meer
+  return out.filter(([a, z]) => z - a >= 10 && a < n.total - 60);
+}
+// Op een loopstuk geen "linksaf daarna rechtsaf" bij elk voetpad: op een kort stuk (onder 200 m) niks,
+// op een langer stuk alleen echte bochten (minstens 60 graden)
+function quietWalk(n) {
+  for (const m of n.maneuvers) {
+    const at = n.cum[m.begin_shape_index];
+    const part = n.walkParts.find(([a, z]) => at > a + 3 && at < z - 3);
+    if (part && !(m.type >= 4 && m.type <= 6) && (part[1] - part[0] < 200 || bendAt(n.shape, n.cum, at) < 60)) m.quiet = true;
+  }
 }
 async function fetchWithShort(pts) {
   // De sterk verkorte variant ook met alternatieven: die beginnen dan ook goed (bijv. via de
@@ -8672,11 +8740,11 @@ async function fetchWithShort(pts) {
   const [routes, ...short] = await Promise.all([fetchRoutes(pts, 2),
     ...(travelMode === 'auto' ? SHORT.map(o => fetchRoutes(pts, o.use_distance >= 0.5 ? 2 : 0, 'auto', o).catch(() => [])) : []),
     ...(travelMode === 'bicycle' ? [fetchRoutes(pts, 0, 'bicycle', BIKE_PATHS).catch(() => []),
-      fetchRoutes(pts, 0, 'bicycle', WALK_BIKE).catch(() => [])] : [])]);
+      fetchRoutes(pts, 0, 'bicycle', WALK_BIKE).catch(() => [])] : []),
+    ...(travelMode === 'pedestrian' ? [fetchRoutes(pts, 0, 'pedestrian', WALK_SHORTEST).catch(() => [])] : [])]);
   // Fiets aan de hand alleen als het echt scheelt (zie WALK_BIKE)
-  const bikeMin = Math.min(...[routes, ...short].flat().filter(r => !r.walk && r.walk !== 0).map(r => r.total));
-  const flat = short.flat().filter(r => !('walk' in r) || (r.walk >= 30 && r.walk <= WALK_BIKE_MAX
-    && r.walk <= r.total * WALK_BIKE_SHARE && r.total <= bikeMin * WALK_BIKE_SHORTER));
+  const bikeMin = Math.min(...[routes, ...short].flat().filter(r => !('walk' in r)).map(r => r.total));
+  const flat = short.flat().filter(r => !('walk' in r) || (r.walk <= WALK_BIKE_MAX && r.total <= bikeMin - WALK_BIKE_GAIN));
   let all = distinctRoutes([...routes, ...flat]);
   // Alleen de routes die je te zien krijgt (hooguit drie) een beter begin geven, met de beginnen
   // van alle routes: dat scheelt de helft van de vragen aan de routedienst. Daarna opnieuw
@@ -9555,7 +9623,7 @@ const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-8
   'tussenstop', 'tussenstop-links', 'tussenstop-rechts', 'veerpont-verlaten', 'rotonde-6',
   'betaald-parkeren', 'parkeren-starten', 'parkeren-stoppen',
   'file-verderop', 'file', 'stilstand', 'file-einde', 'sneller', 'afsluiting',
-  'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug', 'goede-weg'];
+  'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug', 'goede-weg', 'afstappen', 'opstappen'];
 const VOICE_DIST = [[2000, 'over-2km'], [1500, 'over-1500m'], [1000, 'over-1km'], [800, 'over-800m'], [500, 'over-500m'],
   [300, 'over-300m'], [200, 'over-200m'], [100, 'over-100m']];
 // Zelfde woorden als op het scherm (flauw rechtsaf heet daar ook rechtsaf). "Ga verder" (alleen een andere
@@ -9944,6 +10012,7 @@ function updateNav(p) {
   const what = via ? 'Tussenstop' : 'Bestemming';
   const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
   if (!NAVDEMO) { voiceNav(n, next, d, via); if (n.mode === 'pedestrian') walkVoice(n, next, d); }
+  if (n.walkParts && !NAVDEMO && walkBikeNav(n, d)) return;
   if (simpleNav) {
     // Pijl en afstand; rechts het afritnummer, anders een A- of N-weg, of de afslag op de rotonde.
     // De E-weg en straat of richting blijven op de regel eronder.
@@ -9962,6 +10031,38 @@ function updateNav(p) {
   if (d < 30) setInstrTitle(isDest ? what + ' bereikt' : 'Nu ' + verb);
   else setInstrTitle(isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`);
   setInstrSub(sub);
+}
+
+// Fiets aan de hand: vóór een loopstuk (en eerder dan de volgende afslag) "Afstappen", erop "Lopen" met de
+// afstand tot je weer kunt opstappen, aan het eind "Opstappen" (stem: afstappen en opstappen, eenmaal)
+function walkBikeNav(n, d) {
+  const along = n.along, part = n.walkParts.find(([a, z]) => z > along + 5);
+  n.walkSaid = n.walkSaid || new Set();
+  // Opstappen: aan het eind van een loopstuk, ook als je er net voorbij bent
+  for (const [a, z] of n.walkParts) {
+    if (along > a && along >= z - 12 && along < z + 40 && !n.walkSaid.has('z' + a.toFixed(0))) {
+      n.walkSaid.add('z' + a.toFixed(0));
+      if (voice.on) voicePlay(['opstappen']);
+    }
+  }
+  if (!part) return false;
+  const [a, z] = part, k = a.toFixed(0);
+  if (along < a) {
+    const to = a - along;
+    if (to > d || to > 300) return false;
+    if (voice.on && to <= 30 && !n.walkSaid.has('a' + k)) { n.walkSaid.add('a' + k); voicePlay(['afstappen']); }
+    setInstrIcon('ti-walk');
+    setInstrTitle(to < 15 ? 'Nu afstappen' : simpleNav ? fmtDist(to) : `Over ${fmtDist(to)} afstappen`);
+    setInstrSub(simpleNav ? 'Afstappen, fiets aan de hand' : 'Fiets aan de hand');
+    return true;
+  }
+  // Op het loopstuk: de volgende afslag gaat voor als die eerder komt
+  const left = z - along;
+  if (d < left && d < 60) return false;
+  setInstrIcon('ti-walk');
+  setInstrTitle(left < 15 ? 'Nu opstappen' : simpleNav ? fmtDist(left) : `Nog ${fmtDist(left)} lopen`);
+  setInstrSub(left < 15 ? 'Opstappen' : 'Fiets aan de hand, dan opstappen');
+  return true;
 }
 
 // ---------- Voorbeeld van de instructies (?navdemo=1) ----------
