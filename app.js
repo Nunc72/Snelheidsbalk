@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '330';
+const VERSION = '331';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2322,7 +2322,8 @@ function toggleFav(d) {
 // Een regel in de lijst: klik kiest de bestemming, het sterretje maakt hem (geen) favoriet,
 // in de favorietenlijst zit links een greep om te slepen.
 function recentItem(d, { star = false, handle = false } = {}) {
-  // Met een eigen naam staat die bovenaan en het hele adres eronder
+  // Met een eigen naam staat die bovenaan en het hele adres eronder.
+  // Icoon: een plaats (stad, dorp, wijk; die bewaart een zoom) het plaats-icoon, net als in de zoekresultaten
   const label = favLabel(d);
   // Een route: van → (via →) naar, met het vervoer eronder
   const list = stopsOf(d);
@@ -2333,7 +2334,7 @@ function recentItem(d, { star = false, handle = false } = {}) {
   li.className = 'recent';
   const fav = !list && isFav(d);
   li.innerHTML = '<div class="row">' + (handle ? '<span class="grip" aria-label="Verslepen"><i class="ti ti-grip-vertical" aria-hidden="true"></i></span>'
-    : route ? '<i class="ti ti-route" aria-hidden="true"></i>' : iconHtml(d.poi ? d.poi.icon : isPoi(d) ? 'ti-building-store' : 'ti-map-pin'))
+    : route ? '<i class="ti ti-route" aria-hidden="true"></i>' : iconHtml(d.poi ? d.poi.icon : d.z ? 'ti-building-community' : isPoi(d) ? 'ti-building-store' : 'ti-map-pin'))
     + '<div class="rtext"><div class="r1"></div><div class="r2"></div></div></div>';
   li.querySelector('.r1').textContent = first;
   li.querySelector('.r2').textContent = rest.join(', ');
