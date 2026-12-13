@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '334';
+const VERSION = '335';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1614,7 +1614,8 @@ function setRouteLine(coords) {
   syncWalk();
 }
 
-// Fiets aan de hand: waar je loopt, witte stippen over de blauwe lijn (in de planner op de gekozen route)
+// Fiets aan de hand: waar je loopt, witte stippen over de blauwe lijn (in de planner op de gekozen route).
+// Geen "afstappen" in de instructies of de stem: dat merk je vanzelf.
 function addWalkLayer(m) {
   m.addSource('walkparts', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'walkparts', type: 'line', source: 'walkparts', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -8511,7 +8512,13 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null) 
     language: 'nl-NL',
     directions_options: { units: 'kilometers', language: 'nl-NL' },
   };
-  if (opts) body.costing_options = walkBike ? { pedestrian: WALK_BIKE_COST } : { [mode]: opts };
+  // Fietsen en lopen: de pont zonder extra straf. De routedienst telt er standaard 5 minuten bij op, bovenop
+  // de overtocht zelf (al 6 minuten voor de 300 m van de Buiksloterwegpont, wachten meegerekend); dan ging
+  // de fiets van het Oosterpark naar Noord om via de oostkant (6,4 km) in plaats van met de pont achter
+  // Centraal (5,1 km, 2 minuten sneller)
+  const base = costing === 'bicycle' || costing === 'pedestrian' ? { ferry_cost: 0 } : null;
+  const own = walkBike ? WALK_BIKE_COST : opts;
+  if (base || own) body.costing_options = { [costing]: { ...base, ...own } };
   // Alternatieven kent de routedienst alleen zonder tussenstops
   if (alternates && pts.length === 2) body.alternates = alternates;
   // Met de auto om afsluitingen heen. Ligt je start of bestemming er zelf in, dan zonder.
@@ -8688,13 +8695,16 @@ async function walkBikeTime(trip) {
     // De looproute zelf, en welke wegen een fiets erlangs kan volgen (de routedienst weet bij een voetpad wel
     // of fietsen mag, bicycle=yes in het park, maar zegt dat niet: de fiets op dezelfde lijn laten zoeken)
     const [r, bike] = await Promise.all([
-      trace({ encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian',
+      // walk_or_snap: met een pont erin lukt het precies volgen niet
+      trace({ encoded_polyline: leg.shape, shape_match: 'walk_or_snap', costing: 'pedestrian',
         filters: { attributes: ['edge.use', 'edge.length', 'edge.way_id', 'edge.begin_shape_index', 'edge.end_shape_index'], action: 'include' } }),
       trace({ encoded_polyline: leg.shape, shape_match: 'map_snap', costing: 'bicycle', costing_options: { bicycle: BIKE_PATHS },
         filters: { attributes: ['edge.way_id'], action: 'include' } })]);
     const canBike = new Set((bike.edges || []).map(e => e.way_id));
-    let w = 0, b = 0;
+    let w = 0, b = 0, f = 0;
     for (const e of r.edges || []) {
+      // De pont: met de tijd van de routedienst (overtocht en wachten), zie hieronder
+      if (e.use === 'ferry') continue;
       if (bike.edges && !canBike.has(e.way_id)) {
         w += e.length;
         // Waar: als stukjes van de vorm van deze etappe, samengevoegd als ze aansluiten
@@ -8703,8 +8713,10 @@ async function walkBikeTime(trip) {
       } else b += e.length;
     }
     off += decodePolyline6(leg.shape).length - 1;
-    if (!r.edges) b = leg.summary.length;
-    const sec = (w / WALK_KMH + b / BIKE_KMH) * 3600, k = sec / (leg.summary.time || sec);
+    let fl = 0;
+    for (const m of leg.maneuvers) if (m.type === 28) { f += m.time; fl += m.length; }
+    if (!r.edges) b = leg.summary.length - fl;
+    const sec = (w / WALK_KMH + b / BIKE_KMH) * 3600 + f, k = sec / (leg.summary.time || sec);
     for (const m of leg.maneuvers) m.time *= k;
     leg.summary.time = sec;
     walk += w * 1000;
@@ -9623,7 +9635,7 @@ const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-8
   'tussenstop', 'tussenstop-links', 'tussenstop-rechts', 'veerpont-verlaten', 'rotonde-6',
   'betaald-parkeren', 'parkeren-starten', 'parkeren-stoppen',
   'file-verderop', 'file', 'stilstand', 'file-einde', 'sneller', 'afsluiting',
-  'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug', 'goede-weg', 'afstappen', 'opstappen'];
+  'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug', 'goede-weg'];
 const VOICE_DIST = [[2000, 'over-2km'], [1500, 'over-1500m'], [1000, 'over-1km'], [800, 'over-800m'], [500, 'over-500m'],
   [300, 'over-300m'], [200, 'over-200m'], [100, 'over-100m']];
 // Zelfde woorden als op het scherm (flauw rechtsaf heet daar ook rechtsaf). "Ga verder" (alleen een andere
@@ -10012,7 +10024,6 @@ function updateNav(p) {
   const what = via ? 'Tussenstop' : 'Bestemming';
   const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
   if (!NAVDEMO) { voiceNav(n, next, d, via); if (n.mode === 'pedestrian') walkVoice(n, next, d); }
-  if (n.walkParts && !NAVDEMO && walkBikeNav(n, d)) return;
   if (simpleNav) {
     // Pijl en afstand; rechts het afritnummer, anders een A- of N-weg, of de afslag op de rotonde.
     // De E-weg en straat of richting blijven op de regel eronder.
@@ -10031,38 +10042,6 @@ function updateNav(p) {
   if (d < 30) setInstrTitle(isDest ? what + ' bereikt' : 'Nu ' + verb);
   else setInstrTitle(isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`);
   setInstrSub(sub);
-}
-
-// Fiets aan de hand: vóór een loopstuk (en eerder dan de volgende afslag) "Afstappen", erop "Lopen" met de
-// afstand tot je weer kunt opstappen, aan het eind "Opstappen" (stem: afstappen en opstappen, eenmaal)
-function walkBikeNav(n, d) {
-  const along = n.along, part = n.walkParts.find(([a, z]) => z > along + 5);
-  n.walkSaid = n.walkSaid || new Set();
-  // Opstappen: aan het eind van een loopstuk, ook als je er net voorbij bent
-  for (const [a, z] of n.walkParts) {
-    if (along > a && along >= z - 12 && along < z + 40 && !n.walkSaid.has('z' + a.toFixed(0))) {
-      n.walkSaid.add('z' + a.toFixed(0));
-      if (voice.on) voicePlay(['opstappen']);
-    }
-  }
-  if (!part) return false;
-  const [a, z] = part, k = a.toFixed(0);
-  if (along < a) {
-    const to = a - along;
-    if (to > d || to > 300) return false;
-    if (voice.on && to <= 30 && !n.walkSaid.has('a' + k)) { n.walkSaid.add('a' + k); voicePlay(['afstappen']); }
-    setInstrIcon('ti-walk');
-    setInstrTitle(to < 15 ? 'Nu afstappen' : simpleNav ? fmtDist(to) : `Over ${fmtDist(to)} afstappen`);
-    setInstrSub(simpleNav ? 'Afstappen, fiets aan de hand' : 'Fiets aan de hand');
-    return true;
-  }
-  // Op het loopstuk: de volgende afslag gaat voor als die eerder komt
-  const left = z - along;
-  if (d < left && d < 60) return false;
-  setInstrIcon('ti-walk');
-  setInstrTitle(left < 15 ? 'Nu opstappen' : simpleNav ? fmtDist(left) : `Nog ${fmtDist(left)} lopen`);
-  setInstrSub(left < 15 ? 'Opstappen' : 'Fiets aan de hand, dan opstappen');
-  return true;
 }
 
 // ---------- Voorbeeld van de instructies (?navdemo=1) ----------
