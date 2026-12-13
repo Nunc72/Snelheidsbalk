@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '338';
+const VERSION = '400';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2025,11 +2025,11 @@ async function syncWake() {
 }
 document.addEventListener('visibilitychange', syncWake);
 
-$('startbtn').addEventListener('click', () => {
-  state.started = true;
-  $('start').hidden = true;
-  startGps();
-});
+// Geen startscherm meer: de app opent meteen op het beginscherm en vraagt om je locatie.
+// started: je hebt de app al aangeraakt (dan niet meer herladen voor een nieuwere back-up).
+// Na het laden van de rest van de app (de demo heeft die nodig)
+setTimeout(startGps, 0);
+document.addEventListener('pointerdown', () => { state.started = true; }, { once: true, capture: true });
 
 // ---------- De route: een lijst adresregels ----------
 // Vertrekpunt, tussenstops en bestemming. Een lege regel is null; je eigen positie is HERE.
@@ -3246,6 +3246,7 @@ function openSheet() {
   plan.backHome = false;
   plan.from = null;
   plan.cam = null;
+  foundBack = null;
   // File-informatie: alleen als je hem voor deze rit aanzet (onderweg wijzigen: zoals de rit had)
   plan.jams = !!(state.nav && state.nav.jams);
   $('search').hidden = false;
@@ -3306,7 +3307,8 @@ function pickStart(d) {
   nearFrom = null;
   closeSearch();
   peek(false);
-  if (d.here) { clearLook(); setHomeStart(null); follow(); return; }
+  // Huidige locatie: dat is gewoon Vertrek (waar naartoe?)
+  if (d.here) { clearLook(); follow(); homeGo(); return; }
   const p = cleanPlace(d);
   saveRecent(place(p));
   stopRoute(true);
@@ -4327,7 +4329,7 @@ function placeCard(p) {
   call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
   const dest = { lat: p.lat, lon: p.lon, name: p.name, poi: { icon: p.icon || 'ti-building-store', kind: p.kind || '' } };
   // Kies: de plek in het veld waar je mee bezig was (zoals de groene knop op de kaart). Vanaf het beginscherm
-  // (Zoek plaats) wordt het de gevonden plek, met Nabij, Vanaf, Route en Start.
+  // (Zoek) wordt het de gevonden plek, met Vanaf en Route. Start: meteen erheen vanaf je positie.
   const home = () => textFrom === 'start';
   c.querySelector('[data-act="pick"]').addEventListener('click', () => {
     closeTrail();
@@ -4830,6 +4832,7 @@ function addRow() {
 }
 
 function showOverview(note) {
+  foundBack = null;
   showPane('overview');
   if (!stops.length) stops.push(null);
   renderStops();
@@ -6084,6 +6087,15 @@ function msRecompute() {
 }
 
 $('where').addEventListener('click', openSearch);
+// Vertrek: vanaf je eigen positie meteen een bestemming zoeken, dan het overzicht
+function homeGo() {
+  metroClose();
+  if (!inSearch()) openSheet();
+  forgetPreview();
+  stops = [HERE, null];
+  showText(1, 'home');
+}
+$('homego').addEventListener('click', homeGo);
 $('wheremap').addEventListener('click', () => {
   openSheet();
   // Zonder vertrekpunt: met de pin het vertrekpunt kiezen
@@ -6107,6 +6119,14 @@ let rowCleared = false;
 $('qback').addEventListener('click', () => {
   const cleared = rowCleared;
   rowCleared = false;
+  if (foundBack) {
+    const p = foundBack;
+    foundBack = null;
+    setTravelMode(modeAtOpen);
+    closeSearch();
+    showFound(p, false);
+    return;
+  }
   if (textFrom === 'overview') {
     $('q').blur();
     showPane('overview');
@@ -6677,10 +6697,6 @@ function setHomeStart(p) {
   $('fromrow').hidden = none;
   $('fromname').textContent = p ? withoutPostcode(p.name) : 'huidige locatie';
   $('fromrow').firstElementChild.className = 'ti ' + (p ? 'ti-flag' : 'ti-current-location');
-  $('wheretxt').textContent = none ? 'Zoek plaats' : 'Waar naartoe?';
-  $('where').classList.toggle('to', !none);
-  $('where').setAttribute('aria-label', none ? 'Plaats zoeken' : 'Waar naartoe?');
-  $('wheremap').setAttribute('aria-label', none ? 'Plaats kiezen op de kaart' : 'Zoek op kaart');
   if (startMarker) { startMarker.remove(); startMarker = null; }
   if (p) {
     const el = document.createElement('div');
@@ -6748,10 +6764,21 @@ async function placeGo(p) {
   await computePreview();
   if (previewNav && planning()) confirmPreview();
 }
-$('foundfrom').addEventListener('click', () => placeFrom(found));
-$('foundto').addEventListener('click', () => placeTo(found));
-$('foundnear').addEventListener('click', () => placeNear(found));
-$('foundgo').addEventListener('click', () => placeGo(found));
+// De neutrale plek (na Zoek of Pin): Vanaf zoekt een bestemming, Route zoekt een vertrekpunt; daarna het overzicht.
+// Terug zonder te kiezen: weer deze plek.
+let foundBack = null;
+function placeAsk(p, row) {
+  const cam = camNow();
+  clearLook();
+  openSheet();
+  plan.from = p;
+  plan.cam = cam;
+  foundBack = p;
+  stops = row ? [p, null] : [null, p];
+  showText(row, 'overview');
+}
+$('foundfrom').addEventListener('click', () => placeAsk(found, 1));
+$('foundto').addEventListener('click', () => placeAsk(found, 0));
 // Tik op de gevonden plek: een andere plaats zoeken
 // Een tik op de gekozen plek: zoeken, met die plek grijs in het veld (het x-je haalt hem weg) en Nabij vanaf daar.
 // Terug zonder iets te kiezen: weer die plek.
@@ -10494,7 +10521,7 @@ function openBackupSheet() {
     <div class="bkbtns"><button type="button" class="bkshare"><i class="ti ti-share" aria-hidden="true"></i>Deel link</button>
     <button type="button" class="bkcopy"><i class="ti ti-copy" aria-hidden="true"></i>Kopieer</button></div>
     <div class="vexpl">Bewaar deze link: mail hem naar jezelf of zet hem in WhatsApp. Na opnieuw installeren, of op een ander toestel,
-    open je de app en tik je op <b>Herstel-link plakken</b>. Toestellen met dezelfde link delen hun gegevens.
+    open je de app en tik je op <b>Menu › Back-up › Herstel-link plakken</b>. Toestellen met dezelfde link delen hun gegevens.
     Wie de link heeft, kan je gegevens zien, ook je thuisadres en vergunning. Deel hem dus alleen met jezelf.</div>
     <ul class="vlist"><li class="vadd" role="button"><i class="ti ti-clipboard" aria-hidden="true"></i>Herstel-link plakken</li></ul>`);
   const stat = () => {
@@ -10517,7 +10544,6 @@ function openBackupSheet() {
   backupPush().then(stat);
 }
 $('backupmenu').addEventListener('click', e => { e.stopPropagation(); toggleMapMenu(false); openBackupSheet(); });
-$('startrestore').addEventListener('click', pasteRestore);
 
 {
   // Geopend via een herstel-link (in Safari of op Android): meteen terugzetten
@@ -10526,10 +10552,8 @@ $('startrestore').addEventListener('click', pasteRestore);
     history.replaceState(null, '', location.pathname + location.search);
     backupRestore(location.hash || '#herstel=' + linked);
   }
-  // Nieuw toestel zonder gegevens: op het startscherm de knop om een herstel-link te plakken
-  $('startrestore').hidden = !!backupSecret(false) || hasData(backupSnapshot());
   // Bij het openen: heeft een ander toestel met dezelfde link iets nieuwers bewaard en is hier
-  // niets veranderd, dan dat overnemen (opnieuw laden zolang je nog op het startscherm staat)
+  // niets veranderd, dan dat overnemen (opnieuw laden zolang je de app nog niet hebt aangeraakt)
   const secret = !linked && backupSecret(false);
   if (secret) {
     (async () => {

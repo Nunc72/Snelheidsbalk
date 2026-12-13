@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=338">
+<link rel="stylesheet" href="style.css?v=400">
 </head>
 <body>
 <div id="map"></div>
@@ -64,17 +64,17 @@
 <div class="card bottom" id="bottom-idle">
   <div class="grab" aria-hidden="true"></div>
   <div class="fromrow" id="fromrow" hidden><i class="ti ti-flag" aria-hidden="true"></i><span class="fromtxt">Vanaf <b id="fromname"></b></span><button type="button" id="fromx" aria-label="Vertrekpunt wissen"><i class="ti ti-x" aria-hidden="true"></i></button></div>
+  <!-- Zoek en Pin: een plek bekijken (daarna Vanaf of Route); Vertrek: meteen een bestemming vanaf je positie -->
   <div class="whererow" id="whererow">
-    <button class="where" id="where"><i class="ti ti-search" aria-hidden="true"></i><span id="wheretxt">Waar naartoe?</span></button>
-    <button class="wheremap" id="wheremap" aria-label="Zoek op kaart"><i class="ti ti-map-pin" aria-hidden="true"></i></button>
+    <button type="button" class="hbtn" id="where" aria-label="Plaats zoeken"><i class="ti ti-search" aria-hidden="true"></i>Zoek</button>
+    <button type="button" class="hbtn" id="wheremap" aria-label="Plaats kiezen op de kaart"><i class="ti ti-map-pin" aria-hidden="true"></i>Pin</button>
+    <button type="button" class="hbtn hgo" id="homego" aria-label="Vertrek: waar naartoe?"><i class="ti ti-arrow-ramp-right" aria-hidden="true"></i>Vertrek</button>
   </div>
   <div class="found" id="found" hidden>
     <div class="foundfield"><button type="button" class="foundtxt" id="foundfield" aria-label="Andere plaats zoeken"><i class="ti ti-map-pin-filled" aria-hidden="true"></i><span id="foundname"></span></button><button type="button" id="foundx" aria-label="Plek wissen"><i class="ti ti-x" aria-hidden="true"></i></button></div>
     <div class="foundbtns">
-      <button type="button" class="fbtn nearb" id="foundnear"><i class="ti ti-map-search" aria-hidden="true"></i>Nabij</button>
-      <button type="button" class="fbtn fromb" id="foundfrom"><i class="ti ti-flag" aria-hidden="true"></i>Vanaf</button>
-      <button type="button" class="fbtn tob" id="foundto"><i class="ti ti-route" aria-hidden="true"></i>Route</button>
-      <button type="button" class="fbtn gob" id="foundgo"><i class="ti ti-arrow-ramp-right" aria-hidden="true"></i>Start</button>
+      <button type="button" class="fbtn fromb" id="foundfrom" aria-label="Vanaf hier: bestemming zoeken"><i class="ti ti-flag" aria-hidden="true"></i>Vanaf</button>
+      <button type="button" class="fbtn tob" id="foundto" aria-label="Route hierheen: vertrekpunt zoeken"><i class="ti ti-route" aria-hidden="true"></i>Route</button>
     </div>
   </div>
   <div class="meta"><span class="credits">© OpenStreetMap · OpenFreeMap · Valhalla</span><span id="gps">Wachten op GPS…</span><span id="demo-badge" hidden>DEMO</span><span id="ver"></span></div>
@@ -212,17 +212,8 @@
   </div>
 </div>
 
-<div class="start" id="start">
-  <div class="start-card">
-    <h1>Verlocidad</h1>
-    <p>Zet je telefoon in een houder en laat een bijrijder de app bedienen.</p>
-    <button id="startbtn">Start</button>
-    <button type="button" id="startrestore" hidden><i class="ti ti-clipboard" aria-hidden="true"></i>Herstel-link plakken</button>
-    <p class="small">De app vraagt om je locatie en houdt het scherm aan tijdens het navigeren.</p>
-  </div>
-</div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=338"></script>
+<script src="app.js?v=400"></script>
 </body>
 </html>

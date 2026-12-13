@@ -117,7 +117,13 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
   bottom: calc(env(safe-area-inset-bottom) + 12px);
   padding: 14px 18px; box-shadow: 0 2px 14px rgba(0,0,0,.14);
 }
-.whererow { display: flex; gap: 10px; }
+.whererow { display: flex; gap: 8px; }
+/* Beginscherm: Zoek en Pin (een plek bekijken), Vertrek (groen, breder: de gewone weg naar een route) */
+.hbtn { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 8px 2px; border-radius: 12px; background: #F1F0EC; color: #1c1c1e; font-size: 14px; font-weight: 600; }
+.hbtn .ti { font-size: 22px; }
+.hbtn.hgo { flex: 2; flex-direction: row; gap: 8px; background: #008000; color: #fff; font-size: 17px; }
+.hbtn.hgo .ti { font-size: 24px; }
 .where {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
   background: #F1F0EC; border-radius: 12px; padding: 13px 14px; font-size: 18px; color: #6b6b6b; text-align: left;
@@ -468,8 +474,9 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 /* Gevonden plek: links blauw Hier vandaan, rechts groen Hier naartoe */
 .foundbtns { display: flex; gap: 8px; }
 /* Vier knoppen: icoon boven de tekst, dan passen ze ook op een iPhone SE */
-.fbtn { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  padding: 8px 2px; border-radius: 12px; color: #fff; font-size: 14px; font-weight: 600; }
+/* Twee knoppen naast elkaar: icoon voor de tekst */
+.fbtn { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 13px 8px; border-radius: 12px; color: #fff; font-size: 17px; font-weight: 600; }
 .fbtn .ti { font-size: 22px; }
 .nearb { background: #F1F0EC; color: #1c1c1e; }
 .fromb { background: #1F6FE0; }
@@ -847,6 +854,8 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .bottom { box-shadow: 0 2px 14px rgba(0,0,0,.5); }
   .where { background: #2c2c2e; color: #a1a1a6; }
   .wheremap, .addbig, .sfield { background: #2c2c2e; color: #f2f2f7; }
+  .hbtn { background: #2c2c2e; color: #f2f2f7; }
+  .hbtn.hgo { background: #008000; color: #fff; }
   .stopbig.backbig { background: #2c2c2e; color: #f2f2f7; }
   .nearb { background: #2c2c2e; color: #f2f2f7; }
   .tob { background: #12321A; color: #4CC764; }
