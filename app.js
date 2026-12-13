@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '328';
+const VERSION = '329';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1567,6 +1567,8 @@ map.on('style.load', () => {
   syncPlanLayers();
   drawPreview();
   if (msmap) { showMainLayers(false); addMsLayers(map); msDraw(); msTilt(true); }
+  // Kaartjes open (wandelpad, winkel): na een nieuwe stijl (licht/donker) de lijnen en de stippellijn opnieuw tekenen
+  if (trailView && trailView.idx >= 0) trailView.show(trailView.idx);
 });
 
 // De kleine routeoverzichtkaart is altijd de gewone kaart: geen reliëf, luchtfoto of
