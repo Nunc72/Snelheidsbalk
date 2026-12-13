@@ -79,19 +79,20 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .car.dot > div > div { display: none; }
 /* Je positie zonder navigatie: een doorschijnende blauwe druppel, zodat je een punt eronder (bijv. je bestemming) ziet */
 .car.marker { z-index: 50; }
-/* Glazen bolletje: donkerder blauw, half doorzichtig, licht linksboven, slagschaduw; geen witte rand */
+/* Glimmend bolletje: huisstijlblauw, dicht, licht van linksboven (glimlicht en schaduw naar rechtsonder); geen witte rand */
 .car.dot { background: none; box-shadow: none !important; }
 .car.dot > div, .msdot.k-here, .tme:not(.from) {
   width: 15px; height: 15px; border: 0; border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, rgba(255,255,255,.85) 0, rgba(255,255,255,.25) 22%, rgba(255,255,255,0) 40%),
-    radial-gradient(circle at 50% 60%, rgba(31,111,224,.6) 0, rgba(24,92,196,.95) 100%);
-  box-shadow: inset 0 -2px 4px rgba(0,0,0,.3), 0 3px 6px rgba(0,0,0,.4); }
+  background: radial-gradient(circle at 30% 26%, #fff 0, rgba(255,255,255,.95) 9%, rgba(255,255,255,.35) 20%, rgba(255,255,255,0) 34%),
+    radial-gradient(circle at 30% 26%, #3D8BFF 0, #1F6FE0 50%, #1756b5 100%);
+  box-shadow: inset -1px -2px 3px rgba(0,0,0,.3), 2px 3px 5px rgba(0,0,0,.4); }
 /* Begin, tussenstops en eind als HTML boven de plekken op de zoekkaart (zoals de stippen in de kaartlaag) */
-.msdot { z-index: 40; width: 18px; height: 18px; border-radius: 50%; border: 3.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; }
+/* Even groot als de stippen in de kaartlaag (straal 9/8/7 plus rand 3.5) */
+.msdot { z-index: 40; width: 25px; height: 25px; border-radius: 50%; border: 3.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; }
 .msdot.k-start { background: #2E9E4F; }
 .msdot.k-look { background: #636366; }
-.msdot.k-end { width: 16px; height: 16px; background: #E5484D; }
-.msdot.k-via { width: 14px; height: 14px; background: #fff; border-color: #1F6FE0; }
+.msdot.k-end { width: 23px; height: 23px; background: #E5484D; }
+.msdot.k-via { width: 21px; height: 21px; background: #fff; border-color: #1F6FE0; }
 .msdot.k-here { z-index: 50; }
 
 .card { position: absolute; left: 16px; right: 16px; z-index: 6; border-radius: 20px; background: #fff; }
@@ -424,6 +425,9 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 body:not(.nobar) .mapctl { top: calc(15vh + 10px); }
 .instr:not([hidden]) ~ .mapctl { top: calc(15vh + 120px); }
 body.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 120px); }
+/* In het overzicht is de instructie weg (display: none, niet hidden): het menu dan niet lager */
+body.planning .instr:not([hidden]) ~ .mapctl { top: calc(15vh + 10px); }
+body.planning.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 10px); }
 body.driving .mapctl { opacity: 0; pointer-events: none; }
 /* Open menu: boven de kaartjes, meldingen en de knoppen (maar onder bladen van onderen) */
 body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }

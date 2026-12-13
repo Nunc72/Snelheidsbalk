@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '324';
+const VERSION = '325';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2444,7 +2444,7 @@ function chooseRecent(d) {
     return;
   }
   streetCtx = null;
-  if (isPoi(d)) { openPoi(place(d)); return; }
+  // Ook een winkel of bedrijf: meteen die plek kiezen (geen plekkaartje)
   useChoice(place(d));
 }
 // Een winkel of bedrijf bij Recent of Favorieten: eerst het plekkaartje. Nieuwe hebben 'poi' (icoon en soort);
@@ -2913,7 +2913,7 @@ function routeNear(cat, a, b, mode = travelMode) {
 }
 const fmtExtra = s => (s < 60 ? 'op route' : '+' + Math.round(s / 60) + ' min');
 
-function nearItem(p, cat, list) {
+function nearItem(p, cat, list, route) {
   const li = document.createElement('li');
   li.className = 'recent';
   li.innerHTML = `<div class="row">${iconHtml(p.icon || NEAR[cat].icon)}<div class="rtext"><div class="r1"></div><div class="r2"></div></div><span class="dist"></span></div>`;
@@ -2939,6 +2939,13 @@ function nearItem(p, cat, list) {
   li.addEventListener('click', () => {
     // Een metrostation: naar het station op de kaart, met het lage kaartje (geen route)
     if (p.metro != null) { metroGo(p, list && list.filter(q => q.metro != null), list && list.nearAt); return; }
+    // Bij een route (ook vanuit de navigatie): de plek op de kaart, tussen de andere en bij de route.
+    // Het plekkaartje zit daar achter het pijltje in het kaartje onderin.
+    if (PLACE_CARDS.has(cat) && list && textFrom !== 'start') {
+      $('q').blur();
+      openMapSearch('row', 'near', editRow, { list, cat, route, focus: p });
+      return;
+    }
     // Winkels: de kaartjes onderin, bij deze plek; opzij vegen gaat de lijst af
     if (PLACE_CARDS.has(cat) && list) { openPlaces(p, list); return; }
     if (p.zone) ZONES.set(zoneKey(p), p.zone);
@@ -2959,7 +2966,7 @@ function nearSection(title, sub) {
   note.textContent = 'Zoeken…';
   return { head, note, fill(items, cat, route, all) {
     if (!items.length) { note.textContent = 'Niets gevonden.'; return; }
-    note.replaceWith(...items.map(p => nearItem(p, cat, items)));
+    note.replaceWith(...items.map(p => nearItem(p, cat, items, route)));
     // De kop opent de kaart met de eerste vijf plekken (bij één lijst: allemaal)
     const list = all ? items : items.slice(0, 5);
     head.classList.add('link');
@@ -4726,7 +4733,7 @@ function endsPaint(dark, start = 13, end = 10, via = 9, width = 4) {
   return { 'circle-radius': ['match', ['get', 'kind'], ['start', 'here', 'look'], start, 'via', via, 'ghost', via, end], 'circle-stroke-width': ['match', ['get', 'kind'], 'here', 0, width],
     'circle-stroke-color': ['match', ['get', 'kind'], 'via', blue, 'ghost', '#A9B4C2', '#ffffff'],
     'circle-color': ['match', ['get', 'kind'], 'start', '#2E9E4F', 'here', '#1F6FE0', 'look', '#636366', 'via', '#ffffff', 'ghost', '#ffffff', '#E5484D'],
-    'circle-opacity': ['match', ['get', 'kind'], 'ghost', 0.7, 'here', 0.75, 1], 'circle-stroke-opacity': ['match', ['get', 'kind'], 'ghost', 0.8, 'here', 0.7, 1] };
+    'circle-opacity': ['match', ['get', 'kind'], 'ghost', 0.7, 'here', 1, 1], 'circle-stroke-opacity': ['match', ['get', 'kind'], 'ghost', 0.8, 'here', 0.7, 1] };
 }
 
 function renderStops(fresh = -1) {
@@ -5283,6 +5290,8 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
     msmap.jumpTo({ center: c, zoom: 15 });
   }
   if (!keep) msTilt(false);
+  // Een plek uit de lijst getikt: de pin er meteen op
+  if (pois && pois.focus) msmap.jumpTo({ center: ll(pois.focus), zoom: Math.max(msmap.getZoom(), 15) });
   ms.start = { c: msmap.getCenter(), z: msmap.getZoom() };
   msDraw();
   msMarkers();
