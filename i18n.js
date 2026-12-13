@@ -22,26 +22,38 @@ const dec = x => (LANG === 'en' ? String(x) : String(x).replace('.', ','));
 
 let DICT = null;
 const PATS = [];
-if (LANG !== 'nl') {
-  try {
-    // Synchroon: dan zijn de teksten meteen goed, zonder eerst even Nederlands (de service worker bewaart het bestand)
-    const x = new XMLHttpRequest();
-    x.open('GET', `lang/${LANG}.json?v=1`, false);
-    x.send();
-    if (x.status === 200) DICT = JSON.parse(x.responseText);
-  } catch (e) { DICT = null; }
-  if (DICT) {
-    // Stukjes die in de code achter een komma of punt komen (", {0} lopen"): ook zonder dat begin
-    for (const [k, v] of Object.entries(DICT)) {
-      const k2 = k.replace(/^[\s,·:]+/, ''), v2 = v.replace(/^[\s,·:]+/, '');
-      if (k2 !== k && k2 && !DICT[k2]) DICT[k2] = v2;
-    }
-    for (const [k, v] of Object.entries(DICT)) {
-      if (!/\{\d\}/.test(k)) continue;
-      PATS.push({ segs: k.split(/\{\d\}/), order: [...k.matchAll(/\{(\d)\}/g)].map(m => +m[1]), v, len: k.length });
-    }
-    PATS.sort((a, b) => b.len - a.len);
+const DICT_V = 1;
+function setDict(d) {
+  DICT = d;
+  PATS.length = 0;
+  // Stukjes die in de code achter een komma of punt komen (", {0} lopen"): ook zonder dat begin
+  for (const [k, v] of Object.entries(DICT)) {
+    const k2 = k.replace(/^[\s,·:]+/, ''), v2 = v.replace(/^[\s,·:]+/, '');
+    if (k2 !== k && k2 && !DICT[k2]) DICT[k2] = v2;
   }
+  for (const [k, v] of Object.entries(DICT)) {
+    if (!/\{\d\}/.test(k)) continue;
+    PATS.push({ segs: k.split(/\{\d\}/), order: [...k.matchAll(/\{(\d)\}/g)].map(m => +m[1]), v, len: k.length });
+  }
+  PATS.sort((a, b) => b.len - a.len);
+}
+// De woordenlijst bewaren we in de telefoon: dan staat hij er bij het opstarten meteen, zonder te wachten.
+// Nooit synchroon van internet laden: op iOS kan dat met de service worker het scherm laten vastlopen.
+let dictReady = null;
+if (LANG !== 'nl') {
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem('langDict') || 'null'); } catch (e) { kept = null; }
+  if (kept && kept.lang === LANG && kept.v === DICT_V && kept.dict) setDict(kept.dict);
+  dictReady = fetch(`lang/${LANG}.json?v=${DICT_V}`)
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => {
+      if (!d) return;
+      try { localStorage.setItem('langDict', JSON.stringify({ lang: LANG, v: DICT_V, dict: d })); } catch (e) { /* vol */ }
+      if (!DICT) setDict(d);
+    })
+    .catch(() => {});
+} else {
+  try { localStorage.removeItem('langDict'); } catch (e) { /* geen opslag */ }
 }
 // Een tekst vertalen in code; {0}, {1} worden de argumenten
 function t(s, ...args) {
@@ -118,8 +130,12 @@ function trNode(node) {
     else if (!trSkip(n)) for (const a of TR_ATTRS) trAttr(n, a);
   }
 }
+let trStarted = false;
 function startTranslate() {
-  if (!DICT) return;
+  if (trStarted) return;
+  // Eerste keer in deze taal: wachten tot de woordenlijst binnen is
+  if (!DICT) { if (dictReady) dictReady.then(() => { if (DICT) startTranslate(); }); return; }
+  trStarted = true;
   trNode(document.body);
   new MutationObserver(list => {
     for (const m of list) {
