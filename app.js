@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '336';
+const VERSION = '337';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2004,18 +2004,12 @@ function startGps() {
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
 
-// Scherm alleen aan houden tijdens navigeren op het live scherm, en na aankomst nog 5 minuten (parkeren,
-// de laatste meters lopen); verder volgt de telefoon zijn eigen instelling
-let wakeLock = null, wakeBusy = false, wakeUntil = 0, wakeTimer = 0;
-const WAKE_AFTER = 5 * 60000;
-function wakeAfterArrival() {
-  wakeUntil = Date.now() + WAKE_AFTER;
-  clearTimeout(wakeTimer);
-  wakeTimer = setTimeout(syncWake, WAKE_AFTER + 500);
-  syncWake();
-}
+// Scherm alleen aan houden tijdens navigeren op het live scherm, tot je er bent; daarna volgt de telefoon
+// meteen weer zijn eigen instelling
+let wakeLock = null, wakeBusy = false;
+function wakeAfterArrival() { syncWake(); }
 async function syncWake() {
-  const want = (!!state.nav || Date.now() < wakeUntil) && document.visibilityState === 'visible';
+  const want = !!state.nav && !state.nav.arrivedAt && document.visibilityState === 'visible';
   if (want === !!wakeLock || wakeBusy || !('wakeLock' in navigator)) return;
   wakeBusy = true;
   try {
@@ -5227,6 +5221,7 @@ function confirmPreview() {
   // onderweg (of meteen bij vertrek, net naast de lijn) niet terugvalt op de snelste route
   const pd = previewData;
   if (pd && pd.routes && pd.routes.length > 1 && pd.routes[0] !== nav && !(nav.via && nav.via.length)) pinChoice(nav, pd.routes.filter(r => r !== nav));
+  voiceFresh();
   voiceWake();
   voiceLoad();
   // Zelfde bestemming opnieuw berekend: het blauwe beginpunt blijft waar je vertrok
@@ -8538,7 +8533,9 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null, 
   // Om een trage pont heen (zie otherFerry)
   if (avoid) body.exclude_polygons = avoid;
   // Druk bij de routedienst (te veel vragen tegelijk): na een seconde nog één keer
-  const once = b => fetch(`${VALHALLA}/route`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
+  // Niet eindeloos wachten: een vraag die blijft hangen hield herberekenen onderweg voorgoed tegen (zie reroute)
+  const once = b => fetch(`${VALHALLA}/route`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined })
     .then(r => (r.status === 429 || r.status >= 500 ? Promise.reject(new Error('routedienst bezet')) : r.json()));
   const post = b => once(b).catch(() => new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(() => once(b)));
   let data = await post(body);
@@ -8572,7 +8569,7 @@ async function ferryInfo(ids) {
   const want = ids.filter(id => !(ferryTags[id] && Date.now() - ferryTags[id].at < FERRY_KEEP));
   if (want.length) {
     try {
-      const r = await fetch(`https://api.openstreetmap.org/api/0.6/ways.json?ways=${want.join(',')}`).then(x => x.json());
+      const r = await fetch(`https://api.openstreetmap.org/api/0.6/ways.json?ways=${want.join(',')}`, { signal: AbortSignal.timeout && AbortSignal.timeout(8000) }).then(x => x.json());
       for (const w of r.elements || []) ferryTags[w.id] = { at: Date.now(), t: w.tags || {} };
       localStorage.setItem('ferryTags', JSON.stringify(ferryTags));
     } catch (e) { /* zonder: de tijd van de routedienst */ }
@@ -8617,7 +8614,7 @@ async function ferryTime(trip, costing) {
     if (!ferries.length) { before += leg.summary.time; continue; }
     let ids = [];
     try {
-      const r = await fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const r = await fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', signal: AbortSignal.timeout && AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ encoded_polyline: leg.shape, shape_match: 'walk_or_snap', costing, costing_options: { [costing]: { ferry_cost: 0 } },
           filters: { attributes: ['edge.use', 'edge.way_id'], action: 'include' } }) }).then(x => x.json());
       for (const e of r.edges || []) if (e.use === 'ferry' && ids.at(-1) !== e.way_id) ids.push(e.way_id);
@@ -8783,7 +8780,7 @@ async function walkBikeTime(trip) {
   const parts = [];
   // Druk bij de routedienst: na een seconde nog één keer
   const trace = body => {
-    const once = () => fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const once = () => fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', signal: AbortSignal.timeout && AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(x => (x.ok ? x.json() : Promise.reject(new Error('routedienst bezet'))));
     return once().catch(() => new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(once)).catch(() => ({}));
   };
@@ -9264,7 +9261,7 @@ async function reroute() {
     setRouteLine(nav.shape);
     updateNav([state.fix.lon, state.fix.lat]);
   } catch (e) {
-    // volgende afwijking probeert het opnieuw
+    // Mislukt (geen internet, routedienst bezet): na 8 seconden opnieuw bij de volgende afwijkende positie
   } finally {
     state.routing = false;
   }
@@ -9852,6 +9849,26 @@ function voiceWake() {
     if (voice.ac.state !== 'running') voice.ac.resume().catch(() => {});
   } catch (e) { /* geen geluid */ }
 }
+// Bij het starten van een route (een tik van jezelf): een verse klankkast. iOS laat een oude na het scherm op
+// slot, een oproep of de app op de achtergrond soms op "running" staan terwijl er niks meer uit komt: de stem
+// deed het dan alleen bij de eerste route na het openen. De ingeladen zinnen blijven bruikbaar.
+function voiceFresh() {
+  if (!voice.on) return;
+  voiceStop();
+  try {
+    if (voice.ac) voice.ac.close().catch(() => {});
+    voice.ac = new (window.AudioContext || window.webkitAudioContext)();
+    // Een stil geluidje binnen de tik: daarmee mag hij spelen
+    const s = voice.ac.createBufferSource();
+    s.buffer = voice.ac.createBuffer(1, 1, 22050);
+    s.connect(voice.ac.destination);
+    s.start(0);
+    if (voice.ac.state !== 'running') voice.ac.resume().catch(() => {});
+  } catch (e) { /* geen geluid */ }
+  voice.endAt = 0;
+  voice.msgEnd = 0;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) { /* niet ondersteund */ }
+}
 function voiceLoad() {
   if (voice.bufs || voice.loading || !voice.ac) return voice.loading;
   const name = voice.name, dir = name === 'javier' ? 'stem/' : `stem/${name}/`;
@@ -9868,6 +9885,8 @@ function voiceLoad() {
 function voiceStop() {
   voice.playing.forEach(s => { try { s.stop(); } catch (e) { /* al klaar */ } });
   voice.playing = [];
+  // Muziek weer op gewone sterkte (onended zet dit niet terug na een onderbroken zin)
+  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) { /* niet ondersteund */ }
 }
 // Zinnen achter elkaar, met een heel kort pauzetje. Een nieuwe instructie onderbreekt een vorige
 // instructie; een melding (queue) wacht tot de vorige zin klaar is, en een instructie wacht op een melding.
@@ -9943,34 +9962,59 @@ function voiceNav(n, next, d, via) {
   if (step) voicePlay([step[1], clip]);
 }
 // Lopen: lang niks horen is onzeker. Daarom (alleen als er niet al een instructie komt):
+// - vlak voor een kruising, een brug of een plein waar je rechtdoor gaat "Rechtdoor";
 // - zo'n 30 m na een afslag "Je bent op de goede weg";
-// - vlak voor een kruising met een straat waar je rechtdoor oversteekt "Rechtdoor";
 // - na 200 m zonder iets te horen weer "Je bent op de goede weg".
-// De kruisingen vragen we één keer per route op bij de routedienst (trace_attributes): een knooppunt waar je
-// een gewone straat (woonstraat of groter) kruist, niet een voetpad, fietspad of parkeerstrook.
-// Een grotere kruising: een doorgaande weg (tertiair of groter), of een kruispunt met straten aan beide kanten.
-// Een zijstraat (één straat erbij) niet: dan zou je bij elke zijstraat "rechtdoor" horen.
+// Fietsen: alleen "Rechtdoor", bij een kruising met een doorgaande weg (tertiair of groter), een brug of een plein.
+// De punten vragen we één keer per route op bij de routedienst (trace_attributes):
+// - lopen: een knooppunt waar je een gewone straat (woonstraat of groter) kruist, met straten aan beide kanten
+//   (een zijstraat alleen niet: dan zou je bij elke zijstraat "rechtdoor" horen), of een doorgaande weg;
+// - het begin van een brug, en waar je een plein op gaat (een naam met "plein").
 const WALK_CONFIRM = 200, XING_MAIN = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']),
   XING_CLASSES = new Set([...XING_MAIN, 'unclassified', 'residential']);
 async function walkCrossings(n) {
   n.xing = [];
   if (!n.trip) return;
+  const walk = n.mode === 'pedestrian';
   let off = 0;
   for (const leg of n.trip.legs) {
+    // Ook voor de fiets als voetganger nalopen: die mag overal waar de fiets mag, en volgt de lijn precies
     const body = { encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian',
-      filters: { attributes: ['edge.end_shape_index', 'node.intersecting_edge.road_class', 'node.intersecting_edge.use'], action: 'include' } };
+      filters: { attributes: ['edge.begin_shape_index', 'edge.end_shape_index', 'edge.bridge', 'edge.names',
+        'node.intersecting_edge.road_class', 'node.intersecting_edge.use'], action: 'include' } };
     try {
-      const r = await fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json());
+      const r = await fetch(`${VALHALLA}/trace_attributes`, { method: 'POST', signal: AbortSignal.timeout && AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => x.json());
+      let prev = null;
       for (const e of r.edges || []) {
+        const plein = (e.names || []).some(x => /plein\b/i.test(x));
+        if (prev && e.begin_shape_index != null && ((e.bridge && !prev.bridge) || (plein && !prev.plein))) n.xing.push(n.cum[e.begin_shape_index + off]);
+        prev = { bridge: !!e.bridge, plein };
         const roads = ((e.end_node || {}).intersecting_edges || []).filter(x => x.use === 'road' && XING_CLASSES.has(x.road_class));
-        if ((roads.length >= 2 || roads.some(x => XING_MAIN.has(x.road_class))) && e.end_shape_index != null) n.xing.push(n.cum[e.end_shape_index + off]);
+        const main = roads.some(x => XING_MAIN.has(x.road_class));
+        if ((main || (walk && roads.length >= 2)) && e.end_shape_index != null) n.xing.push(n.cum[e.end_shape_index + off]);
       }
     } catch (err) { /* zonder kruisingen */ }
     off += decodePolyline6(leg.shape).length - 1;
   }
   n.xing.sort((a, b) => a - b);
-  // Twee knooppunten vlak na elkaar (een straat met een fietspad ernaast) zijn één oversteek
+  // Twee punten vlak na elkaar (een straat met een fietspad ernaast, een brug net na de kruising) zijn één melding
   n.xing = n.xing.filter((a, i, l) => !i || a - l[i - 1] > 30);
+}
+// "Rechtdoor" vlak voor een kruising, brug of plein; true als er iets gezegd is
+function straightVoice(n, d, turns, turnAt) {
+  const along = n.along, v = Math.max(1.4, state.fix && state.fix.speed || 0);
+  const x = n.xing.find(a => a > along + 3);
+  if (x == null || n.xSaid && n.xSaid.has(x)) return false;
+  // Lopen op zo'n 20 m, fietsen zo'n 5 seconden ervoor
+  if (x - along > Math.max(20, v * 5)) return false;
+  // Een afslag vlak bij dat punt: dan zeggen we die al; de volgende afslag moet er duidelijk na komen
+  if (turns.some(m => Math.abs(turnAt(m) - x) < 30) || d < x - along + 40) return false;
+  // Net iets gezegd (een brug vlak na de kruising): niet meteen weer; lopen 30 m, fietsen 80 m
+  if (voice.spokeNav === n && along - voice.spokeAt < (n.mode === 'pedestrian' ? 30 : 80)) return false;
+  (n.xSaid = n.xSaid || new Set()).add(x);
+  n.confirmAt = along;
+  voicePlay(['rechtdoor']);
+  return true;
 }
 function walkVoice(n, next, d) {
   if (!voice.on || !voice.bufs) return;
@@ -9980,15 +10024,10 @@ function walkVoice(n, next, d) {
   if (d < 40) return;
   const turns = n.maneuvers.filter(m => !SKIP_TYPES.has(m.type) && !m.quiet && !(m.type >= 4 && m.type <= 6));
   const turnAt = m => n.cum[m.begin_shape_index];
-  // Een straat oversteken, rechtdoor (geen afslag vlakbij): gaat voor de rest
-  const x = n.xing.find(a => a > along + 5);
-  // (Niet als er binnen 150 m een afslag komt: dan hoorde je net "over 100 meter linksaf".)
-  if (x != null && x - along <= 20 && d >= 150 && !(n.xSaid && n.xSaid.has(x)) && !turns.some(m => Math.abs(turnAt(m) - x) < 30)) {
-    (n.xSaid = n.xSaid || new Set()).add(x);
-    n.confirmAt = along;
-    voicePlay(['rechtdoor']);
-    return;
-  }
+  // Rechtdoor bij een kruising, brug of plein gaat voor de rest
+  if (straightVoice(n, d, turns, turnAt)) return;
+  if (n.mode !== 'pedestrian') return;
+  const x = n.xing.find(a => a > along + 3);
   // Net iets gezegd, of de bestemming is vlakbij: geen bevestiging
   if ((voice.spokeNav === n && along - voice.spokeAt < 25) || (next.type >= 4 && next.type <= 6 && d < 150)) return;
   // Een oversteek komt eraan: dan die, niet eerst nog een bevestiging
@@ -10159,13 +10198,14 @@ function updateNav(p) {
   }
 
   const acc = state.fix ? state.fix.acc : 20;
-  const tolerance = Math.max(35, Math.min(80, acc * 1.5));
+  // Van de route af: zo'n 50 m ernaast (bij slechte GPS iets ruimer, tot 60 m), drie posities achter elkaar
+  const tolerance = Math.max(35, Math.min(60, acc * 1.5));
   // Hemelsbreed tot het eind van de route: vlak bij de bestemming niet meer omrekenen (parkeerplaats, overkant).
   // Pas op de tweede helft van de route: bij een rondwandeling ligt het eind op het begin.
   const nearEnd = n.along > n.total / 2 && dist(p, n.shape[n.shape.length - 1]);
   if (best.d > tolerance) {
     n.off++;
-    if (n.off >= 3 && !(nearEnd && nearEnd < 150) && Date.now() - state.lastRouteAt > 8000) { n.off = 0; reroute(); }
+    if (n.off >= 3 && !(nearEnd && nearEnd < (n.mode === 'pedestrian' ? 50 : 150)) && Date.now() - state.lastRouteAt > 8000) { n.off = 0; reroute(); }
   } else {
     n.off = 0;
     n.idx = best.i;
@@ -10190,7 +10230,10 @@ function updateNav(p) {
 
   // Aangekomen: minder dan 30 m langs de route, of hemelsbreed dichtbij het eind (ook als je net naast de
   // route staat, op een parkeerplaats of aan de overkant; dan telde de afstand langs de route niet mee)
-  if (remaining < 30 || (nearEnd && nearEnd < Math.max(50, Math.min(75, acc)))) {
+  // Lopen: pas echt bij de deur (10 m langs de route, of hemelsbreed 15 tot 25 m), anders hoorde je "bestemming
+  // bereikt" terwijl je er nog een halve minuut vanaf liep
+  const walking = n.mode === 'pedestrian';
+  if (remaining < (walking ? 10 : 30) || (nearEnd && nearEnd < (walking ? Math.max(15, Math.min(25, acc)) : Math.max(50, Math.min(75, acc))))) {
     $('injam').hidden = true;
     setInstrIcon('ti-flag');
     $('instr-title').textContent = 'Je bent er';
@@ -10216,7 +10259,7 @@ function updateNav(p) {
   setInstrIcon(via ? 'ti-map-pin' : icon, !via && next.type === 26 ? rbtAngle(n, next) : null);
   const what = via ? 'Tussenstop' : 'Bestemming';
   const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
-  if (!NAVDEMO) { voiceNav(n, next, d, via); if (n.mode === 'pedestrian') walkVoice(n, next, d); }
+  if (!NAVDEMO) { voiceNav(n, next, d, via); if (n.mode !== 'auto') walkVoice(n, next, d); }
   if (simpleNav) {
     // Pijl en afstand; rechts het afritnummer, anders een A- of N-weg, of de afslag op de rotonde.
     // De E-weg en straat of richting blijven op de regel eronder.
@@ -10232,7 +10275,7 @@ function updateNav(p) {
     }
     return;
   }
-  if (d < 30) setInstrTitle(isDest ? what + ' bereikt' : 'Nu ' + verb);
+  if (d < (isDest && n.mode === 'pedestrian' ? 10 : 30)) setInstrTitle(isDest ? what + ' bereikt' : 'Nu ' + verb);
   else setInstrTitle(isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`);
   setInstrSub(sub);
 }
