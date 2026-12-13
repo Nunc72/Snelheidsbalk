@@ -1,0 +1,132 @@
+'use strict';
+// ---------- Talen ----------
+// Nederlands is de brontaal: alle teksten staan in het Nederlands in index.html en app.js. Voor een andere taal
+// staat per taal een woordenlijst in lang/xx.json (Nederlandse tekst → vertaling, met {0}, {1} voor wat
+// ertussen komt). De taal volgt die van de telefoon (iOS); in het menu kun je hem omzetten.
+// Wat op het scherm komt, vertalen we bij het tonen: alle tekst en de labels (aria-label, placeholder, title)
+// die precies in de lijst staan. Teksten met getallen of namen erin ("Over 300 m linksaf") vinden we via de
+// patronen met {0}; wat daarin staat wordt zelf ook weer vertaald. Wat niet op het scherm komt (een vraag,
+// delen) gaat via t(). In het Nederlands doet dit allemaal niets.
+// De stem blijft voorlopig Nederlands: die zinnen zijn opgenomen.
+const LANGS = { nl: 'Nederlands', en: 'English', fr: 'Français', es: 'Español', de: 'Deutsch', it: 'Italiano', pt: 'Português' };
+const LOCALES = { nl: 'nl-NL', en: 'en-GB', fr: 'fr-FR', es: 'es-ES', de: 'de-DE', it: 'it-IT', pt: 'pt-PT' };
+let langPick = 'auto';
+try { langPick = localStorage.getItem('lang') || 'auto'; } catch (e) { /* geen opslag */ }
+// De eerste taal van de telefoon die we kennen; anders Engels
+const SYS_LANG = (navigator.languages || [navigator.language || 'nl']).map(l => String(l).slice(0, 2).toLowerCase()).find(l => LANGS[l]) || 'en';
+const LANG = LANGS[langPick] ? langPick : SYS_LANG;
+const LOCALE = LOCALES[LANG];
+document.documentElement.lang = LANG;
+// Decimalen: alleen Engels met een punt
+const dec = x => (LANG === 'en' ? String(x) : String(x).replace('.', ','));
+
+let DICT = null;
+const PATS = [];
+if (LANG !== 'nl') {
+  try {
+    // Synchroon: dan zijn de teksten meteen goed, zonder eerst even Nederlands (de service worker bewaart het bestand)
+    const x = new XMLHttpRequest();
+    x.open('GET', `lang/${LANG}.json?v=1`, false);
+    x.send();
+    if (x.status === 200) DICT = JSON.parse(x.responseText);
+  } catch (e) { DICT = null; }
+  if (DICT) {
+    // Stukjes die in de code achter een komma of punt komen (", {0} lopen"): ook zonder dat begin
+    for (const [k, v] of Object.entries(DICT)) {
+      const k2 = k.replace(/^[\s,·:]+/, ''), v2 = v.replace(/^[\s,·:]+/, '');
+      if (k2 !== k && k2 && !DICT[k2]) DICT[k2] = v2;
+    }
+    for (const [k, v] of Object.entries(DICT)) {
+      if (!/\{\d\}/.test(k)) continue;
+      PATS.push({ segs: k.split(/\{\d\}/), order: [...k.matchAll(/\{(\d)\}/g)].map(m => +m[1]), v, len: k.length });
+    }
+    PATS.sort((a, b) => b.len - a.len);
+  }
+}
+// Een tekst vertalen in code; {0}, {1} worden de argumenten
+function t(s, ...args) {
+  const v = (DICT && DICT[s]) || s;
+  return args.length ? v.replace(/\{(\d)\}/g, (_, i) => (args[i] != null ? args[i] : '')) : v;
+}
+// Waar de vaste stukken van een patroon in de tekst kunnen staan: elke verdeling van wat ertussen staat
+function splits(str, segs) {
+  if (!str.startsWith(segs[0]) || !str.endsWith(segs[segs.length - 1]) || str.length < segs.join('').length) return [];
+  const out = [], rest = str.slice(segs[0].length);
+  (function go(s, i, acc) {
+    if (out.length > 20) return;
+    if (i === segs.length - 1) { if (s.length > segs[i].length && s.endsWith(segs[i])) out.push([...acc, s.slice(0, s.length - segs[i].length)]); else if (!segs[i] && s) out.push([...acc, s]); return; }
+    for (let at = s.indexOf(segs[i], 1); at > 0; at = s.indexOf(segs[i], at + 1)) go(s.slice(at + segs[i].length), i + 1, [...acc, s.slice(0, at)]);
+  })(rest, 1, []);
+  return out;
+}
+// Een tekst op het scherm: precies in de lijst, via een patroon, of in stukjes (" · ", ", ")
+function trText(s, depth = 0) {
+  if (!DICT || !s || depth > 3) return s;
+  const core = s.trim();
+  if (!core || !/[A-Za-zÀ-ÿ]/.test(core)) return s;
+  const pad = (x) => s.slice(0, s.indexOf(core)) + x + s.slice(s.indexOf(core) + core.length);
+  if (DICT[core]) return pad(DICT[core]);
+  // Alle manieren om de tekst over de {0}, {1} te verdelen ("Over 1,2 km houd rechts": "1,2 km" en "houd rechts");
+  // de beste is die waarin het meeste vertaald wordt of een getal is
+  for (const p of PATS) {
+    let best = null;
+    for (const vals of splits(core, p.segs)) {
+      const out = vals.map(x => trText(x, depth + 1));
+      const score = vals.reduce((n, x, i) => n + (out[i] !== x || /^[^A-Za-zÀ-ÿ]*(m|km|mi|min|ft|h|u)?$/.test(x) ? 1 : 0), 0);
+      if (!best || score > best.score) best = { score, out };
+    }
+    if (!best) continue;
+    const vals = {};
+    p.order.forEach((n, i) => { vals[n] = best.out[i]; });
+    return pad(p.v.replace(/\{(\d)\}/g, (_, n) => (vals[n] != null ? vals[n] : '')));
+  }
+  for (const sep of [' · ', ' – ', ', ', ': ']) {
+    if (!core.includes(sep)) continue;
+    const parts = core.split(sep), out = parts.map(x => trText(x, depth + 1));
+    if (out.some((x, i) => x !== parts[i])) return pad(out.join(sep));
+  }
+  return s;
+}
+const TR_ATTRS = ['aria-label', 'placeholder', 'title', 'alt'];
+const trDone = new WeakMap(), trAttrDone = new WeakMap();
+// Een label één keer vertalen: een vertaling kan zelf ook een Nederlands woord zijn ("NO" is noordwest in het Spaans)
+function trAttr(el, a) {
+  const v = el.getAttribute(a);
+  if (!v) return;
+  const done = trAttrDone.get(el) || {};
+  if (done[a] === v) return;
+  const w = trText(v);
+  done[a] = w;
+  trAttrDone.set(el, done);
+  if (w !== v) el.setAttribute(a, w);
+}
+// Namen van plekken en wegen niet vertalen: die staan in een element met data-nt (of een invoerveld)
+const trSkip = el => !el || el.closest('script, style, textarea, [data-nt], .maplibregl-ctrl-attrib');
+function trNode(node) {
+  if (node.nodeType === 3) {
+    if (trDone.get(node) === node.data || trSkip(node.parentElement)) return;
+    const v = trText(node.data);
+    if (v !== node.data) node.data = v;
+    trDone.set(node, node.data);
+    return;
+  }
+  if (node.nodeType !== 1 || trSkip(node)) return;
+  for (const a of TR_ATTRS) trAttr(node, a);
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType === 3) trNode(n);
+    else if (!trSkip(n)) for (const a of TR_ATTRS) trAttr(n, a);
+  }
+}
+function startTranslate() {
+  if (!DICT) return;
+  trNode(document.body);
+  new MutationObserver(list => {
+    for (const m of list) {
+      if (m.type === 'characterData') trNode(m.target);
+      else if (m.type === 'attributes') { if (!trSkip(m.target)) trAttr(m.target, m.attributeName); }
+      else m.addedNodes.forEach(trNode);
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: TR_ATTRS });
+}
+if (document.body) startTranslate(); else document.addEventListener('DOMContentLoaded', startTranslate);

@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '407';
+const VERSION = '408';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -138,10 +138,10 @@ function fmtDist(m) {
   // VS en Verenigd Koninkrijk: mijlen; kort ervoor voet (VS) of yards (VK)
   if (imperial()) {
     const mi = m / 1609.344;
-    if (mi >= 0.1) return (mi >= 10 ? Math.round(mi) : (Math.round(mi * 10) / 10).toString().replace('.', ',')) + ' mi';
+    if (mi >= 0.1) return (mi >= 10 ? Math.round(mi) : dec(Math.round(mi * 10) / 10)) + ' mi';
     return roadCC === 'GB' ? Math.max(10, Math.round(m / 0.9144 / 10) * 10) + ' yd' : Math.max(50, Math.round(m / 0.3048 / 50) * 50) + ' ft';
   }
-  if (m >= 1000) return (m >= 10000 ? Math.round(m / 1000) : (Math.round(m / 100) / 10).toString().replace('.', ',')) + ' km';
+  if (m >= 1000) return (m >= 10000 ? Math.round(m / 1000) : dec(Math.round(m / 100) / 10)) + ' km';
   if (m >= 100) return Math.round(m / 50) * 50 + ' m';
   return Math.max(10, Math.round(m / 10) * 10) + ' m';
 }
@@ -153,7 +153,7 @@ function fmtDuration(s) {
 }
 
 function fmtClock(date) {
-  return date.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
 }
 
 let toastTimer;
@@ -2105,7 +2105,7 @@ const place = d => (d.here ? HERE : { lat: d.lat, lon: d.lon, name: d.name, ...(
 const routeEntry = (list, mode) => ({ stops: list.map(place), mode, name: list.map(s => s.name).join(' → ') });
 // Oude regels hadden alleen van en naar
 const stopsOf = d => d.stops || (d.from ? [d.from, d.to] : null);
-const shortName = d => (d.here ? 'Huidige locatie' : favLabel(d) || d.name.split(', ')[0]);
+const shortName = d => (d.here ? t('Huidige locatie') : favLabel(d) || d.name.split(', ')[0]);
 // Meer dan twee punten: alleen vertrek … aankomst
 const routeText = list => (list.length > 2 ? `${shortName(list[0])} → … → ${shortName(list[list.length - 1])}` : list.map(shortName).join(' → '));
 
@@ -2372,7 +2372,7 @@ function recentItem(d, { star = false, handle = false } = {}) {
   const fav = !list && isFav(d);
   li.innerHTML = '<div class="row">' + (handle ? '<span class="grip" aria-label="Verslepen"><i class="ti ti-grip-vertical" aria-hidden="true"></i></span>'
     : route ? '<i class="ti ti-route" aria-hidden="true"></i>' : iconHtml(d.poi ? savedIcon(d.poi) : d.z ? 'ti-building-community' : isPoi(d) ? 'ti-building-store' : 'ti-map-pin'))
-    + '<div class="rtext"><div class="r1"></div><div class="r2"></div></div></div>';
+    + '<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div></div>';
   li.querySelector('.r1').textContent = first;
   li.querySelector('.r2').textContent = rest.join(', ');
   li.addEventListener('click', () => { if (!li.dataset.swiped && !li.classList.contains('editing')) chooseRecent(d); });
@@ -2514,11 +2514,11 @@ function hereItem() {
 function savedItem(r) {
   const li = document.createElement('li');
   li.className = 'recent';
-  li.innerHTML = `<div class="row"><i class="ti ${MODE_ICON[r.mode] || 'ti-route'}" aria-hidden="true"></i><div class="rtext"><div class="r1"></div><div class="r2"></div></div>`
+  li.innerHTML = `<div class="row"><i class="ti ${MODE_ICON[r.mode] || 'ti-route'}" aria-hidden="true"></i><div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div>`
     + `<button type="button" class="dl${r.offline ? ' on' : ''}"><i class="ti ti-download" aria-hidden="true"></i></button>`
     + '<button type="button" class="star on" aria-label="Uit Routes halen" aria-pressed="true"><i class="ti ti-star-filled" aria-hidden="true"></i></button></div>';
   li.querySelector('.r1').textContent = r.label || routeText(r.stops);
-  li.querySelector('.r2').textContent = [r.km != null && `${String(r.km).replace('.', ',')} km`, MODE_LABEL[r.mode], r.offline && 'ook zonder bereik'].filter(Boolean).join(' · ');
+  li.querySelector('.r2').textContent = [r.km != null && `${dec(r.km)} km`, MODE_LABEL[r.mode], r.offline && 'ook zonder bereik'].filter(Boolean).join(' · ');
   li.querySelector('.star').addEventListener('click', e => {
     e.stopPropagation();
     storeSaved(loadSaved().map(x => (x.id === r.id ? { ...x, bookmark: false } : x)));
@@ -2973,7 +2973,7 @@ const fmtExtra = s => (s < 60 ? 'op route' : '+' + Math.round(s / 60) + ' min');
 function nearItem(p, cat, list, route) {
   const li = document.createElement('li');
   li.className = 'recent';
-  li.innerHTML = `<div class="row">${iconHtml(p.icon || NEAR[cat].icon)}<div class="rtext"><div class="r1"></div><div class="r2"></div></div><span class="dist"></span></div>`;
+  li.innerHTML = `<div class="row">${iconHtml(p.icon || NEAR[cat].icon)}<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div><span class="dist"></span></div>`;
   li.querySelector('.r1').textContent = p.title;
   li.querySelector('.r2').textContent = p.sub;
   // Metro: de lijnen als kleine bolletjes in hun kleur (de tekst blijft voor de schermlezer)
@@ -3434,7 +3434,7 @@ function nearFirst(features, q) {
 // de straat zelf staat dan als enige keuze in de lijst
 function streetItem() {
   const li = document.createElement('li');
-  li.innerHTML = '<div class="r1"></div><div class="r2">Typ het huisnummer, of tik hier voor de straat zelf</div>';
+  li.innerHTML = '<div class="r1" data-nt></div><div class="r2">Typ het huisnummer, of tik hier voor de straat zelf</div>';
   li.querySelector('.r1').textContent = streetCtx.dest.name;
   const d = streetCtx.dest;
   li.addEventListener('click', () => { streetCtx = null; useChoice(d); });
@@ -3526,7 +3526,7 @@ async function nominatimSearch(params, seq) {
   if (seq !== searchSeq) return { features: [] };
   nominatimAt = Date.now();
   const lat = +params.get('lat'), lon = +params.get('lon');
-  const q = new URLSearchParams({ q: params.get('q'), format: 'jsonv2', addressdetails: '1', limit: params.get('limit') || '10', 'accept-language': 'nl' });
+  const q = new URLSearchParams({ q: params.get('q'), format: 'jsonv2', addressdetails: '1', limit: params.get('limit') || '10', 'accept-language': LANG });
   // Voorkeur voor de buurt van de kaart (geen harde grens)
   if (lat && lon) q.set('viewbox', [lon - 1, lat + 0.6, lon + 1, lat - 0.6].map(v => v.toFixed(3)).join(','));
   const list = await (await fetch(`https://nominatim.openstreetmap.org/search?${q}`)).json();
@@ -3560,7 +3560,7 @@ async function resolveHouse(num, seq, go) {
       const d = { lat, lon, name: [title, sub].filter(Boolean).join(', ') };
       if (go) { streetCtx = null; useChoice(d, title); return; }
       const li = document.createElement('li');
-      li.innerHTML = '<div class="r1"></div><div class="r2"></div>';
+      li.innerHTML = '<div class="r1" data-nt></div><div class="r2"></div>';
       li.querySelector('.r1').textContent = title;
       li.querySelector('.r2').textContent = sub;
       li.addEventListener('click', () => { streetCtx = null; field().blur(); useChoice(d, title); });
@@ -3893,7 +3893,7 @@ function walkNear(at) {
   return walkMemo.get(key);
 }
 const TRAIL_LEVEL = { INT: 'Internationaal', NAT: 'Nationaal', REG: 'Regionaal', LOC: 'Lokaal' };
-const kmText = m => { const k = m / 1000; return (k >= 100 ? String(Math.round(k)) : String(Math.round(k * 10) / 10).replace('.', ',')) + ' km'; };
+const kmText = m => { const k = m / 1000; return (k >= 100 ? String(Math.round(k)) : dec(Math.round(k * 10) / 10)) + ' km'; };
 // De lengte: de officiële als die bekend is (de lijn in OpenStreetMap mist soms stukken)
 const trailLen = info => info.official || info.len;
 
@@ -3982,7 +3982,7 @@ function trailSubHtml(el, t, info, ends) {
 function walkItem(t, at, list) {
   const li = document.createElement('li');
   li.className = 'recent walk';
-  li.innerHTML = '<div class="row"><span class="tsym"></span><div class="rtext"><div class="r1"></div><div class="r2"></div></div><span class="dist"></span></div>';
+  li.innerHTML = '<div class="row"><span class="tsym"></span><div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div><span class="dist"></span></div>';
   trailIcon(li.querySelector('.tsym'), t);
   li.querySelector('.r1').textContent = trailTitle(t);
   trailSubHtml(li.querySelector('.r2'), t);
@@ -4291,7 +4291,7 @@ function fillTrailCard(c, t, info) {
     trailEnds(info).then(put);
   });
   if (info.note) row('Opmerking', v => { v.className = 'v note'; v.textContent = info.note; }, info.note.length > 60);
-  const wiki = Object.entries(info.wiki).sort((a, b) => ['nl', 'en'].indexOf(b[0]) - ['nl', 'en'].indexOf(a[0]))[0];
+  const wiki = Object.entries(info.wiki).sort((a, b) => [LANG, 'en'].indexOf(b[0]) - [LANG, 'en'].indexOf(a[0]))[0];
   if (wiki || info.url) {
     row('Meer', v => {
       const link = (href, txt) => {
@@ -4624,7 +4624,7 @@ function publicMatches(v) {
 function publicItem(d) {
   const li = document.createElement('li');
   li.className = 'recent airport';
-  li.innerHTML = `<div class="row">${iconHtml(d.icon || 'ti-building')}<div class="rtext"><div class="r1"></div><div class="r2"></div></div></div>`;
+  li.innerHTML = `<div class="row">${iconHtml(d.icon || 'ti-building')}<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div></div>`;
   li.querySelector('.r1').textContent = d.name;
   li.querySelector('.r2').textContent = d.kind;
   li.addEventListener('click', () => choose(d.feature));
@@ -4645,7 +4645,7 @@ function loadAirports() {
   return airportData ||= fetch(`airports.json?v=${VERSION}`).then(r => r.json()).catch(() => { airportData = null; return { a: {}, m: {} }; });
 }
 // De taal van de app (lang op <html>): bepaalt landnamen en welke stadsnamen we kennen (Parijs, Keulen)
-const APP_LANG = (document.documentElement.lang || 'nl').slice(0, 2);
+const APP_LANG = LANG;
 let regionNames = null;
 try { regionNames = new Intl.DisplayNames([APP_LANG], { type: 'region' }); } catch (e) {}
 
@@ -4744,7 +4744,7 @@ function iconItem(f, icon) {
   const { title, sub } = describe(f.properties);
   const li = document.createElement('li');
   li.className = 'recent airport';
-  li.innerHTML = `<div class="row">${iconHtml(icon)}<div class="rtext"><div class="r1"></div><div class="r2"></div></div></div>`;
+  li.innerHTML = `<div class="row">${iconHtml(icon)}<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div></div>`;
   li.querySelector('.r1').textContent = title;
   li.querySelector('.r2').textContent = sub || (f.station ? 'Treinstation' : '');
   li.addEventListener('click', () => choose(f));
@@ -4906,7 +4906,7 @@ function drawAltTags() {
   const fast = routes.reduce((a, r, i) => (withJams(r) < withJams(routes[a]) ? i : a), 0);
   const eco = fuels.indexOf(Math.min(...fuels));
   // Onder de 1% met één decimaal, zodat er nooit 0% staat
-  const pctText = v => (v < 1 ? v.toFixed(1).replace('.', ',') : String(Math.round(v)));
+  const pctText = v => (v < 1 ? dec(v.toFixed(1)) : String(Math.round(v)));
   routes.forEach((r, i) => {
     const el = document.createElement('button');
     el.type = 'button';
@@ -6230,6 +6230,7 @@ function toggleMapMenu(open) {
   $('mapmenu').hidden = !open;
   $('mapset').setAttribute('aria-expanded', String(open));
   if (!open) { $('voicelist').hidden = true; $('voicepick').setAttribute('aria-expanded', 'false'); }
+  if (!open) { $('langlist').hidden = true; $('langpick').setAttribute('aria-expanded', 'false'); }
   $('mapmenu').querySelectorAll('button[data-kind]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.kind === mapKind)));
   syncParkMenu();
   syncTraffic();
@@ -6582,7 +6583,7 @@ async function wxPlace(c) {
     const wait = nominatimAt + 1100 - Date.now();
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     nominatimAt = Date.now();
-    const q = new URLSearchParams({ lat: c[1].toFixed(4), lon: c[0].toFixed(4), format: 'jsonv2', zoom: '10', 'accept-language': 'nl' });
+    const q = new URLSearchParams({ lat: c[1].toFixed(4), lon: c[0].toFixed(4), format: 'jsonv2', zoom: '10', 'accept-language': LANG });
     const a = (await (await fetch(`https://nominatim.openstreetmap.org/reverse?${q}`)).json()).address || {};
     return label(a.city || a.town || a.village || a.municipality || a.county || a.state, a.country);
   } catch (e) { return null; }
@@ -6605,8 +6606,8 @@ function wxName() {
 // De neerslagtegel: regen, sneeuw of hagel
 function wxPrecipTile(day, cur) {
   const kind = wxKind(day, 0), rain = day.precipitation_sum[0], cm = day.snowfall_sum?.[0] || 0;
-  const nu = cur.snowfall >= 0.05 ? `nu ${cur.snowfall.toFixed(1).replace('.', ',')} cm`
-    : cur.precipitation >= 0.05 ? `nu ${cur.precipitation.toFixed(1).replace('.', ',')} mm` : 'nu droog';
+  const nu = cur.snowfall >= 0.05 ? `nu ${dec(cur.snowfall.toFixed(1))} cm`
+    : cur.precipitation >= 0.05 ? `nu ${dec(cur.precipitation.toFixed(1))} mm` : 'nu droog';
   if (kind === 'hail') return `<div class="wxtile hail"><div class="wxl">Hagel</div><div class="wxv">${WX_HAIL}kans</div><div class="wxs">bij onweer</div></div>`;
   if (kind === 'snow') return `<div class="wxtile"><div class="wxl">Sneeuw</div><div class="wxv">${wxFlake(cm)}${wxCm(cm)} <small>cm</small></div><div class="wxs">${nu}</div></div>`;
   return `<div class="wxtile"><div class="wxl">Neerslag</div><div class="wxv">${wxDrop(rain)}${Math.round(rain)} <small>mm</small></div><div class="wxs">${nu}</div></div>`;
@@ -6641,7 +6642,7 @@ async function openWeather() {
   for (let i = now; i < Math.min(now + 24, h.time.length); i++) {
     const r = wxRisk(h, i);
     html += `<div class="wxh${r ? ' risk' : ''}"${r ? ` data-wx="${r}" role="button" tabindex="0"` : ''}><span class="wxw">${r ? '<i class="ti ti-alert-triangle" aria-hidden="true"></i>' : ''}</span><span>${i === now ? 'Nu' : h.time[i].slice(11, 13)}</span>${wxIcon(h.weather_code[i], h.is_day[i])}<b>${wxDeg(h.temperature_2m[i])}</b>`
-      + `<span class="wxp">${h.precipitation[i] >= 0.1 ? h.precipitation[i].toFixed(1).replace('.', ',') : ''}</span></div>`;
+      + `<span class="wxp">${h.precipitation[i] >= 0.1 ? dec(h.precipitation[i].toFixed(1)) : ''}</span></div>`;
   }
   html += '</div>';
   // De week, met een balkje van laagste tot hoogste temperatuur
@@ -6650,7 +6651,7 @@ async function openWeather() {
   html += '<div class="wxweek">';
   day.time.forEach((t, k) => {
     const [y, m, dd] = t.split('-').map(Number);
-    const name = k === 0 ? 'Vand.' : new Date(y, m - 1, dd).toLocaleDateString('nl-NL', { weekday: 'short' }).replace('.', '');
+    const name = k === 0 ? 'Vand.' : new Date(y, m - 1, dd).toLocaleDateString(LOCALE, { weekday: 'short' }).replace('.', '');
     const di = h.time.indexOf(`${t}T00:00`);
     const dayAlerts = di >= 0 ? wxAlerts(d, k === 0 ? now : di, di + 24) : [];
     if (day.precipitation_sum[k] >= 25 && !dayAlerts.some(a => a.what === 'Veel regen'))
@@ -7230,7 +7231,7 @@ function parkStatus(a, special, at) {
 }
 // Bedrag in de munt ter plekke, niet omgerekend: "€ 4,50", "CHF 3,00", "£ 1,65"
 const CURRENCY = { EUR: '€', GBP: '£' };
-const euro = (c, cur = 'EUR') => (CURRENCY[cur] || cur) + '\u00a0' + (c / 100).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const euro = (c, cur = 'EUR') => (CURRENCY[cur] || cur) + '\u00a0' + (c / 100).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // "€ 4,50 (per uur)", of bij een tarief per blok "€ 12,00 per 12 uur"
 // Zonder bedrag: de naam van de zone ("Hochtarifzone", "Betaald") of een tekst ("2 u gratis")
 function rateText(f, perHour = false) {
@@ -7597,7 +7598,7 @@ function openParkSheet() {
     const per = [...Array(n)].map((_, i) => fareSpan(rising, i * 60, Math.min((i + 1) * 60, rising.mx || 1e9)));
     const top = Math.max(...per);
     body.insertAdjacentHTML('beforeend', '<div class="pstairt">Prijs per uur, oplopend</div><div class="pstair">'
-      + per.map(c => `<div style="height:${Math.round(c / top * 100)}%">${(c / 100).toLocaleString('nl-NL', { maximumFractionDigits: 2 })}</div>`).join('')
+      + per.map(c => `<div style="height:${Math.round(c / top * 100)}%">${(c / 100).toLocaleString(LOCALE, { maximumFractionDigits: 2 })}</div>`).join('')
       + '</div><div class="pstairl">' + per.map((_, i) => `<span>${i ? i + 1 + 'e' : '1e uur'}</span>`).join('') + '</div>');
   }
   // Per dag een balk van 0 tot 24 uur: blauw betaald (lichter: goedkoper), groen gratis
@@ -7716,7 +7717,7 @@ function openPermitSheet() {
     li.innerHTML = '<i class="ti ti-map-2 vic" aria-hidden="true"></i><div class="vt"><div class="v1"></div><div class="v2"></div></div>'
       + '<button type="button" class="vdel" aria-label="Weghalen"><i class="ti ti-trash" aria-hidden="true"></i></button>';
     li.querySelector('.v1').textContent = [p.g, p.n].filter(Boolean).join(' · ');
-    li.querySelector('.v2').textContent = `${p.from === 'kaart' ? 'Gekozen op de kaart' : 'Toegevoegd vanuit de melding'}, ${new Date(p.at).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' })}`;
+    li.querySelector('.v2').textContent = `${p.from === 'kaart' ? 'Gekozen op de kaart' : 'Toegevoegd vanuit de melding'}, ${new Date(p.at).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' })}`;
     li.querySelector('.vdel').addEventListener('click', () => { removePermit(p.k); openPermitSheet(); syncParkMenu(); });
     ul.appendChild(li);
   }
@@ -8037,7 +8038,7 @@ function addTrafficLayers(m) {
   m.addSource('tflow', { type: 'vector', maxzoom: 18,
     tiles: [`${TT}/map/4/tile/flow/relative/{z}/{x}/{y}.pbf?roadTypes=[0,1,2,3,4,5]&tags=[traffic_level,road_closure]`] });
   m.addSource('tinc', { type: 'vector', maxzoom: 18,
-    tiles: [`${TT}/map/4/tile/incidents/{z}/{x}/{y}.pbf?language=nl-NL&tags=[icon_category,description,delay,magnitude,id,end_date]`] });
+    tiles: [`${TT}/map/4/tile/incidents/{z}/{x}/{y}.pbf?language=${LOCALE}&tags=[icon_category,description,delay,magnitude,id,end_date]`] });
   const lvl = ['to-number', ['get', 'traffic_level'], 1];
   // Soort melding: bij één melding heet het veld icon_category_0
   const incCat = ['to-number', ['coalesce', ['get', 'icon_category'], ['get', 'icon_category_0'], 0]];
@@ -8388,7 +8389,7 @@ function openJamSheet(j) {
     const d = new Date(t), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
     const diff = Math.round((day(d) - day(new Date())) / 86400000);
     const pre = diff === 0 ? '' : diff === -1 ? 'gisteren ' : diff === 1 ? 'morgen '
-      : d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ';
+      : d.toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ';
     return pre + fmtClock(d);
   };
   // Geschat uit de verkeerslaag: de omschrijving staat al bovenaan
@@ -8433,7 +8434,7 @@ async function incidentTap(f) {
   openJamSheet(j);
   if (!pr.id) return;
   try {
-    const r = await fetch(`${TT}/services/5/incidentDetails?ids=${encodeURIComponent(pr.id)}&fields=${encodeURIComponent(INC_FIELDS)}&language=nl-NL`);
+    const r = await fetch(`${TT}/services/5/incidentDetails?ids=${encodeURIComponent(pr.id)}&fields=${encodeURIComponent(INC_FIELDS)}&language=${LOCALE}`);
     const g = r.ok && (await r.json()).incidents[0];
     if (!g || !document.querySelector('.psheet')) return;
     const q = g.properties, ev = (q.events || [])[0] || {};
@@ -8576,6 +8577,8 @@ function trafficTick(n) {
 
 // ---------- Route (Valhalla) ----------
 // Door alle punten, in volgorde. Je eigen positie als vertrek rijdt in je rijrichting weg.
+// De routedienst kent geen Brits Engels
+const VALHALLA_LANG = LANG === 'en' ? 'en-US' : LOCALE;
 async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null, avoid = null) {
   const locations = pts.map((p, i) => {
     // Doorrijpunt (zie betterStarts): geen stop, en in de rijrichting van de route
@@ -8592,8 +8595,8 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null, 
   const body = {
     locations,
     costing,
-    language: 'nl-NL',
-    directions_options: { units: 'kilometers', language: 'nl-NL' },
+    language: VALHALLA_LANG,
+    directions_options: { units: 'kilometers', language: VALHALLA_LANG },
   };
   // Fietsen en lopen: de pont zonder extra straf. De routedienst telt er standaard 5 minuten bij op, bovenop
   // de overtocht zelf (al 6 minuten voor de 300 m van de Buiksloterwegpont, wachten meegerekend); dan ging
@@ -10337,6 +10340,38 @@ $('voicelist').addEventListener('click', e => {
   const want = voice.name;
   Promise.resolve(voiceLoad()).then(() => { if (voice.name === want) voicePlay(['over-300m', 'linksaf']); });
 });
+// Taal: automatisch (die van de telefoon) of een vaste; na een keuze opnieuw laden
+function langPickOpen(open) {
+  $('langlist').hidden = !open;
+  $('langpick').setAttribute('aria-expanded', String(open));
+  if ($('mapmenu').hidden) return;
+  fitMapMenu();
+  const m = $('mapmenu'), over = $('langlist').getBoundingClientRect().bottom - m.getBoundingClientRect().bottom + 6;
+  if (open && over > 0) m.scrollTop += over;
+}
+$('langname').textContent = LANGS[LANG];
+$('langlist').replaceChildren(...[['auto', `${t('Automatisch')} (${LANGS[SYS_LANG]})`], ...Object.entries(LANGS)].map(([id, label]) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.setAttribute('role', 'menuitemradio');
+  b.setAttribute('aria-checked', String(id === (LANGS[langPick] ? langPick : 'auto')));
+  b.dataset.lang = id;
+  b.dataset.nt = '';
+  b.innerHTML = '<i class="ti ti-check" aria-hidden="true"></i>';
+  b.append(label);
+  return b;
+}));
+$('langpick').addEventListener('click', e => {
+  e.stopPropagation();
+  langPickOpen($('langlist').hidden);
+});
+$('langlist').addEventListener('click', e => {
+  const b = e.target.closest('button[data-lang]');
+  if (!b) return;
+  e.stopPropagation();
+  try { if (b.dataset.lang === 'auto') localStorage.removeItem('lang'); else localStorage.setItem('lang', b.dataset.lang); } catch (e2) { /* geen opslag */ }
+  location.reload();
+});
 // Spraak stond al aan: bij de eerste tik klaarzetten (iOS)
 document.addEventListener('pointerdown', () => { if (voice.on) syncVoice(); }, { once: true });
 // iOS zet het geluid stil na een oproep, Siri of de app op de achtergrond: bij elke tik en bij terugkomen weer wekken
@@ -10610,14 +10645,14 @@ async function backupRestore(text) {
   if (secret === backupSecret(false)) { toast('Deze link hoort al bij dit toestel.'); return; }
   let pack;
   try { pack = await backupPull(secret); } catch (e) { toast('Herstellen lukt nu niet. Controleer je internet en probeer het opnieuw.'); return; }
-  if (hasData(backupSnapshot()) && !confirm('De gegevens van de link vervangen wat er nu op dit toestel staat. Doorgaan?')) return;
+  if (hasData(backupSnapshot()) && !confirm(t('De gegevens van de link vervangen wat er nu op dit toestel staat. Doorgaan?'))) return;
   await backupApply(secret, pack);
   location.replace(location.origin + location.pathname);
 }
 async function pasteRestore() {
   let text = '';
   try { text = await navigator.clipboard.readText(); } catch (e) { /* plakken niet toegestaan */ }
-  if (!secretFrom(text)) text = prompt('Plak hier je herstel-link') || '';
+  if (!secretFrom(text)) text = prompt(t('Plak hier je herstel-link')) || '';
   if (text) backupRestore(text);
 }
 
@@ -10635,14 +10670,14 @@ function openBackupSheet() {
   const stat = () => {
     const t = +store.get('backupT');
     body.querySelector('.bkstat').textContent = t
-      ? 'Laatste back-up: ' + new Date(t).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+      ? 'Laatste back-up: ' + new Date(t).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
       : 'Nog geen back-up: die komt zodra je iets zoekt of bewaart.';
   };
   stat();
   const link = backupLink(secret);
   body.querySelector('.bklink').textContent = link;
   body.querySelector('.bkshare').addEventListener('click', () => {
-    if (navigator.share) navigator.share({ title: 'Verlocidad herstel-link', url: link }).catch(() => {});
+    if (navigator.share) navigator.share({ title: t('Verlocidad herstel-link'), url: link }).catch(() => {});
     else body.querySelector('.bkcopy').click();
   });
   body.querySelector('.bkcopy').addEventListener('click', async () => {

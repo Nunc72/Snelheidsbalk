@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=407">
+<link rel="stylesheet" href="style.css?v=408">
 </head>
 <body>
 <div id="map"></div>
@@ -71,7 +71,7 @@
     <button type="button" class="hbtn hgo" id="homego" aria-label="Vertrek: waar naartoe?"><i class="ti ti-arrow-ramp-right" aria-hidden="true"></i>Vertrek</button>
   </div>
   <div class="found" id="found" hidden>
-    <div class="foundfield"><button type="button" class="foundtxt" id="foundfield" aria-label="Andere plaats zoeken"><i class="ti ti-map-pin-filled" aria-hidden="true"></i><span id="foundname"></span></button><button type="button" id="foundx" aria-label="Plek wissen"><i class="ti ti-x" aria-hidden="true"></i></button></div>
+    <div class="foundfield"><button type="button" class="foundtxt" id="foundfield" aria-label="Andere plaats zoeken"><i class="ti ti-map-pin-filled" aria-hidden="true"></i><span id="foundname" data-nt></span></button><button type="button" id="foundx" aria-label="Plek wissen"><i class="ti ti-x" aria-hidden="true"></i></button></div>
     <div class="foundbtns">
       <button type="button" class="fbtn fromb" id="foundfrom" aria-label="Vanaf hier: bestemming zoeken"><i class="ti ti-flag" aria-hidden="true"></i>Vanaf</button>
       <button type="button" class="fbtn tob" id="foundto" aria-label="Route hierheen: vertrekpunt zoeken"><i class="ti ti-route" aria-hidden="true"></i>Route</button>
@@ -133,6 +133,8 @@
         <button type="button" role="menuitemcheckbox" class="swrow" id="voicemenu" aria-checked="false"><i class="ti ti-volume" aria-hidden="true"></i>Spraak<span class="tsw" aria-hidden="true"></span></button>
         <button type="button" role="menuitem" id="voicepick" hidden aria-expanded="false"><i class="ti ti-microphone" aria-hidden="true"></i>Stem<span class="cnt" id="voicename"></span><i class="ti ti-chevron-down vpchev" aria-hidden="true"></i></button>
         <div class="voicelist" id="voicelist" role="group" aria-label="Stem" hidden></div>
+        <button type="button" role="menuitem" id="langpick" aria-expanded="false"><i class="ti ti-language" aria-hidden="true"></i>Taal<span class="cnt" id="langname" data-nt></span><i class="ti ti-chevron-down vpchev" aria-hidden="true"></i></button>
+        <div class="voicelist" id="langlist" role="group" aria-label="Taal" hidden></div>
         <div class="mmsep"></div>
         <button type="button" role="menuitem" id="backupmenu"><i class="ti ti-cloud-upload" aria-hidden="true"></i>Back-up</button>
         <div class="trailleg" id="trailleg" hidden>
@@ -214,6 +216,7 @@
 
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="app.js?v=407"></script>
+<script src="i18n.js?v=408"></script>
+<script src="app.js?v=408"></script>
 </body>
 </html>
