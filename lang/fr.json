@@ -562,5 +562,13 @@
  "richting": "direction",
  "Taal": "Langue",
  "Automatisch": "Automatique",
- "De gegevens van de link vervangen wat er nu op dit toestel staat. Doorgaan?": "Les données du lien remplaceront celles de cet appareil. Continuer ?"
+ "De gegevens van de link vervangen wat er nu op dit toestel staat. Doorgaan?": "Les données du lien remplaceront celles de cet appareil. Continuer ?",
+ "Voelt als {0}": "Ressenti {0}",
+ "{0} tot {1}": "{0} à {1}",
+ "uit het {0}": "du {0}",
+ "N": "N",
+ "O": "E",
+ "Z": "S",
+ "W": "O",
+ "Voelt als {0} · {1} tot {2}": "Ressenti {0} · {1} à {2}"
 }

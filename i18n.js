@@ -56,7 +56,7 @@ const dec = x => (LANG === 'en' ? String(x) : String(x).replace('.', ','));
 
 let DICT = null;
 const PATS = [];
-const DICT_V = 3;
+const DICT_V = 5;
 function setDict(d) {
   DICT = d;
   PATS.length = 0;
@@ -98,16 +98,28 @@ function t(s, ...args) {
 function splits(str, segs) {
   if (!str.startsWith(segs[0]) || !str.endsWith(segs[segs.length - 1]) || str.length < segs.join('').length) return [];
   const out = [], rest = str.slice(segs[0].length);
+  let steps = 0;
   (function go(s, i, acc) {
-    if (out.length > 20) return;
+    if (out.length > 20 || ++steps > 500) return;
     if (i === segs.length - 1) { if (s.length > segs[i].length && s.endsWith(segs[i])) out.push([...acc, s.slice(0, s.length - segs[i].length)]); else if (!segs[i] && s) out.push([...acc, s]); return; }
-    for (let at = s.indexOf(segs[i], 1); at > 0; at = s.indexOf(segs[i], at + 1)) go(s.slice(at + segs[i].length), i + 1, [...acc, s.slice(0, at)]);
+    // Let op: indexOf('') blijft aan het eind steeds dezelfde plek geven; daarom stoppen vóór het eind
+    // (anders een oneindige lus bij twee invulplekken achter elkaar, zoals "Bijgewerkt {0}{1}": de app bevroor)
+    for (let at = s.indexOf(segs[i], 1); at > 0 && at < s.length && steps <= 500; at = s.indexOf(segs[i], at + 1)) go(s.slice(at + segs[i].length), i + 1, [...acc, s.slice(0, at)]);
   })(rest, 1, []);
   return out;
 }
 // Een tekst op het scherm: precies in de lijst, via een patroon, of in stukjes (" · ", ", ")
+// Wat al vertaald is onthouden: dezelfde tekst komt steeds terug (snelheid, tijden)
+const trMemo = new Map();
 function trText(s, depth = 0) {
   if (!DICT || !s || depth > 3) return s;
+  if (depth === 0) {
+    if (trMemo.has(s)) return trMemo.get(s);
+    const r = trText(s, 0.5);
+    if (trMemo.size > 3000) trMemo.clear();
+    trMemo.set(s, r);
+    return r;
+  }
   const core = s.trim();
   if (!core || !/[A-Za-zÀ-ÿ]/.test(core)) return s;
   const pad = (x) => s.slice(0, s.indexOf(core)) + x + s.slice(s.indexOf(core) + core.length);

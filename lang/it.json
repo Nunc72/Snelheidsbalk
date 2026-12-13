@@ -562,5 +562,13 @@
  "richting": "direzione",
  "Taal": "Lingua",
  "Automatisch": "Automatica",
- "De gegevens van de link vervangen wat er nu op dit toestel staat. Doorgaan?": "I dati del link sostituiranno quelli presenti su questo dispositivo. Continuare?"
+ "De gegevens van de link vervangen wat er nu op dit toestel staat. Doorgaan?": "I dati del link sostituiranno quelli presenti su questo dispositivo. Continuare?",
+ "Voelt als {0}": "Percepita {0}",
+ "{0} tot {1}": "da {0} a {1}",
+ "uit het {0}": "da {0}",
+ "N": "N",
+ "O": "E",
+ "Z": "S",
+ "W": "O",
+ "Voelt als {0} · {1} tot {2}": "Percepita {0} · da {1} a {2}"
 }

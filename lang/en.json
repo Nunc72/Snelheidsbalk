@@ -562,5 +562,13 @@
  "richting": "towards",
  "Taal": "Language",
  "Automatisch": "Automatic",
- "De gegevens van de link vervangen wat er nu op dit toestel staat. Doorgaan?": "The data from the link will replace what is on this device now. Continue?"
+ "De gegevens van de link vervangen wat er nu op dit toestel staat. Doorgaan?": "The data from the link will replace what is on this device now. Continue?",
+ "Voelt als {0}": "Feels like {0}",
+ "{0} tot {1}": "{0} to {1}",
+ "uit het {0}": "from the {0}",
+ "N": "N",
+ "O": "E",
+ "Z": "S",
+ "W": "W",
+ "Voelt als {0} · {1} tot {2}": "Feels like {0} · {1} to {2}"
 }
