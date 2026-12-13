@@ -16,15 +16,22 @@ if (/[?&]diag\b/.test(location.search)) {
   const desc = e => (e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.classList && e.classList.length ? '.' + [...e.classList].join('.') : '') : '-');
   addEventListener('error', e => show('FOUT ' + e.message + ' @' + String(e.filename).split('/').pop() + ':' + e.lineno));
   addEventListener('unhandledrejection', e => show('BELOFTE ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
-  addEventListener('touchstart', e => {
-    const p = e.touches[0];
+  addEventListener('pointerdown', e => {
+    const p = e;
     const stack = document.elementsFromPoint(p.clientX, p.clientY).slice(0, 4).map(el => {
       const cs = getComputedStyle(el);
       return desc(el) + ' z' + cs.zIndex + ' o' + cs.opacity + ' pe:' + cs.pointerEvents;
     });
     show(Math.round(p.clientX) + ',' + Math.round(p.clientY) + ' ' + stack.join(' > '));
   }, { capture: true, passive: true });
+  // Komt de klik ook aan bij de knop zelf, of houdt iets hem tegen?
+  addEventListener('click', e => show('klik aangekomen op ' + desc(e.target) + (e.defaultPrevented ? ' (tegengehouden)' : '')));
   addEventListener('DOMContentLoaded', () => show('start ' + navigator.language + ' ' + innerWidth + 'x' + innerHeight));
+  // Loopt de app nog? Elke seconde een teller; staat hij stil, dan hangt het script
+  let beat = 0;
+  setInterval(() => { beat++; const b = document.getElementById('diagbeat') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'diagbeat' }));
+    b.setAttribute('data-nt', ''); b.style.cssText = 'position:fixed;left:4px;top:35%;z-index:2147483647;pointer-events:none;background:#E5484D;color:#fff;font:10px monospace;padding:2px 4px';
+    b.textContent = 'tik ' + beat + (typeof DICT !== 'undefined' && DICT ? ' vertaling aan' : ' vertaling uit'); }, 1000);
 }
 // ---------- Talen ----------
 // Nederlands is de brontaal: alle teksten staan in het Nederlands in index.html en app.js. Voor een andere taal
@@ -49,7 +56,7 @@ const dec = x => (LANG === 'en' ? String(x) : String(x).replace('.', ','));
 
 let DICT = null;
 const PATS = [];
-const DICT_V = 2;
+const DICT_V = 3;
 function setDict(d) {
   DICT = d;
   PATS.length = 0;
