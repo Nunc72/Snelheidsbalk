@@ -1076,6 +1076,9 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
 .planner.peek .grab { display: block; }
 /* Zolang je plant: geen navigatiekaartjes, meldingen en terugknop; die horen bij het rijden */
 body.planning .bar { transform: translateY(-100%); }
+/* Plekkaartjes vanuit de navigatie: ook de snelheidsbalk weg; het menu dan helemaal bovenin */
+body.trailview.livenav .bar { transform: translateY(-100%); }
+body.trailview.livenav .mapctl, body.trailview.livenav .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 10px); }
 body.planning #instr, body.planning #bottom-idle, body.planning #bottom-nav, body.planning #bottom-next, body.planning #bottom-prev,
 body.planning .injam, body.planning .jtoast, body.planning .ptoast, body.planning #recenter { display: none !important; }
 body:not(.planning) .plantag { display: none; }
