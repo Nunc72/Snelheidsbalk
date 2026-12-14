@@ -44,7 +44,7 @@
 <div class="frame" id="frame"><div class="phone" id="phone"><iframe id="app" title="Verlocidad" allow="geolocation; screen-wake-lock; autoplay"></iframe></div></div>
 <aside>
   <h1>Routesimulator</h1>
-  <p class="help">Plan in de telefoon een route (fiets of lopen) en tik op Start; druk dan op Afspelen. Zet Spraak aan in het menu van de app om de stem te horen. Bij iets dat anders moet: Notitie.</p>
+  <p class="help">Plan in de telefoon een route (fiets of lopen) en tik op Start; druk dan op Afspelen. De stem staat aan zolang "Stem" is aangevinkt. Bij iets dat anders moet: Notitie.</p>
   <div class="card">
     <div class="row"><button id="here">Mijn positie: midden van de kaart</button></div>
     <div class="row">
@@ -54,6 +54,7 @@
     </div>
     <input type="range" id="pos" min="0" max="1000" value="0" disabled aria-label="Plek op de route">
     <div class="row"><button id="back" disabled>↶ 100 m terug</button><button id="fwd" disabled>100 m verder ↷</button></div>
+    <div class="row"><label><input type="checkbox" id="voice" checked> Stem</label><button id="test">🔊 Test geluid</button><span id="vstate" class="help"></span></div>
     <label><input type="checkbox" id="dim"> Donker scherm na 30 seconden (zoals op straat)</label>
     <div id="now"></div>
   </div>
@@ -104,6 +105,7 @@ $('app').addEventListener('load', () => {
   if (!sim) return;
   sim.onSay = line => addSaid(line, true);
   w.simNoDim = !$('dim').checked;
+  if ($('voice').checked) setTimeout(() => { try { sim.voiceOn(); } catch (e) { /* app nog niet klaar */ } }, 500);
   setTimeout(drawNoteMarkers, 1500);
 });
 
@@ -154,8 +156,33 @@ function setPlaying(on) {
   if (sim && !on) sim.pos.speed = 0;
   $('play').textContent = on ? '❚❚ Pauze' : '▶ Afspelen';
 }
+// De stem van de app aan of uit, binnen een klik (anders mag de browser geen geluid maken)
+function voiceSync() {
+  if (!w || !sim) return;
+  try {
+    const want = $('voice').checked, v = w.eval('voice');
+    if (want) { sim.voiceOn(); w.eval('voiceWake(); voiceLoad();'); }
+    else if (v.on) { v.on = false; try { w.localStorage.setItem('voice', '0'); } catch (e) { /* geen opslag */ } w.eval('syncVoice()'); }
+  } catch (e) { /* app nog niet klaar */ }
+}
+setInterval(() => {
+  if (!w || !sim) return;
+  try {
+    const v = w.eval('voice');
+    $('vstate').textContent = !v.on ? 'stem uit' : !v.bufs ? 'stem laden…' : v.muted ? 'stem gedempt in de app' : v.ac && v.ac.state !== 'running' ? 'geluid geblokkeerd: klik op Test geluid' : 'stem klaar';
+  } catch (e) { /* app nog niet klaar */ }
+}, 500);
+$('voice').addEventListener('change', voiceSync);
+$('test').addEventListener('click', () => {
+  $('voice').checked = true;
+  voiceSync();
+  const go = () => { try { w.eval('voice.muted = false; voicePlay(["rechtsaf"])'); } catch (e) { /* app nog niet klaar */ } };
+  const p = w.eval('voice.loading');
+  if (p && p.then) p.then(go); else go();
+});
 $('play').addEventListener('click', () => {
   if (!st.nav) return;
+  voiceSync();
   if (st.along >= st.nav.total - 1) st.along = 0;
   setPlaying(!st.playing);
   st.lastEmit = 0;
