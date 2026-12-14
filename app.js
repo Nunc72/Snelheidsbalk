@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '428';
+const VERSION = '429';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10646,8 +10646,18 @@ $('langlist').addEventListener('click', e => {
 // Spraak stond al aan: bij de eerste tik klaarzetten (iOS)
 document.addEventListener('pointerdown', () => { if (voice.on) syncVoice(); }, { once: true });
 // iOS zet het geluid stil na een oproep, Siri of de app op de achtergrond: bij elke tik en bij terugkomen weer wekken
-document.addEventListener('touchend', () => { if (voice.on && voice.ac && voice.ac.state !== 'running') voiceWake(); }, true);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && voice.on && voice.ac) voiceWake(); });
+// Na het scherm op slot zegt iOS soms "running" terwijl er niks meer uit komt: dan bij de eerste tik daarna een
+// verse klankkast (zie voiceFresh), niet alleen wekken
+document.addEventListener('touchend', () => {
+  if (!voice.on || !voice.ac) return;
+  if (voice.stale) { voice.stale = false; voiceFresh(); } else if (voice.ac.state !== 'running') voiceWake();
+}, true);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { voice.stale = true; return; }
+  if (voice.on && voice.ac) voiceWake();
+  // Tijdens het navigeren: even laten weten dat je moet tikken om de stem terug te krijgen
+  if (voice.on && voice.stale && state.nav) toast('Tik op het scherm voor de stem', 4000);
+});
 $('voicemenu').setAttribute('aria-checked', String(voice.on));
 syncVoicePick();
 
