@@ -597,5 +597,6 @@
  "opent om {0} uur {1}": "abre às {0} {1}",
  "opent morgen om {0} uur {1}": "abre amanhã às {0} {1}",
  "opent {0} om {1} uur {2}": "abre {0} às {1} {2}",
- "tot {0}": "até às {0}"
+ "tot {0}": "até às {0}",
+ "Nog geen GPS-positie": "Ainda sem posição GPS"
 }

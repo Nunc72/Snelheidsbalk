@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '418';
+const VERSION = '419';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -784,17 +784,17 @@ markerEl.className = 'car marker dot';
 markerEl.innerHTML = '<span class="acc"></span><div><div></div></div>';
 const marker = new maplibregl.Marker({ element: markerEl, rotationAlignment: 'map' });
 // Een zacht, ademend kringetje rond je positie: zo groot als de GPS-nauwkeurigheid (de straal in meters,
-// omgerekend naar pixels op deze zoom en breedtegraad). Hooguit 300 px; kleiner dan 40 px tonen we 40 px,
+// omgerekend naar pixels op deze zoom en breedtegraad). Hooguit 300 px; kleiner dan 32 px tonen we 32 px,
 // zodat hij om de parel heen blijft.
 function syncAcc() {
   const el = markerEl.firstElementChild;
   if (!state.fix || !state.fix.acc) { el.hidden = true; return; }
   const mpp = 40075016.686 * Math.cos(state.fix.lat * Math.PI / 180) / (512 * 2 ** map.getZoom());
   el.hidden = false;
-  const d = Math.round(Math.min(300, Math.max(40, 2 * state.fix.acc / mpp)));
+  const d = Math.round(Math.min(300, Math.max(32, 2 * state.fix.acc / mpp)));
   el.style.setProperty('--d', d + 'px');
-  // Bij het uitademen krimpt hij tot de maat van de parel (25 px)
-  el.style.setProperty('--s', (25 / d).toFixed(3));
+  // Bij het uitademen krimpt hij tot de maat van de parel (18 px)
+  el.style.setProperty('--s', (18 / d).toFixed(3));
   markerEl.classList.toggle('night', mapDark());
 }
 map.on('zoom', () => { if (markerOn) syncAcc(); });
@@ -6230,6 +6230,12 @@ $('qok').addEventListener('click', () => {
 });
 // De kaart blijft staan zoals hij stond (ook ingezoomd); de hele route zie je door zelf uit te zoomen
 $('pedit').addEventListener('click', e => { e.stopPropagation(); ms.keep = true; openMapSearch('edit', 'overview'); });
+// Op het overzicht: naar je positie, zonder het overzicht te verlaten
+$('pme').addEventListener('click', e => {
+  e.stopPropagation();
+  if (!state.fix) { toast('Nog geen GPS-positie'); return; }
+  map.easeTo({ center: [state.fix.lon, state.fix.lat], zoom: Math.max(map.getZoom(), 15), padding: planPadding(), bearing: 0, pitch: 0, duration: 600 });
+});
 $('msback').addEventListener('click', msBack);
 $('msadd').addEventListener('click', msAdd);
 $('msok').addEventListener('click', msOk);

@@ -74,8 +74,8 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 /* Als kaartmarker: MapLibre zet hem op zijn plek, vanuit de linkerbovenhoek */
 .car.marker { position: absolute; top: 0; left: 0; }
 /* Zonder navigatie: een blauwe stip met witte rand, zonder pijl */
-.car.dot { width: 28px; height: 28px; }
-.car.dot > div { width: 25px; height: 25px; transform: none !important; }
+.car.dot { width: 24px; height: 24px; }
+.car.dot > div { width: 18px; height: 18px; transform: none !important; }
 .car.dot > div > div { display: none; }
 /* Je positie zonder navigatie: een doorschijnende blauwe druppel, zodat je een punt eronder (bijv. je bestemming) ziet */
 .car.marker { z-index: 50; }
@@ -83,17 +83,17 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .car .acc { display: none; }
 .car.marker.dot .acc { display: block; position: absolute; left: 50%; top: 50%; width: var(--d, 40px); height: var(--d, 40px);
   margin: calc(var(--d, 40px) / -2) 0 0 calc(var(--d, 40px) / -2); border-radius: 50%; pointer-events: none;
-  background: rgba(31,111,224,.12); box-shadow: inset 0 0 0 1px rgba(31,111,224,.28); animation: accbreath 3s ease-in-out infinite; }
-.car.marker.dot.night .acc { background: rgba(61,139,255,.3); box-shadow: inset 0 0 0 1.5px rgba(61,139,255,.6); }
+  background: rgba(31,111,224,.2); box-shadow: inset 0 0 0 1.5px rgba(31,111,224,.5); animation: accbreath 3s ease-in-out infinite; }
+.car.marker.dot.night .acc { background: rgba(94,160,255,.38); box-shadow: inset 0 0 0 1.5px rgba(94,160,255,.75); }
 .car.marker.dot .acc[hidden] { display: none; }
 .car.marker.dot > div { position: relative; }
 @keyframes accbreath { 0%, 100% { transform: scale(var(--s, .6)); opacity: .7; } 50% { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .car.marker.dot .acc { animation: none; } }
-/* Je positie (even groot als de eindstip met zijn witte rand, 25 px): een waterdruppel van bovenaf, zonder kleur. Doorzichtig (de kaart schijnt erdoor),
+/* Je positie (even groot als de groene stip binnen zijn witte rand, 18 px): een waterdruppel van bovenaf, zonder kleur. Doorzichtig (de kaart schijnt erdoor),
    een zilveren rand, glimlicht linksboven en het doorvallende licht rechtsonder; een zachte schaduw eronder */
 .car.dot { background: none; box-shadow: none !important; }
 .car.dot > div, .msdot.k-here, .tme:not(.from) {
-  width: 25px; height: 25px; border: 0; border-radius: 50%;
+  width: 18px; height: 18px; border: 0; border-radius: 50%;
   background: radial-gradient(circle at 32% 27%, #fff 0, #fff 9%, rgba(255,255,255,.7) 16%, rgba(255,255,255,0) 30%),
     radial-gradient(circle at 64% 74%, rgba(255,255,255,.75) 0, rgba(255,255,255,0) 24%),
     radial-gradient(circle at 50% 50%, rgba(255,255,255,0) 0, rgba(255,255,255,.04) 48%, rgba(99,99,102,.3) 78%, rgba(99,99,102,.65) 100%);
