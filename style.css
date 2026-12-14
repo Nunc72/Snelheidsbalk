@@ -84,10 +84,10 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .car.marker.dot .acc { display: block; position: absolute; left: 50%; top: 50%; width: var(--d, 40px); height: var(--d, 40px);
   margin: calc(var(--d, 40px) / -2) 0 0 calc(var(--d, 40px) / -2); border-radius: 50%; pointer-events: none;
   background: rgba(31,111,224,.12); box-shadow: inset 0 0 0 1px rgba(31,111,224,.28); animation: accbreath 3s ease-in-out infinite; }
-.car.marker.dot.night .acc { background: rgba(61,139,255,.16); box-shadow: inset 0 0 0 1px rgba(61,139,255,.34); }
+.car.marker.dot.night .acc { background: rgba(61,139,255,.3); box-shadow: inset 0 0 0 1.5px rgba(61,139,255,.6); }
 .car.marker.dot .acc[hidden] { display: none; }
 .car.marker.dot > div { position: relative; }
-@keyframes accbreath { 0%, 100% { transform: scale(.88); opacity: .75; } 50% { transform: scale(1); opacity: 1; } }
+@keyframes accbreath { 0%, 100% { transform: scale(var(--s, .6)); opacity: .7; } 50% { transform: scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .car.marker.dot .acc { animation: none; } }
 /* Je positie (even groot als de eindstip met zijn witte rand, 25 px): een waterdruppel van bovenaf, zonder kleur. Doorzichtig (de kaart schijnt erdoor),
    een zilveren rand, glimlicht linksboven en het doorvallende licht rechtsonder; een zachte schaduw eronder */
