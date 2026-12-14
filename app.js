@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '426';
+const VERSION = '427';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8898,11 +8898,13 @@ const BIKE_PATHS = { bicycle_type: 'Mountain', ...OPEN_GATES }, BIKE_PATHS_SPEED
 // tussenstops. Drie vragen aan de routedienst, hoeveel stukjes het ook zijn: de looproute, waar fietsen mag
 // (zie walkBikeTime), en alle omwegen in één keer (zie bikeAlongWalk). De gratis routedienst geeft ongeveer één
 // antwoord per seconde, dus dat scheelt. Verder dan 15 km: meteen de gewone fietsroute.
-const WALK_BIKE = { walkBike: true, shortest: true }, WALK_BIKE_COST = { step_penalty: 30, elevator_penalty: 900, shortest: true },
+// Niet de allerkortste looproute: die pakt elk voetpaadje en kadepad dat een paar meter scheelt (de kade van het
+// Entrepotdok in plaats van de Plantage Doklaan); de gewone looproute houdt meer de straat aan.
+const WALK_BIKE = { walkBike: true }, WALK_BIKE_COST = { step_penalty: 30, elevator_penalty: 900 },
   WALK_KMH = 5, BIKE_KMH = 15, WALK_BIKE_STOP = 15, WALK_SHORTEST = { shortest: true }, WALK_BIKE_MAX = 15000,
-  // Om de zoveel meter kijken; een fietsweg binnen 15 m in je rijrichting telt (de weg naast de stoep,
-  // het fietspad aan de overkant)
-  WALK_STEP = 20, WALK_NEAR = 15, SAND = ['dirt', 'gravel', 'path', 'impassable'],
+  // Om de zoveel meter kijken; een fietsweg binnen 30 m in je rijrichting telt (de weg naast de stoep,
+  // het fietspad aan de overkant van de Sarphatistraat). De Kalverstraat: het Rokin ligt 60 m verder.
+  WALK_STEP = 20, WALK_NEAR = 30, SAND = ['dirt', 'gravel', 'path', 'impassable'],
   // Een omweg begint en eindigt 30 m voor en na het stukje (stukjes dichter bij elkaar: één omweg), en moet
   // minstens 30 seconden schelen; meer dan 80 m lopen (samen, met minder dan 120 m fietsen ertussen) altijd om
   DETOUR_PAD = 30, DETOURS = 10, DETOUR_GAIN = 30, DETOUR_JOIN = 120, WALK_PART_MAX = 80;
@@ -9000,11 +9002,21 @@ async function bikeAlongWalk(pts, w) {
     return { lat, lon, ...(dist(p0, p1) > 5 && { heading: Math.round(bearing(p0, p1)), tolerance: 60 }), ...(end && {}) };
   };
   const locs = spans.flatMap(sp => [pointAt(sp.li, sp.b), pointAt(sp.li, sp.e)]);
-  const [bike] = await fetchRoutes(locs.map(p => ({ lat: p.lat, lon: p.lon, through: false, ...(p.heading != null && { heading: p.heading, tolerance: p.tolerance }) })), 0, 'bicycle').catch(() => []);
-  if (!bike || !bike.trip || bike.trip.legs.length !== locs.length - 1) return w;
+  const ride = list => fetchRoutes(list.map(p => ({ lat: p.lat, lon: p.lon })), 0, 'bicycle').then(([r]) => r && r.trip).catch(() => null);
+  const bike = await ride(locs);
+  let rides;
+  if (bike && bike.legs.length === locs.length - 1) rides = spans.map((sp, i) => bike.legs[2 * i]);
+  else {
+    // Mislukt (één punt waar de fiets niet bij kan): nog één keer, nu zonder de etappes ertussen, met per
+    // stukje een eigen etappe; lukt een stukje niet, dan blijft dat lopen. Eén vraag extra, alleen dan.
+    const again = await Promise.all(spans.slice(0, 4).map((sp, i) => ride([locs[2 * i], locs[2 * i + 1]])));
+    rides = spans.map((sp, i) => (again[i] && again[i].legs[0]) || null);
+  }
   // Per stukje kiezen
   spans.forEach((sp, i) => {
-    const leg = bike.trip.legs[2 * i], len = leg.summary.length * 1000;
+    const leg = rides[i];
+    if (!leg) { sp.detour = null; return; }
+    const len = leg.summary.length * 1000;
     const badLen = sp.bad.reduce((x, [a, z]) => x + z - a, 0);
     const walkSec = ((sp.e - sp.b - badLen) / BIKE_KMH + badLen / WALK_KMH) * 3.6 + sp.bad.length * WALK_BIKE_STOP;
     const rideSec = len / BIKE_KMH * 3.6;
@@ -9141,16 +9153,20 @@ async function otherFerry(pts, routes) {
   return out;
 }
 
+// De looproute met omwegen (zie WALK_BIKE); null als dat niet lukt. seen: krijgt de kale looproute
+async function walkBikeRoute(pts, seen = () => {}) {
+  const [w0] = await fetchRoutes(pts, 0, 'bicycle', WALK_BIKE).catch(() => []);
+  seen(w0);
+  const w = w0 && w0.bikeOk ? await bikeAlongWalk(pts, w0).catch(() => w0) : null;
+  return w && !loops(w) ? w : null;
+}
 async function fetchWithShort(pts) {
   let walkFirst = null;
   // Fiets: eerst de looproute als fietsroute (zie WALK_BIKE); mag de fiets daar niet mee, dan de gewone fietsroute
   if (travelMode === 'bicycle') {
     const far = pts.slice(1).reduce((t, p, i) => t + dist(ll(pts[i]), ll(p)), 0) > WALK_BIKE_MAX;
-    const [w0] = far ? [] : await fetchRoutes(pts, 0, 'bicycle', WALK_BIKE).catch(() => []);
-    // Lukt de fietsroute niet, dan toch de looproute (zie hieronder)
-    walkFirst = w0;
-    const w = w0 && w0.bikeOk ? await bikeAlongWalk(pts, w0).catch(() => w0) : null;
-    if (w && !loops(w)) return distinctRoutes([w, ...await otherFerry(pts, [w]), ...await extraRoutes(pts, [w])]);
+    const w = far ? null : await walkBikeRoute(pts, w0 => { walkFirst = w0; });
+    if (w) return distinctRoutes([w, ...await otherFerry(pts, [w]), ...await extraRoutes(pts, [w])]);
   }
   // De sterk verkorte variant ook met alternatieven: die beginnen dan ook goed (bijv. via de
   // Wibautstraat), in plaats van allemaal met dezelfde omweg als de gewone route
@@ -9500,6 +9516,9 @@ async function reroute() {
       const list = distinctRoutes((await Promise.all(tries)).flat());
       if (!list.length) throw new Error('geen route');
       nav = preferred(list, r => r.time);
+    } else if (n.opts && n.opts.walkBike) {
+      // Fiets over de looproute: ook onderweg met de omwegen om voetgangersstraten (anders de hele Leidsestraat)
+      nav = await walkBikeRoute(pts) || (await fetchRoutes(pts, 0, 'bicycle'))[0];
     } else [nav] = await fetchRoutes(pts, 0, n.mode, n.opts);
     if (state.nav !== n) return;
     if (ahead.length) withVia(nav, ahead);
