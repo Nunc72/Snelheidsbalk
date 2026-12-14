@@ -43,7 +43,8 @@
 <body>
 <div class="frame" id="frame"><div class="phone" id="phone"><iframe id="app" title="Verlocidad" allow="geolocation; screen-wake-lock; autoplay"></iframe></div></div>
 <aside>
-  <h1>Routesimulator</h1>
+  <h1>Routesimulator <span id="simver" class="help"></span></h1>
+  <p id="newver" class="help" hidden><button id="reload">Nieuwe versie: herladen</button></p>
   <p class="help">Plan in de telefoon een route (fiets of lopen) en tik op Start; druk dan op Afspelen. De stem staat aan zolang "Stem" is aangevinkt. Bij iets dat anders moet: Notitie.</p>
   <div class="card">
     <div class="row"><button id="here">Mijn positie: midden van de kaart</button></div>
@@ -87,7 +88,18 @@ const sayText = keys => keys.map(k => SAY[k] || (k.startsWith('rotonde-') ? 'rot
 
 // De app in het kader, met de simulator als GPS
 const start = new URLSearchParams(location.search).get('start');
-$('app').src = './?sim' + (start ? '=' + start : '');
+// Altijd de nieuwste app in het kader (anders bleef een open tabblad de oude versie draaien)
+$('app').src = './?sim' + (start ? '=' + start : '') + '&r=' + Date.now();
+// Welke versie draait er, en staat er al een nieuwere live? Elke 2 minuten index.html (klein) bekijken
+const appVer = () => { try { return w && w.eval('typeof VERSION !== "undefined" ? VERSION : null'); } catch (e) { return null; } };
+setInterval(async () => {
+  try {
+    const html = await (await fetch('./?r=' + Date.now(), { cache: 'no-store' })).text();
+    const live = (html.match(/app\.js\?v=(\d+)/) || [])[1], mine = appVer();
+    $('newver').hidden = !(live && mine && +live > +mine);
+  } catch (e) { /* offline */ }
+}, 120000);
+$('reload').addEventListener('click', () => location.reload());
 let w = null, sim = null;
 const st = { playing: false, nav: null, along: 0, last: 0, lastEmit: 0, markers: [] };
 
@@ -101,6 +113,7 @@ addEventListener('resize', fit); fit();
 
 $('app').addEventListener('load', () => {
   w = $('app').contentWindow;
+  setTimeout(() => { const v = appVer(); $('simver').textContent = v ? 'v' + v : ''; }, 500);
   sim = w.__sim;
   if (!sim) return;
   sim.onSay = line => addSaid(line, true);

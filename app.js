@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '436';
+const VERSION = '437';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9506,6 +9506,8 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       const at = cum[m.begin_shape_index], d = Math.max(Math.abs(bendSigned(shape, cum, at, 30, 30)), Math.abs(bendSigned(shape, cum, at, 15, 15)));
       if (d < SILLY_MAX) m.quiet = true;
       else if (d < KEEP_MAX) m.type = m.type <= 10 ? 23 : 24;
+      // "Licht linksaf" waar je 55 graden of meer draait: gewoon linksaf (de stem zei "houd links aan" bij 70 graden)
+      else if (m.type === 9 || m.type === 16) m.type = m.type === 9 ? 10 : 15;
     }
     curveTurns(maneuvers, shape, cum, turnOf);
     // Even rechts en meteen scherp links (een brug over, naar de andere kant van de gracht): over 40 m gemeten
