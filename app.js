@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '417';
+const VERSION = '418';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8799,7 +8799,7 @@ function shownRoutes(routes) {
     // Lopen: de kortste voorop, tenzij hij meer dan 10% langzamer is (de routedienst rekent soms met
     // een omweg door het park even snel). Fietsen: minstens 100 m korter en hooguit 15% langzamer, dan de
     // kortste voorop (fiets aan de hand vanaf het Oosterpark: 1 km in plaats van 1,8 km om).
-    // Fietsen met af en toe een stukje lopen (zie WALK_BIKE): voorop tot 10% langzamer
+    // Fietsen met af en toe een stukje lopen (zie WALK_BIKE): voorop tot 15% langzamer
     const cut = travelMode === 'bicycle' && most(routes.filter(r => r.shortcut), r => r.time);
     const first = cut && cut.time <= fast.time * (1 + WALK_BIKE_SLOWER) ? cut
       : short !== fast && short.total <= fast.total - 100 ? (short.time <= fast.time * 1.15 ? short : fast)
@@ -8872,11 +8872,11 @@ const BIKE_PATHS = { bicycle_type: 'Mountain' }, BIKE_PATHS_SPEED = 16 / 18;
 // fietsen mag), en waar dat niet mag loop je even met de fiets aan de hand (een voetpad, de stoep, een trapje
 // zoals bij de Oliphantsbrug). Dus naast de fietsroute ook de looproute, met de tijd als fiets: lopen met de
 // fiets 5 km/u, de rest 15 km/u, plus 15 seconden op- en afstappen per loopstuk. Die doet mee als hij
-// hooguit 10% langzamer is dan gewoon fietsen; anders fiets je om (de Leidsestraat: daar mag je niet fietsen,
+// hooguit 15% langzamer is dan gewoon fietsen; anders fiets je om (de Leidsestraat: daar mag je niet fietsen,
 // dat is te lang lopen). Licht en snel: twee vragen tegelijk aan de routedienst (fiets en lopen) en daarna één
 // keer de looproute nalopen (zie walkBikeTime). Trappen kosten bij lopen weinig, net als in het echt.
 const WALK_BIKE = { walkBike: true, shortest: true }, WALK_BIKE_COST = { step_penalty: 30, elevator_penalty: 900, shortest: true },
-  WALK_KMH = 5, BIKE_KMH = 15, WALK_BIKE_SLOWER = 0.1, WALK_BIKE_STOP = 15, WALK_SHORTEST = { shortest: true };
+  WALK_KMH = 5, BIKE_KMH = 15, WALK_BIKE_SLOWER = 0.15, WALK_BIKE_STOP = 15, WALK_SHORTEST = { shortest: true };
 async function walkBikeTime(trip) {
   let walk = 0, all = 0, off = 0;
   const parts = [];
@@ -8941,6 +8941,67 @@ function quietWalk(n) {
     if (part && !(m.type >= 4 && m.type <= 6) && (part[1] - part[0] < 200 || bendAt(n.shape, n.cum, at) < 60)) m.quiet = true;
   }
 }
+// Stukken (fietsen of lopen) achter elkaar als één fietsroute, de loopstukken met looptijd
+function joinParts(parts, pts) {
+  const shape = [], maneuvers = [], joins = [], walks = [];
+  let time = 0, length = 0, at = 0;
+  const list = parts.filter(([n]) => n);
+  list.forEach(([n, walk], k) => {
+    const off = shape.length ? shape.length - 1 : 0;
+    shape.push(...(shape.length ? n.shape.slice(1) : n.shape));
+    const last = k === list.length - 1;
+    for (const m of n.maneuvers) {
+      // Tussen de stukken: geen "bestemming", en geen nieuw vertrek
+      if (!last && m.type >= 4 && m.type <= 6) continue;
+      if (off && m.type >= 1 && m.type <= 3) continue;
+      const t = walk ? m.length / WALK_KMH * 3600 : m.time;
+      maneuvers.push({ ...m, time: t, begin_shape_index: m.begin_shape_index + off, end_shape_index: m.end_shape_index + off });
+    }
+    if (off) joins.push({ idx: off, dep: n.maneuvers.find(m => m.type >= 1 && m.type <= 3) });
+    if (walk) walks.push([at, at + n.total]);
+    at += n.total;
+    time += walk ? n.total / 1000 / WALK_KMH * 3600 : n.time;
+    length += n.total / 1000;
+  });
+  const trip = { legs: [{ shape: encodePolyline6(shape), maneuvers, summary: { time, length } }], summary: { time, length } };
+  const n = Object.assign(navFromTrip(trip, 'bicycle', pts.slice(1)), { walk: walks.reduce((t, [x, y]) => t + y - x, 0) });
+  // Waar twee stukken aansluiten viel het vertrek weg; gaat de weg daar echt de hoek om, dan een afslag
+  for (const { idx, dep } of joins) {
+    const d = bendSigned(n.shape, n.cum, n.cum[idx]);
+    if (Math.abs(d) < BEND_MIN) continue;
+    const type = d > 0 ? (d > 135 ? 11 : 10) : (d < -135 ? 14 : 15);
+    n.maneuvers.push({ type, begin_shape_index: idx, end_shape_index: idx, length: 0, time: 0, instruction: '',
+      ...(dep && dep.street_names && { street_names: dep.street_names }) });
+  }
+  n.maneuvers.sort((x, y) => x.begin_shape_index - y.begin_shape_index);
+  // Het laatste stukje lopen naar de bestemming telt hier wel mee: dat is het hele punt
+  n.walkParts = walks;
+  quietWalk(n);
+  return n;
+}
+// Een kort loopstuk onderweg (een trapje, een brug: de Oliphantsbrug vanaf Artis), terwijl de looproute verderop
+// ook nog een lang stuk loopt (de Dapperstraat als markt): alleen dat korte stuk lopen (hooguit 80 m, niet aan begin
+// of eind), de rest fietsen zoals de routedienst wil. Hooguit twee loopstukken; alleen als de looproute er zo een
+// heeft, en dan alle stukken tegelijk gevraagd. Met op- en afstappen; hooguit 15% langzamer (zie shownRoutes).
+const SHORTCUT_MAX = 80, SHORTCUT_EDGE = 40;
+async function shortcuts(pts, base, bikes) {
+  if (pts.length !== 2 || !base || !base.walkParts || !bikes.length) return [];
+  const best = bikes.reduce((a, b) => (b.time < a.time ? b : a), bikes[0]);
+  const cuts = base.walkParts.filter(([a, z]) => z - a <= SHORTCUT_MAX && a >= SHORTCUT_EDGE && z <= base.total - SHORTCUT_EDGE).slice(0, 2);
+  if (!cuts.length) return [];
+  const at = d => { const [lon, lat] = shapeAt(base.shape, base.cum, d); return { lat, lon }; };
+  // Net voor en na het loopstuk: daar kan de fiets nog
+  const stops = [pts[0], ...cuts.flatMap(([a, z]) => [at(a - 10), at(z + 10)]), pts[1]];
+  try {
+    const navs = await Promise.all(stops.slice(1).map((q, i) => (i % 2
+      ? fetchRoutes([stops[i], q], 0, 'pedestrian', WALK_SHORTEST) : fetchRoutes([stops[i], q], 0, 'bicycle')).then(([r]) => r)));
+    const n = joinParts(navs.map((r, i) => [r, i % 2 === 1]), pts);
+    n.time += cuts.length * WALK_BIKE_STOP;
+    if (loops(n) || n.time > best.time * (1 + WALK_BIKE_SLOWER)) return [];
+    n.shortcut = true;
+    return [n];
+  } catch (e) { return []; }
+}
 // Een pont met lang wachten (het Oostveer: om de 20 minuten): de routedienst kent het wachten niet en geeft
 // dan geen route met een andere pont als alternatief (Oosterpark–Asterweg: nooit de Buiksloterwegpont achter
 // Centraal). Kost de snelste route bij een pont minstens 5 minuten wachten, dan een vraag zonder die pont
@@ -8975,13 +9036,16 @@ async function fetchWithShort(pts) {
     ...(travelMode === 'pedestrian' ? [fetchRoutes(pts, 0, 'pedestrian', WALK_SHORTEST).catch(() => [])] : [])]);
   const flat = short.flat();
   if (travelMode === 'bicycle') {
-    // De looproute met fiets aan de hand: alleen als hij hooguit 10% langzamer is dan de snelste fietsroute
+    // De looproute met fiets aan de hand: alleen als hij hooguit 15% langzamer is dan de snelste fietsroute
     // (met een loopstuk voorop, zie shownRoutes)
     const fast = Math.min(...routes.map(r => r.time));
-    for (const r of flat.splice(0)) {
+    const walks = flat.splice(0);
+    for (const r of walks) {
       r.time += r.walkParts.length * WALK_BIKE_STOP;
       if (r.time <= fast * (1 + WALK_BIKE_SLOWER) && !loops(r)) { if (r.walk) r.shortcut = true; flat.push(r); }
     }
+    // Te langzaam als looproute: dan misschien wel met alleen het korte loopstuk
+    if (walks[0] && !flat.includes(walks[0])) flat.push(...await shortcuts(pts, walks[0], routes));
   }
   flat.push(...await otherFerry(pts, [...routes, ...flat]));
   let all = distinctRoutes([...routes, ...flat]);
