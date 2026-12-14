@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '432';
+const VERSION = '433';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9259,7 +9259,7 @@ async function walkBikeRoute(pts, seen = () => {}) {
 // route nog één keer als fietser over de kaart gelegd (trace_route): dan rijd je op de weg of het fietspad in
 // jouw richting, met de afslagen van de weg zelf ("rechtsaf de Mauritskade op", "linksaf de Zeeburgerdijk").
 // Wijkt het te veel af (een stuk waar de fiets niet mag, een rondje om), dan de looproute zoals hij was.
-const TRACE_MORE = 1.15, TRACE_END = 40, TRACE_MIN = 40;
+const TRACE_MORE = 1.15, TRACE_END = 40, TRACE_MIN = 100;
 // Rondjes eruit: komt de lijn binnen 150 m terug op een plek waar hij al was (bij het vertrek drie keer om een
 // blokje van 30 m, als de routedienst niet weet aan welke kant je staat), dan dat stuk weg. De afslagen erin
 // ook, behalve vertrek en aankomst.
@@ -9286,113 +9286,157 @@ function unloop(shape, mans) {
 }
 async function bikeTrace(pts, w) {
   const walks = (w.walkParts || []).filter(([a, z]) => z - a >= 10);
-  // Stukken: fietsen (opnieuw over de kaart) en lopen (zoals het was); per etappe, een loopstuk telt niet over de
-  // grens van een etappe heen
+  // De grenzen van de etappes (tussenstops), als afstand en als punt van de looproute
+  const legEnd = w.legs.slice(0, -1).map(l => l.end);
+  const isEnd = d => legEnd.some(x => Math.abs(x - d) < 0.5);
+  // Stukken over de hele route: fietsen (opnieuw over de kaart) en lopen (zoals het was). Een fietsstuk loopt over
+  // tussenstops heen (één vraag aan de routedienst, die er maar één per seconde doet: een rondrit met zes stops
+  // kostte in stukken per etappe 16 seconden)
   const pieces = [];
-  w.legs.forEach((l, li) => {
-    let at = l.begin;
-    for (const [a, z] of walks) {
-      if (z <= l.begin || a >= l.end) continue;
-      const x = Math.max(a, l.begin), y = Math.min(z, l.end);
-      if (x > at) pieces.push({ li, a: at, z: x });
-      pieces.push({ li, a: x, z: y, walk: true });
-      at = y;
-    }
-    if (l.end > at) pieces.push({ li, a: at, z: l.end });
-  });
-  // Een heel kort fietsstukje tussen twee loopstukken: zoals het was
+  let at = 0;
+  for (const [a, z] of walks) {
+    if (a > at) pieces.push({ a: at, z: a });
+    pieces.push({ a, z, walk: true });
+    at = z;
+  }
+  if (w.total > at) pieces.push({ a: at, z: w.total });
+  // Een kort fietsstukje (een brug tussen twee loopstukken): zoals het was
   for (const pc of pieces) if (!pc.walk && pc.z - pc.a < TRACE_MIN) pc.raw = true;
+  // Het stuk looproute van a tot z, met de grenzen van de etappes erin
   const cut = (a, z) => {
-    const out = [shapeAt(w.shape, w.cum, a)];
-    for (let i = 0; i < w.shape.length; i++) if (w.cum[i] > a + 0.5 && w.cum[i] < z - 0.5) out.push(w.shape[i]);
-    out.push(shapeAt(w.shape, w.cum, z));
-    return out;
+    // Een tussenstop staat soms een paar keer achter elkaar in de looproute: één keer (anders zag de routedienst
+    // zeven stops in plaats van twee)
+    const out = [shapeAt(w.shape, w.cum, a)], ends = [], seen = new Set();
+    for (let i = 0; i < w.shape.length; i++) if (w.cum[i] > a + 0.5 && w.cum[i] < z - 0.5) {
+      const end = legEnd.find(x => Math.abs(x - w.cum[i]) < 0.5);
+      if (dist(out.at(-1), w.shape[i]) < 0.5) { if (end != null && !seen.has(end)) { seen.add(end); ends.push(out.length - 1); } continue; }
+      out.push(w.shape[i]);
+      if (end != null && !seen.has(end)) { seen.add(end); ends.push(out.length - 1); }
+    }
+    const last = shapeAt(w.shape, w.cum, z);
+    if (dist(out.at(-1), last) >= 0.5 || out.length < 2) out.push(last);
+    return { line: out, ends };
   };
-  const trace = line => fetch(`${VALHALLA}/trace_route`, { method: 'POST', signal: AbortSignal.timeout && AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ shape: line.map(([lon, lat]) => ({ lat: +lat.toFixed(6), lon: +lon.toFixed(6) })), costing: 'bicycle', shape_match: 'map_snap',
-      costing_options: { bicycle: OPEN_GATES }, directions_options: { units: 'kilometers', language: VALHALLA_LANG } }) })
+  const trace = ({ line, ends }) => fetch(`${VALHALLA}/trace_route`, { method: 'POST', signal: AbortSignal.timeout && AbortSignal.timeout(20000), headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shape: line.map(([lon, lat], i) => ({ lat: +lat.toFixed(6), lon: +lon.toFixed(6), ...((i === 0 || i === line.length - 1 || ends.includes(i)) && { type: 'break' }) })),
+      costing: 'bicycle', shape_match: 'map_snap', costing_options: { bicycle: OPEN_GATES }, directions_options: { units: 'kilometers', language: VALHALLA_LANG } }) })
     .then(x => (x.ok ? x.json() : null)).catch(() => null);
+  const SKIP = 30;
+  let any = false;
   // Per fietsstuk opnieuw over de kaart. Stopt het halverwege (een stuk dat de kaart niet als fietsweg kent: de
   // Sint Antoniesbreestraat), dan tot daar, 30 m zoals het was, en vanaf daar verder
-  const SKIP = 30, out = [];
-  let any = false;
-  for (const pc of pieces) {
-    if (pc.walk || pc.raw) { out.push(pc); continue; }
+  const one = async pc => {
+    if (pc.walk || pc.raw) return [pc];
+    const out = [];
     let a = pc.a;
     for (let k = 0; k < 6 && pc.z - a >= TRACE_MIN; k++) {
-      const line = cut(a, pc.z);
-      // Druk bij de routedienst: na een seconde nog één keer
-      let r = await trace(line);
-      if (!r) r = await new Promise(ok => setTimeout(ok, 1000)).then(() => trace(line));
-      const leg = r && r.trip && r.trip.legs.length === 1 && r.trip.legs[0], sh = leg && decodePolyline6(leg.shape);
-      const skip = () => { const z = Math.min(pc.z, a + SKIP); out.push({ li: pc.li, a, z, raw: true }); a = z; };
+      const c = cut(a, pc.z);
+      let r = await trace(c);
+      if (!r) r = await new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(() => trace(c));
+      const legs = r && r.trip && r.trip.legs;
+      const skip = () => { const z = Math.min(pc.z, a + SKIP); out.push({ a, z, raw: true }); a = z; };
+      if (!legs || !legs.length) { skip(); continue; }
+      let parts = legs.map(l => unloop(decodePolyline6(l.shape), l.maneuvers));
       // Het begin van de route mag wat verder liggen (je staat aan de overkant)
-      if (!sh || dist(sh[0], line[0]) > (a === 0 ? 60 : TRACE_END)) { skip(); continue; }
+      if (dist(parts[0].shape[0], c.line[0]) > (a === 0 ? 60 : TRACE_END)) { skip(); continue; }
       let e = pc.z;
-      if (dist(sh.at(-1), line.at(-1)) > TRACE_END) {
-        // Waar langs de looproute het ophield
+      if (legs.length !== c.ends.length + 1 || dist(parts.at(-1).shape.at(-1), c.line.at(-1)) > TRACE_END) {
+        // Waar langs de looproute het ophield. Een stop op een voetpad (in het Vondelpark) legt de routedienst op
+        // het fietspad ervoor, met een etappe van 0 m erachter: dan de etappes tot die stop
         let best = null;
-        for (let i = 0; i < w.shape.length - 1; i++) {
-          if (w.cum[i + 1] < a || w.cum[i] > pc.z) continue;
-          const q = projectOnSegment(sh.at(-1), w.shape[i], w.shape[i + 1]);
-          if (q.d < 15 && (!best || q.d < best.d)) best = { d: q.d, at: w.cum[i] + dist(w.shape[i], q.pt) };
+        for (let t = 0; t < 3; t++) {
+          const last = parts.at(-1).shape.at(-1);
+          best = null;
+          for (let i = 0; i < w.shape.length - 1; i++) {
+            if (w.cum[i + 1] < a || w.cum[i] > pc.z) continue;
+            const q = projectOnSegment(last, w.shape[i], w.shape[i + 1]);
+            if (q.d < 40 && (!best || q.d < best.d)) best = { d: q.d, at: w.cum[i] + dist(w.shape[i], q.pt) };
+          }
+          if (!best) break;
+          const n = legEnd.filter(x => x > a + 0.5 && x < best.at - 0.5).length;
+          if (parts.length > n + 1) { parts = parts.slice(0, n + 1); continue; }
+          if (parts.length < n + 1) best = null;
+          break;
         }
         if (!best || best.at - a < 20) { skip(); continue; }
         e = best.at;
       }
-      if (leg.summary.length * 1000 > (e - a) * TRACE_MORE + 60) { skip(); continue; }
-      const u = unloop(sh, leg.maneuvers);
-      out.push({ li: pc.li, a, z: e, leg: { ...leg, maneuvers: u.mans }, shape: u.shape });
+      const len = parts.reduce((t, p) => t + p.shape.reduce((x, q, i) => x + (i ? dist(p.shape[i - 1], q) : 0), 0), 0);
+      if (len > (e - a) * TRACE_MORE + 60) { skip(); continue; }
+      out.push({ a, z: e, parts });
       any = true;
       a = e;
       if (e < pc.z) skip();
     }
-    if (pc.z - a > 0.5) out.push({ li: pc.li, a, z: pc.z, raw: true });
-  }
-  pieces.length = 0;
-  pieces.push(...out);
+    if (pc.z - a > 0.5) out.push({ a, z: pc.z, raw: true });
+    return out;
+  };
+  // Drie tegelijk
+  const done = new Array(pieces.length);
+  let next = 0;
+  await Promise.all([0, 1, 2].map(async () => { while (next < pieces.length) { const k = next++; done[k] = await one(pieces[k]); } }));
+  const list = done.flat();
   if (!any) return null;
-  // Aan elkaar: per etappe de stukken achter elkaar
-  const legs = [], joins = [], walkIdx = [];
-  let off = 0;
-  w.legs.forEach((l, li) => {
-    const mine = pieces.filter(pc => pc.li === li), out = [], mans = [];
-    mine.forEach((pc, k) => {
-      const first = k === 0, last = k === mine.length - 1, o = out.length ? out.length - 1 : 0;
-      if (pc.leg) {
-        for (const m of pc.leg.maneuvers) {
-          if (!last && m.type >= 4 && m.type <= 6) continue;
-          if (!first && m.type >= 1 && m.type <= 3) continue;
-          mans.push({ ...m, begin_shape_index: m.begin_shape_index + o, end_shape_index: m.end_shape_index + o });
+  // Aan elkaar: één lijn met de afslagen, en waar de etappes ophouden
+  const out = [], mans = [], bounds = [], joins = [], walkIdx = [];
+  const isDep = m => m.type >= 1 && m.type <= 3, isArr = m => m.type >= 4 && m.type <= 6;
+  list.forEach((pc, k) => {
+    const o = out.length ? out.length - 1 : 0, startsLeg = pc.a < 0.5 || isEnd(pc.a), endsLeg = pc.z > w.total - 0.5 || isEnd(pc.z);
+    if (k) joins.push(o);
+    if (pc.parts) {
+      let q = o;
+      pc.parts.forEach((p, j) => {
+        for (const m of p.mans) {
+          if (isDep(m) && j === 0 && !startsLeg) continue;
+          if (isArr(m) && j === pc.parts.length - 1 && !endsLeg) continue;
+          mans.push({ ...m, begin_shape_index: m.begin_shape_index + q, end_shape_index: m.end_shape_index + q });
         }
-        out.push(...(out.length ? pc.shape.slice(1) : pc.shape));
-      } else {
-        const seg = cut(pc.a, pc.z);
-        // De afslagen van de looproute op dit stuk (zonder vertrek/aankomst in het midden)
-        for (const m of w.maneuvers) {
-          const c = w.cum[m.begin_shape_index];
-          if (!(c >= pc.a - 0.5 && (c < pc.z || (last && c <= pc.z + 0.5)))) continue;
-          if (!first && m.type >= 1 && m.type <= 3) continue;
-          if (!last && m.type >= 4 && m.type <= 6) continue;
-          let q = 0;
-          while (q < seg.length - 1 && dist(seg[q], w.shape[m.begin_shape_index]) > 0.5 && q < seg.length - 1) q++;
-          const i = q < seg.length - 1 ? q : Math.max(0, seg.length - 1 - (c < pc.z ? 1 : 0));
-          mans.push({ ...m, begin_shape_index: i + o, end_shape_index: i + o });
-        }
-        if (pc.walk) walkIdx.push([off + o, off + o + seg.length - 1]);
-        out.push(...(out.length ? seg.slice(1) : seg));
+        out.push(...(out.length ? p.shape.slice(1) : p.shape));
+        q = out.length - 1;
+        if (j < pc.parts.length - 1) bounds.push(q);
+      });
+    } else {
+      const { line, ends } = cut(pc.a, pc.z);
+      // De afslagen van de looproute op dit stuk
+      for (const m of w.maneuvers) {
+        const c = w.cum[m.begin_shape_index];
+        if (c < pc.a - 0.5 || c > pc.z + 0.5) continue;
+        if (isDep(m) && !(Math.abs(c - pc.a) < 0.5 ? startsLeg : isEnd(c))) continue;
+        if (isArr(m) && !(Math.abs(c - pc.z) < 0.5 ? endsLeg : isEnd(c))) continue;
+        if (!isDep(m) && !isArr(m) && (c >= pc.z - 0.5 || c < pc.a - 0.5)) continue;
+        let i = 0;
+        while (i < line.length - 1 && dist(line[i], w.shape[m.begin_shape_index]) > 0.5) i++;
+        if (Math.abs(c - pc.z) < 0.5) i = line.length - 1;
+        mans.push({ ...m, begin_shape_index: i + o, end_shape_index: i + o });
       }
-      if (!first) joins.push(off + o);
-    });
-    mans.sort((x, y) => x.begin_shape_index - y.begin_shape_index);
-    const length = out.reduce((t, p, i) => t + (i ? dist(out[i - 1], p) : 0), 0) / 1000;
-    legs.push({ shape: encodePolyline6(out), maneuvers: mans, summary: { time: l.time * length * 1000 / ((l.end - l.begin) || 1), length } });
-    off += out.length - 1;
+      if (pc.walk) walkIdx.push([o, o + line.length - 1]);
+      for (const i of ends) bounds.push(o + i);
+      out.push(...(out.length ? line.slice(1) : line));
+    }
+    if (endsLeg && k < list.length - 1) bounds.push(out.length - 1);
+  });
+  bounds.sort((x, y) => x - y);
+  if (bounds.length !== w.legs.length - 1) return null;
+  // Terug in etappes
+  const legs = [];
+  let b0 = 0;
+  [...bounds, out.length - 1].forEach((b1, li) => {
+    const shape = out.slice(b0, b1 + 1);
+    const ms = mans.filter(m => m.begin_shape_index >= b0 && (m.begin_shape_index < b1 || (m.begin_shape_index === b1 && (isArr(m) || li === w.legs.length - 1))))
+      .filter(m => !(isDep(m) && m.begin_shape_index !== b0) && !(isArr(m) && li > 0 && m.begin_shape_index === b0))
+      .map(m => ({ ...m, begin_shape_index: m.begin_shape_index - b0, end_shape_index: Math.min(b1, m.end_shape_index) - b0 }))
+      .sort((x, y) => x.begin_shape_index - y.begin_shape_index);
+    const length = shape.reduce((t, p, i) => t + (i ? dist(shape[i - 1], p) : 0), 0) / 1000, l = w.legs[li];
+    legs.push({ shape: encodePolyline6(shape), maneuvers: ms, summary: { time: l.time * length * 1000 / ((l.end - l.begin) || 1), length } });
+    b0 = b1;
   });
   const time = legs.reduce((x, l) => x + l.summary.time, 0), length = legs.reduce((x, l) => x + l.summary.length, 0);
   const n = navFromTrip({ legs, summary: { time, length } }, 'bicycle', w.legStops);
   if (n.total > w.total * TRACE_MORE + 80) return null;
+  // Elke etappe ongeveer even lang als de looproute (geen rondje om bij een tussenstop)
+  if (n.legs.some((l, k) => l.end - l.begin > (w.legs[k].end - w.legs[k].begin) * 1.3 + 80)) return null;
   // Waar een fietsstuk en een loopstuk aan elkaar zitten: gaat de weg daar de hoek om, dan een afslag
+  // (de indexen van out zijn ook die van n: navFromTrip zet de etappes weer achter elkaar)
   for (const at of joins) {
     const d = bendSigned(n.shape, n.cum, n.cum[at], 30, 30);
     if (Math.abs(d) < BEND_MIN || n.maneuvers.some(m => !m.quiet && Math.abs(n.cum[m.begin_shape_index] - n.cum[at]) < JOG_BIKE)) continue;
@@ -9646,9 +9690,14 @@ function detour(r, o) {
   return worst;
 }
 // Komt route r ergens terug waar hij al eerder (minstens een kilometer terug) was: een lus of keren
+// Per etappe: met tussenstops kom je wel vaker langs dezelfde plek (een rondrit die eindigt waar hij begon, terug
+// langs dezelfde straten na een stop); dat is geen lus. Anders viel een fietsrit met stops terug op de gewone
+// fietsroute.
 function loops(r) {
-  const ss = samples(r), seen = new Map();
+  const ss = samples(r), seen = new Map(), ends = (r.legs || []).map(l => l.end).filter(Boolean);
+  let leg = 0;
   for (let i = 0; i < ss.length; i++) {
+    if (ends.length > 1 && leg < ends.length - 1 && ss[i].a > ends[leg]) { while (leg < ends.length - 1 && ss[i].a > ends[leg]) leg++; seen.clear(); }
     const [x, y] = ss[i].p, cx = Math.round(x / (CELL * 1.6)), cy = Math.round(y / CELL);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if ((seen.get((cx + dx) + ',' + (cy + dy)) ?? Infinity) < i - 5) return true;
     const key = cx + ',' + cy;
@@ -9759,6 +9808,13 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       const right = wide > 0, big = Math.abs(wide);
       m.type = big < KEEP_MAX ? (right ? 23 : 24) : big > 150 ? (right ? 11 : 14) : (right ? 10 : 15);
       for (const o of maneuvers) if (o !== m && !o.quiet && ALL.has(o.type) && Math.abs(cum[o.begin_shape_index] - at) < JOG_BIKE) o.quiet = true;
+    }
+    // "Houd links aan" terwijl de weg over 60 m netto de andere kant op gaat (de Blauwbrug: even naar links, dan
+    // rechts de brug over): niks zeggen, de echte afslag komt zo
+    for (const m of maneuvers) {
+      if (m.quiet || ![23, 24].includes(m.type)) continue;
+      const b60 = bendSigned(shape, cum, cum[m.begin_shape_index], 60, 60);
+      if (Math.abs(b60) >= 10 && (b60 > 0) !== (m.type === 23)) m.quiet = true;
     }
     // Vlak voor de bestemming of een tussenstop (20 m) geen afslag meer: dan komt de aankomst
     for (const m of maneuvers) {
