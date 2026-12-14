@@ -598,5 +598,7 @@
  "opent morgen om {0} uur {1}": "apre domani alle {0} {1}",
  "opent {0} om {1} uur {2}": "apre {0} alle {1} {2}",
  "tot {0}": "fino alle {0}",
- "Nog geen GPS-positie": "Ancora nessuna posizione GPS"
+ "Nog geen GPS-positie": "Ancora nessuna posizione GPS",
+ "Tik om het scherm aan te zetten": "Tocca per accendere lo schermo",
+ "Scherm aan": "Schermo acceso"
 }

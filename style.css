@@ -1306,3 +1306,9 @@ body.driving .wx { opacity: 0; pointer-events: none; }
   button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #1c1c1e, 0 0 0 4px #f2f2f7; }
 }
 .actcard.shopcard.open { max-height: 72vh !important; }
+
+/* Lopen en fietsen: scherm op zwart terwijl de app doorloopt; een tik zet het weer aan */
+.dimmer { position: fixed; inset: 0; z-index: 100; background: #000; display: flex; align-items: flex-end; justify-content: center;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 40px); cursor: pointer; animation: dimin .6s ease; touch-action: none; }
+.dimmer span { color: rgba(255, 255, 255, .28); font-size: 14px; }
+@keyframes dimin { from { opacity: 0; } to { opacity: 1; } }
