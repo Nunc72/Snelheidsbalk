@@ -133,13 +133,16 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
   padding: 14px 18px; box-shadow: 0 2px 14px rgba(0,0,0,.14);
 }
 .whererow { display: flex; gap: 8px; }
-/* Beginscherm: Zoek (lichtgroen) en Pin (een plek bekijken), Vertrek (blauw, breder: de gewone weg naar een route) */
-.hbtn { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+/* Beginscherm: Zoek (lichtgroen) en Vertrek (blauw) vullen de ruimte, even breed; Blader in het midden zo smal als de tekst */
+.hbtn { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   padding: 8px 2px; border-radius: 12px; background: #F1F0EC; color: #1c1c1e; font-size: 14px; font-weight: 600; }
 .hbtn .ti { font-size: 22px; }
-.hbtn.hgo { flex: 2; flex-direction: row; gap: 8px; font-size: 17px; background: #1F6FE0; color: #fff; }
+#wheremap { flex: 0 0 auto; padding: 8px 12px; }
+.hbtn.hgo { flex-direction: row; gap: 8px; font-size: 17px; background: #1F6FE0; color: #fff; }
 .hbtn.hfind { background: #E3F1E3; color: #007000; }
 .hbtn.hgo .ti { font-size: 24px; }
+/* Smalle telefoons (iPhone SE): Vertrek is even breed als Zoek, dus iets compacter */
+@media (max-width: 359px) { .hbtn.hgo { gap: 4px; font-size: 15px; } .hbtn.hgo .ti { font-size: 20px; } }
 .where {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
   background: #F1F0EC; border-radius: 12px; padding: 13px 14px; font-size: 18px; color: #6b6b6b; text-align: left;
