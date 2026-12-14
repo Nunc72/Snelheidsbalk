@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '434';
+const VERSION = '435';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8856,7 +8856,7 @@ function shownRoutes(routes) {
     // Lopen: de kortste voorop, tenzij hij meer dan 10% langzamer is (de routedienst rekent soms met
     // een omweg door het park even snel). Fietsen: minstens 100 m korter en hooguit 15% langzamer, dan de
     // kortste voorop (fiets aan de hand vanaf het Oosterpark: 1 km in plaats van 1,8 km om).
-    // Fiets over de looproute (zie WALK_BIKE): altijd voorop
+    // Fiets langs de looproute (zie osrmRoutes): voorop
     const cut = travelMode === 'bicycle' && most(routes.filter(r => r.bikeOk), r => r.time);
     const first = cut ? cut
       : short !== fast && short.total <= fast.total - 100 ? (short.time <= fast.time * 1.15 ? short : fast)
@@ -8987,25 +8987,106 @@ function osrmTrip(route) {
   });
   return { legs, summary: { time: route.duration, length: route.distance / 1000 } };
 }
-async function osrmRoutes(pts, alternates = 0) {
-  // Doorrijpunten (een punt uit een eigen route) zijn geen stop: alleen de echte stops worden etappes
-  const stops = pts.map((p, i) => (i === 0 || i === pts.length - 1 || !(p.through || p.via) ? i : -1)).filter(i => i >= 0);
+// Een voetpad of plein waar fietsen mag (door het park, een voetgangersbrug) rekent OSRM op wandeltempo, 4 à 5
+// km/u: dan fietst hij liever om (de Olifantsbrug, het Oosterpark). Wij rekenen daar 12 km/u. Bijna alle
+// fietsplanners doen het zo voorzichtig, ook BRouter. Alleen stukken van 20 m of meer (kortere: een oversteek, een
+// afslag, waar het wachten in zit).
+const SHARED_KMH = 12, SHARED_MIN = 20;
+function sharedSpeed(route) {
+  route.legs.forEach(leg => leg.steps.forEach(s => {
+    if (s.mode !== 'cycling' || s.distance < SHARED_MIN || s.distance / s.duration * 3.6 >= SHARED_KMH) return;
+    const d = s.duration - s.distance / (SHARED_KMH / 3.6);
+    s.duration -= d; leg.duration -= d; route.duration -= d;
+  }));
+  return route;
+}
+// Is de looproute korter (3% en 50 m), dan nog één fietsroute langs de looproute: alleen waar die
+// echt van de fietsroute afwijkt (zie hieronder) (over de brug, door het park) een punt van de looproute, in de looprichting,
+// en bij een lang stuk elke 250 m. Verder kiest OSRM zelf: het fietspad aan jouw kant van de weg, niet de stoep
+// tegen de richting in. Is die korter (20 m) en hooguit 15% langzamer (met 12 km/u over de paden waar fietsen mag, zie
+// sharedSpeed), dan die voorop: door het park, over de brug.
+const ALONG_SHORTER = 0.97, ALONG_GAIN = 50, ALONG_BETTER = 20, ALONG_STEP = 250, ALONG_OFF = 25, ALONG_FAR = 50, ALONG_MORE = 1.2, ALONG_SLOWER = 1.15;
+// Afstand in meters van punt p tot de lijn (lon/lat), plat gerekend
+function offLine(p, line) {
+  const k = Math.cos(rad(p[1])) * 111320, m = 110540;
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const ax = (line[i - 1][0] - p[0]) * k, ay = (line[i - 1][1] - p[1]) * m, bx = (line[i][0] - p[0]) * k, by = (line[i][1] - p[1]) * m;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+function alongWalk(walk, pts, bike) {
+  const line = bike.legs.flatMap(l => l.steps.flatMap(s => s.geometry.coordinates));
+  const out = [], bear = [];
+  const add = at => {
+    const [lon, lat] = shapeAt(walk.shape, walk.cum, at);
+    out.push({ lat, lon });
+    bear.push(`${Math.round((bearing(shapeAt(walk.shape, walk.cum, at - 10), shapeAt(walk.shape, walk.cum, at + 10)) + 360) % 360)},45`);
+  };
+  walk.legs.forEach((l, k) => {
+    out.push(pts[k]); bear.push('');
+    // Stukken die meer dan 25 m van de fietsroute liggen, per 20 m bekeken; alleen een stuk dat ergens 50 m of
+    // meer afwijkt telt (de stoep aan de overkant van een brede straat niet). Een punt waar het het verst afwijkt,
+    // bij een lang stuk elke 250 m.
+    const runs = [];
+    for (let at = l.begin + 20; at < l.end - 20; at += 20) {
+      const off = offLine(shapeAt(walk.shape, walk.cum, at), line);
+      if (off <= ALONG_OFF) continue;
+      const last = runs.at(-1);
+      if (last && at - last.z <= 40) { last.z = at; if (off > last.off) { last.off = off; last.at = at; } }
+      else runs.push({ a: at, z: at, off, at });
+    }
+    for (const r of runs.filter(x => x.off >= ALONG_FAR)) {
+      const n = Math.max(1, Math.round((r.z - r.a) / ALONG_STEP));
+      if (n === 1) add(r.at);
+      else for (let i = 0; i < n; i++) add(r.a + (r.z - r.a) * (i + 0.5) / n);
+    }
+  });
+  out.push(pts.at(-1)); bear.push('');
+  return { out, bear };
+}
+async function osrmAsk(pts, stops, alternates, bearings) {
   const coords = pts.map(p => `${(+p.lon).toFixed(6)},${(+p.lat).toFixed(6)}`).join(';');
-  // Onderweg herberekenen: in je rijrichting vertrekken
-  const head = pts[0].here && state.heading != null && state.speedKmh > 5;
   const q = ['overview=false', 'steps=true', 'geometries=geojson', 'continue_straight=false',
     `alternatives=${alternates && pts.length === 2 ? alternates : 'false'}`,
     ...(stops.length < pts.length ? [`waypoints=${stops.join(';')}`] : []),
-    ...(head ? [`bearings=${[`${Math.round(state.heading)},60`, ...pts.slice(1).map(() => '')].join(';')}`] : [])];
+    ...(bearings && bearings.some(Boolean) ? [`bearings=${bearings.join(';')}`, `radiuses=${bearings.map(x => (x ? 30 : 'unlimited')).join(';')}`] : [])];
   const once = () => fetch(`${OSRM_BIKE}/route/v1/driving/${coords}?${q.join('&')}`, { signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined })
     .then(r => (r.status === 429 || r.status >= 500 ? Promise.reject(new Error('routedienst bezet')) : r.json()));
   const data = await once().catch(() => new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(once));
   if (!data.routes || !data.routes.length) throw new Error(data.message || 'Geen route gevonden');
-  const trips = data.routes.map(osrmTrip);
+  return data.routes.map(sharedSpeed);
+}
+async function osrmRoutes(pts, alternates = 0) {
+  // Doorrijpunten (een punt uit een eigen route) zijn geen stop: alleen de echte stops worden etappes
+  const stops = pts.map((p, i) => (i === 0 || i === pts.length - 1 || !(p.through || p.via) ? i : -1)).filter(i => i >= 0);
+  // Onderweg herberekenen: in je rijrichting vertrekken
+  const head = pts[0].here && state.heading != null && state.speedKmh > 5 ? `${Math.round(state.heading)},60` : '';
+  const plain = stops.length === pts.length;
+  const [routes, walk] = await Promise.all([osrmAsk(pts, stops, alternates, head && [head, ...pts.slice(1).map(() => '')]),
+    plain ? fetchRoutes(pts, 0, 'pedestrian').then(r => r[0]).catch(() => null) : null]);
+  if (walk && walk.total < routes[0].distance * ALONG_SHORTER && walk.total < routes[0].distance - ALONG_GAIN) {
+    const { out, bear } = alongWalk(walk, pts, routes[0]);
+    if (head) bear[0] = head;
+    const ends = [0];
+    for (let i = 1; i < out.length; i++) if (pts.includes(out[i])) ends.push(i);
+    const [r] = out.length > pts.length ? await osrmAsk(out, ends, 0, bear).catch(() => []) : [];
+    const back = r && r.legs.some(l => l.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'));
+    // Niet meer met de fiets aan de hand (een voetpad zonder fietsen, de stoep tegen de richting in)
+    const push = x => x.legs.reduce((t, l) => t + l.steps.reduce((u, s) => u + (s.mode === 'pushing bike' ? s.distance : 0), 0), 0);
+    if (r && !back && push(r) <= push(routes[0]) + 40 && r.distance <= walk.total * ALONG_MORE && r.distance <= routes[0].distance - ALONG_BETTER
+      && r.duration <= routes[0].duration * ALONG_SLOWER) { r.along = true; routes.unshift(r); }
+  }
+  const trips = routes.map(osrmTrip);
   await Promise.all(trips.map(t => ferryTime(t, 'bicycle')));
   const legStops = stops.slice(1).map(i => pts[i]);
-  return trips.map(t => {
+  return trips.map((t, i) => {
     const n = navFromTrip(t, 'bicycle', legStops);
+    // Langs de looproute (door het park, over de brug): voorop, zie shownRoutes
+    if (routes[i].along) n.bikeOk = true;
     // De stukken met de fiets aan de hand: gestippeld op de kaart, en daar geen afslag bij elk voetpaadje
     let off = 0;
     const idx = [];
