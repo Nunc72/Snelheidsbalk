@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '437';
+const VERSION = '438';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9028,12 +9028,12 @@ function sharedSpeed(route) {
   }));
   return route;
 }
-// Is de looproute korter (3% en 50 m), dan nog één fietsroute langs de looproute: alleen waar die
+// Is de looproute niet langer, dan nog één fietsroute langs de looproute: alleen waar die
 // echt van de fietsroute afwijkt (zie hieronder) (over de brug, door het park) een punt van de looproute, in de looprichting,
 // en bij een lang stuk elke 250 m. Verder kiest OSRM zelf: het fietspad aan jouw kant van de weg, niet de stoep
-// tegen de richting in. Is die korter (20 m) en hooguit 15% langzamer (met 12 km/u over de paden waar fietsen mag, zie
+// tegen de richting in. Is die korter en hooguit 15% langzamer (met 12 km/u over de paden waar fietsen mag, zie
 // sharedSpeed), dan die voorop: door het park, over de brug.
-const ALONG_SHORTER = 0.97, ALONG_GAIN = 50, ALONG_BETTER = 20, ALONG_STEP = 250, ALONG_OFF = 25, ALONG_FAR = 50, ALONG_MORE = 1.2, ALONG_SLOWER = 1.15;
+const ALONG_STEP = 250, ALONG_OFF = 25, ALONG_FAR = 50, ALONG_MORE = 1.2, ALONG_SLOWER = 1.15;
 // Afstand in meters van punt p tot de lijn (lon/lat), plat gerekend
 function offLine(p, line) {
   const k = Math.cos(rad(p[1])) * 111320, m = 110540;
@@ -9096,17 +9096,24 @@ async function osrmRoutes(pts, alternates = 0) {
   const plain = stops.length === pts.length;
   const [routes, walk] = await Promise.all([osrmAsk(pts, stops, alternates, head && [head, ...pts.slice(1).map(() => '')]),
     plain ? fetchRoutes(pts, 0, 'pedestrian').then(r => r[0]).catch(() => null) : null]);
-  if (walk && walk.total < routes[0].distance * ALONG_SHORTER && walk.total < routes[0].distance - ALONG_GAIN) {
+  if (walk && walk.total <= routes[0].distance) {
     const { out, bear } = alongWalk(walk, pts, routes[0]);
     if (head) bear[0] = head;
     const ends = [0];
     for (let i = 1; i < out.length; i++) if (pts.includes(out[i])) ends.push(i);
     const [r] = out.length > pts.length ? await osrmAsk(out, ends, 0, bear).catch(() => []) : [];
-    const back = r && r.legs.some(l => l.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'));
-    // Niet meer met de fiets aan de hand (een voetpad zonder fietsen, de stoep tegen de richting in)
-    const push = x => x.legs.reduce((t, l) => t + l.steps.reduce((u, s) => u + (s.mode === 'pushing bike' ? s.distance : 0), 0), 0);
-    if (r && !back && push(r) <= push(routes[0]) + 40 && r.distance <= walk.total * ALONG_MORE && r.distance <= routes[0].distance - ALONG_BETTER
-      && r.duration <= routes[0].duration * ALONG_SLOWER) { r.along = true; routes.unshift(r); }
+    // Per etappe kiezen (met tussenstops: door het park naar de eerste stop, ook als een latere etappe langs de
+    // looproute slechter is). Niet als je moet keren, of meer met de fiets aan de hand moet (een voetpad zonder
+    // fietsen, de stoep tegen de richting in); niet langer dan de fietsroute en hooguit 15% langzamer.
+    const push = l => l.steps.reduce((u, s) => u + (s.mode === 'pushing bike' ? s.distance : 0), 0);
+    const better = (x, y, k) => !x.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart')
+      && push(x) <= push(y) + 40 && x.distance <= (walk.legs[k].end - walk.legs[k].begin) * ALONG_MORE
+      && x.distance < y.distance - 5 && x.duration <= y.duration * ALONG_SLOWER;
+    if (r && r.legs.length === routes[0].legs.length) {
+      const legs = routes[0].legs.map((y, k) => (better(r.legs[k], y, k) ? r.legs[k] : y));
+      if (legs.some((l, k) => l !== routes[0].legs[k]))
+        routes.unshift({ legs, distance: legs.reduce((t, l) => t + l.distance, 0), duration: legs.reduce((t, l) => t + l.duration, 0), along: true });
+    }
   }
   const trips = routes.map(osrmTrip);
   await Promise.all(trips.map(t => ferryTime(t, 'bicycle')));
@@ -9566,6 +9573,12 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
     const a = turns[i], b = turns[i + 1];
     if (cum[b.begin_shape_index] - cum[a.begin_shape_index] < JOG_MAX && TURN_RIGHT.has(a.type) === TURN_RIGHT.has(b.type)
       && weak(a) !== weak(b)) (weak(a) ? a : b).quiet = true;
+  }
+  // Twee keer dezelfde kant op binnen 15 m (een fietspad op, meteen de straat in): één afslag, de eerste
+  turns = maneuvers.filter(isTurn);
+  for (let i = 0; i + 1 < turns.length; i++) {
+    const a = turns[i], b = turns[i + 1];
+    if (cum[b.begin_shape_index] - cum[a.begin_shape_index] < 15 && TURN_RIGHT.has(a.type) === TURN_RIGHT.has(b.type)) { b.quiet = true; i++; }
   }
 }
 
