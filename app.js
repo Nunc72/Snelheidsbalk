@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '420';
+const VERSION = '421';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8641,7 +8641,10 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null, 
   // de overtocht zelf (al 6 minuten voor de 300 m van de Buiksloterwegpont, wachten meegerekend); dan ging
   // de fiets van het Oosterpark naar Noord om via de oostkant (6,4 km) in plaats van met de pont achter
   // Centraal (5,1 km, 2 minuten sneller)
-  const base = costing === 'bicycle' || costing === 'pedestrian' ? { ferry_cost: 0 } : null;
+  // Paaltjes (ook de beweegbare voor auto's) gelden bij de routedienst als hek: 30 seconden per stuk, plus
+  // 5 minuten straf als niet in de kaart staat wie erdoor mag. Een fiets of voetganger rijdt er gewoon langs.
+  // Daardoor ging de fiets om de Staalstraat heen (vier paaltjes, 20 minuten straf).
+  const base = costing === 'bicycle' || costing === 'pedestrian' ? { ferry_cost: 0, ...OPEN_GATES } : null;
   const own = walkBike ? { ...WALK_BIKE_COST, ...opts.cost } : opts;
   if (base || own) body.costing_options = { [costing]: { ...base, ...own } };
   // Alternatieven kent de routedienst alleen zonder tussenstops
@@ -8886,7 +8889,8 @@ const SHORT = [{ use_distance: 0.2 }, { use_distance: 0.6 }];
 // Het Oosterpark (Wagenaarstraat–Eerste Oosterparkstraat): 1,76 km langs de straat, door het park 1,47 km.
 // Als 'Mountain' kiest de routedienst die paden wel; elders gaf hij dezelfde routes (Vondelpark, Utrecht–Zeist,
 // Hilversum–Baarn). Die rekent wel met 16 in plaats van 18 km/u: de tijd rekenen we terug (zie fetchRoutes).
-const BIKE_PATHS = { bicycle_type: 'Mountain' }, BIKE_PATHS_SPEED = 16 / 18;
+const OPEN_GATES = { gate_cost: 3, gate_penalty: 10 };
+const BIKE_PATHS = { bicycle_type: 'Mountain', ...OPEN_GATES }, BIKE_PATHS_SPEED = 16 / 18;
 // Fietsen met af en toe een stukje lopen: bijna altijd kan de fiets de looproute volgen (parken, voetpaden waar
 // fietsen mag), en waar dat niet mag loop je even met de fiets aan de hand (een voetpad, de stoep, een trapje
 // zoals bij de Oliphantsbrug). Dus naast de fietsroute ook de looproute, met de tijd als fiets: lopen met de
