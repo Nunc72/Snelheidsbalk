@@ -82,13 +82,17 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 /* Het kringetje voor de GPS-nauwkeurigheid, met de parel in het midden. Het ademt: zacht groter en kleiner */
 .car .acc { display: none; }
 .car.marker.dot .acc { display: block; position: absolute; left: 50%; top: 50%; width: var(--d, 40px); height: var(--d, 40px);
-  margin: calc(var(--d, 40px) / -2) 0 0 calc(var(--d, 40px) / -2); border-radius: 50%; pointer-events: none;
+  margin: calc(var(--d, 40px) / -2) 0 0 calc(var(--d, 40px) / -2); }
+/* Op de zoekkaart een los kringetje onder de parel (die ligt erboven, z-index 50) */
+.msaccwrap { z-index: 45; width: 0; height: 0; pointer-events: none; }
+.msacc { position: absolute; left: 0; top: 0; width: var(--d, 40px); height: var(--d, 40px); margin: calc(var(--d, 40px) / -2) 0 0 calc(var(--d, 40px) / -2); }
+.car.marker.dot .acc, .msacc { border-radius: 50%; pointer-events: none;
   background: rgba(31,111,224,.2); box-shadow: inset 0 0 0 1.5px rgba(31,111,224,.5); animation: accbreath 3s ease-in-out infinite; }
-.car.marker.dot.night .acc { background: rgba(94,160,255,.38); box-shadow: inset 0 0 0 1.5px rgba(94,160,255,.75); }
-.car.marker.dot .acc[hidden] { display: none; }
+.car.marker.dot .acc.night, .msacc.night { background: rgba(94,160,255,.38); box-shadow: inset 0 0 0 1.5px rgba(94,160,255,.75); }
+.car.marker.dot .acc[hidden], .msacc[hidden] { display: none; }
 .car.marker.dot > div { position: relative; }
 @keyframes accbreath { 0%, 100% { transform: scale(var(--s, .6)); opacity: .7; } 50% { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .car.marker.dot .acc { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .car.marker.dot .acc, .msacc { animation: none; } }
 /* Je positie (even groot als de groene stip binnen zijn witte rand, 18 px): een waterdruppel van bovenaf, zonder kleur. Doorzichtig (de kaart schijnt erdoor),
    een zilveren rand, glimlicht linksboven en het doorvallende licht rechtsonder; een zachte schaduw eronder */
 .car.dot { background: none; box-shadow: none !important; }
@@ -1086,8 +1090,8 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
 .planner .pbtns { padding: 0 4px; }
 .planner .roundbtn { width: 56px; height: 56px; }
 .planner .roundbtn .ti { font-size: 27px; }
-/* Zwevend boven het kaartje: het potlood om de gekozen route aan te passen */
-.pfloats { position: absolute; right: 0; bottom: calc(100% + 10px); display: flex; gap: 10px; }
+/* Zwevend boven het kaartje: het potlood om de gekozen route aan te passen, daarboven naar je positie */
+.pfloats { position: absolute; right: 0; bottom: calc(100% + 10px); display: flex; flex-direction: column; gap: 10px; }
 .pfl { width: 46px; height: 46px; border-radius: 50%; background: #fff; color: #1F6FE0; display: flex; align-items: center; justify-content: center;
   box-shadow: 0 2px 10px rgba(0,0,0,.2); }
 .pfl .ti { font-size: 22px; }

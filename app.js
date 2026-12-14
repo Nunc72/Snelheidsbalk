@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '419';
+const VERSION = '420';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -786,16 +786,17 @@ const marker = new maplibregl.Marker({ element: markerEl, rotationAlignment: 'ma
 // Een zacht, ademend kringetje rond je positie: zo groot als de GPS-nauwkeurigheid (de straal in meters,
 // omgerekend naar pixels op deze zoom en breedtegraad). Hooguit 300 px; kleiner dan 32 px tonen we 32 px,
 // zodat hij om de parel heen blijft.
-function syncAcc() {
-  const el = markerEl.firstElementChild;
+function syncAcc() { sizeAcc(markerEl.firstElementChild, map); }
+// Ook voor het kringetje op de zoekkaart (m = die kaart)
+function sizeAcc(el, m) {
   if (!state.fix || !state.fix.acc) { el.hidden = true; return; }
-  const mpp = 40075016.686 * Math.cos(state.fix.lat * Math.PI / 180) / (512 * 2 ** map.getZoom());
+  const mpp = 40075016.686 * Math.cos(state.fix.lat * Math.PI / 180) / (512 * 2 ** m.getZoom());
   el.hidden = false;
   const d = Math.round(Math.min(300, Math.max(32, 2 * state.fix.acc / mpp)));
   el.style.setProperty('--d', d + 'px');
   // Bij het uitademen krimpt hij tot de maat van de parel (18 px)
   el.style.setProperty('--s', (18 / d).toFixed(3));
-  markerEl.classList.toggle('night', mapDark());
+  el.classList.toggle('night', mapDark());
 }
 map.on('zoom', () => { if (markerOn) syncAcc(); });
 
@@ -5573,6 +5574,18 @@ function msDraw() {
     el.className = 'msdot k-' + f.properties.kind;
     return new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(msmap);
   });
+  // Om je positie het ademende kringetje van de GPS-nauwkeurigheid, net als op de gewone kaart
+  ms.acc = null;
+  if (me) {
+    // In een hoesje: MapLibre zet de plek met transform op het element zelf, het ademen zit op het kringetje
+    const wrap = document.createElement('div');
+    wrap.className = 'msaccwrap';
+    wrap.innerHTML = '<div class="msacc"></div>';
+    ms.acc = wrap.firstElementChild;
+    sizeAcc(ms.acc, msmap);
+    ms.dots.push(new maplibregl.Marker({ element: wrap }).setLngLat(ll(me)).addTo(msmap));
+    if (!msmap.accZoom) { msmap.accZoom = true; msmap.on('zoom', () => { if (msmap && ms.acc) sizeAcc(ms.acc, msmap); }); }
+  }
   msmap.getSource('pts').setData({ type: 'FeatureCollection', features: fc.features.filter(f => !html(f)) });
   msMove(true);
 }
