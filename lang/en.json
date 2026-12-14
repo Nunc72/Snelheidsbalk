@@ -601,5 +601,6 @@
  "Nog geen GPS-positie": "No GPS position yet",
  "Tik om het scherm aan te zetten": "Tap to turn the screen on",
  "Scherm aan": "Screen on",
- "Tik op het scherm voor de stem": "Tap the screen for the voice"
+ "Tik op het scherm voor de stem": "Tap the screen for the voice",
+ "Scherm op zwart lukt niet: de telefoon houdt het scherm niet aan (energiebesparingsmodus?)": "Black screen not possible: the phone won't keep the screen on (Low Power Mode?)"
 }

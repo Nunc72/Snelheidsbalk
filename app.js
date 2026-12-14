@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '429';
+const VERSION = '430';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2030,7 +2030,7 @@ function startGps() {
 
 // Scherm alleen aan houden tijdens navigeren op het live scherm, tot je er bent; daarna volgt de telefoon
 // meteen weer zijn eigen instelling
-let wakeLock = null, wakeBusy = false;
+let wakeLock = null, wakeBusy = false, wakeErr = null;
 function wakeAfterArrival() { syncWake(); }
 async function syncWake() {
   const want = !!state.nav && !state.nav.arrivedAt && document.visibilityState === 'visible';
@@ -2039,12 +2039,13 @@ async function syncWake() {
   try {
     if (want) {
       wakeLock = await navigator.wakeLock.request('screen');
+      wakeErr = null;
       // iOS geeft hem soms zelf terug (stilstaan, melding, oproep): dan meteen opnieuw vragen
       wakeLock.addEventListener('release', () => { wakeLock = null; setTimeout(syncWake, 300); });
     } else {
       const w = wakeLock; wakeLock = null; await w.release();
     }
-  } catch (e) { /* niet ondersteund */ }
+  } catch (e) { wakeErr = e; }
   wakeBusy = false;
 }
 document.addEventListener('visibilitychange', syncWake);
@@ -2053,12 +2054,22 @@ document.addEventListener('visibilitychange', syncWake);
 // en het scherm blijft wakker; op een OLED-scherm kost zwart bijna geen stroom. Een tik zet het weer aan (die
 // tik doet verder niks). Vlak voor een afslag gaat het vanzelf aan, tot je er voorbij bent.
 const DIM_AFTER = 30000, dim = { t: 0, near: false, armed: false };
-const dimOk = () => !!(state.nav && state.nav.mode !== 'auto' && !state.nav.arrivedAt && !NAVDEMO);
+const dimOk = () => !!(state.nav && state.nav.mode !== 'auto' && !state.nav.arrivedAt && !NAVDEMO && !window.simNoDim);
 function dimShow(on) { $('dimmer').hidden = !on; }
 function dimKick() {
   clearTimeout(dim.t);
   dimShow(false);
-  if (dimOk() && !dim.near) dim.t = setTimeout(() => { if (dimOk() && !dim.near) dimShow(true); }, DIM_AFTER);
+  if (dimOk() && !dim.near) dim.t = setTimeout(() => {
+    if (!dimOk() || dim.near) return;
+    // Het scherm blijft niet zeker aan (energiebesparingsmodus, of de telefoon kan het niet): niet op zwart,
+    // anders gaat hij onzichtbaar op slot en stopt de stem. Eén keer per route laten weten.
+    if (!wakeLock && 'wakeLock' in navigator) syncWake();
+    if (!wakeLock) {
+      if (dim.warned !== state.nav) { dim.warned = state.nav; toast('Scherm op zwart lukt niet: de telefoon houdt het scherm niet aan (energiebesparingsmodus?)', 6000); }
+      return;
+    }
+    dimShow(true);
+  }, DIM_AFTER);
 }
 // Elke positie: aan het begin van de route de klok starten; vlak voor een afslag aan
 function dimTick(soon) {
@@ -8927,7 +8938,7 @@ const WALK_BIKE = { walkBike: true }, WALK_BIKE_COST = { step_penalty: 30, eleva
   WALK_KMH = 5, BIKE_KMH = 15, WALK_BIKE_STOP = 15, WALK_SHORTEST = { shortest: true }, WALK_BIKE_MAX = 15000,
   // Om de zoveel meter kijken; een fietsweg binnen 30 m in je rijrichting telt (de weg naast de stoep,
   // het fietspad aan de overkant van de Sarphatistraat). De Kalverstraat: het Rokin ligt 60 m verder.
-  WALK_STEP = 20, WALK_NEAR = 30, SAND = ['dirt', 'gravel', 'path', 'impassable'],
+  WALK_STEP = 20, WALK_NEAR = 30, WALK_ON = 12, SAND = ['dirt', 'gravel', 'path', 'impassable'],
   // Een omweg begint en eindigt 30 m voor en na het stukje (stukjes dichter bij elkaar: één omweg), en moet
   // minstens 30 seconden schelen; meer dan 80 m lopen (samen, met minder dan 120 m fietsen ertussen) altijd om
   DETOUR_PAD = 30, DETOURS = 10, DETOUR_GAIN = 30, DETOUR_JOIN = 120, WALK_PART_MAX = 80;
@@ -8961,21 +8972,27 @@ async function walkBikeTime(trip) {
   let walk = 0, all = 0, off = 0;
   const parts = [];
   trip.legBad = [];
+  trip.legSide = [];
   trip.legCum = [];
   for (const { leg, shape, cum, total, step, at, from } of legs) {
     // Waar de fiets niet mag: stukken langs de etappe (in meters)
-    const bad = [];
+    // bad: hier mag de fiets niet (lopen); side: een fietsweg in jouw richting ligt er wel, maar niet onder de
+    // looproute (12 tot 30 m: het fietspad aan de overkant, de looproute steekt over of gaat tegen de rijrichting
+    // in). Daar zoeken we een omweg over dat fietspad als die niet veel langer is; anders gewoon doorfietsen.
+    const bad = [], side = [];
+    const add = (list, a, z) => { const last = list.at(-1); if (last && a - last[1] < 25) last[1] = z; else list.push([a, z]); };
     at.forEach((d, k) => {
       const l = trip.bikeOk ? r[from + k] : null, es = (l && l.edges) || [];
       const best = es.reduce((x, e) => (!x || e.distance < x.distance ? e : x), null);
-      if (es.length && !(best && SAND.includes(best.edge.classification.surface))) return;
-      const a = Math.max(0, d - step / 2), z = Math.min(total, d + step / 2), last = bad.at(-1);
+      const a = Math.max(0, d - step / 2), z = Math.min(total, d + step / 2);
       // Vlak na elkaar (een paar meter fietsweg ertussen): één stuk
-      if (last && a - last[1] < 25) last[1] = z; else bad.push([a, z]);
+      if (!best || SAND.includes(best.edge.classification.surface)) add(bad, a, z);
+      else if (best.distance > WALK_ON) add(side, a, z);
     });
     // Eén enkel punt (20 m: een plein over, een oversteek) is geen afstappen
-    for (let k = bad.length - 1; k >= 0; k--) if (bad[k][1] - bad[k][0] <= step + 1) bad.splice(k, 1);
+    for (const list of [bad, side]) for (let k = list.length - 1; k >= 0; k--) if (list[k][1] - list[k][0] <= step + 1) list.splice(k, 1);
     trip.legBad.push(bad);
+    (trip.legSide = trip.legSide || []).push(side);
     trip.legCum.push(cum);
     // De tijd als alles zo blijft (lopen waar het moet); zie bikeAlongWalk voor de omwegen
     const w = bad.reduce((t, [a, z]) => t + z - a, 0) / 1000;
@@ -9004,10 +9021,12 @@ async function bikeAlongWalk(pts, w) {
   const spans = [];
   t.legs.forEach((leg, li) => {
     const total = t.legCum[li].at(-1);
-    for (const [a, z] of t.legBad[li]) {
+    const runs = [...t.legBad[li].map(x => [...x, false]), ...((t.legSide && t.legSide[li]) || []).map(x => [...x, true])].sort((x, y) => x[0] - y[0]);
+    for (const [a, z, soft] of runs) {
       const b = Math.max(0, a - DETOUR_PAD), e = Math.min(total, z + DETOUR_PAD), last = spans.at(-1);
       // Dicht bij elkaar (de Leidsestraat, onderbroken door de grachten): één omweg
-      if (last && last.li === li && a - last.bad.at(-1)[1] < DETOUR_JOIN) { last.e = e; last.bad.push([a, z]); } else spans.push({ li, b, e, bad: [[a, z]] });
+      if (last && last.li === li && a - last.end < DETOUR_JOIN) { last.e = Math.max(last.e, e); last.end = Math.max(last.end, z); if (!soft) last.bad.push([a, z]); }
+      else spans.push({ li, b, e, end: z, bad: soft ? [] : [[a, z]] });
     }
   });
   if (!spans.length) return w;
@@ -9016,7 +9035,7 @@ async function bikeAlongWalk(pts, w) {
     let k = -1, gap = Infinity;
     for (let i = 1; i < spans.length; i++) if (spans[i].li === spans[i - 1].li && spans[i].b - spans[i - 1].e < gap) { gap = spans[i].b - spans[i - 1].e; k = i; }
     if (k < 0) break;
-    spans[k - 1].e = spans[k].e; spans[k - 1].bad.push(...spans[k].bad); spans.splice(k, 1);
+    spans[k - 1].e = spans[k].e; spans[k - 1].end = spans[k].end; spans[k - 1].bad.push(...spans[k].bad); spans.splice(k, 1);
   }
   const shapes = t.legs.map(l => decodePolyline6(l.shape));
   const pointAt = (li, d, end) => {
@@ -9024,7 +9043,9 @@ async function bikeAlongWalk(pts, w) {
     const p0 = shapeAt(shape, cum, d - 10), p1 = shapeAt(shape, cum, d + 10);
     return { lat, lon, ...(dist(p0, p1) > 5 && { heading: Math.round(bearing(p0, p1)), tolerance: 60 }), ...(end && {}) };
   };
-  const locs = spans.flatMap(sp => [pointAt(sp.li, sp.b), pointAt(sp.li, sp.e)]);
+  // Het eindpunt zonder richting: met een richting moest de omweg soms helemaal om om er in die richting aan te
+  // komen (200 m heen en terug over de Herengracht)
+  const locs = spans.flatMap(sp => { const e = pointAt(sp.li, sp.e); delete e.heading; delete e.tolerance; return [pointAt(sp.li, sp.b), e]; });
   const ride = list => fetchRoutes(list.map(p => ({ lat: p.lat, lon: p.lon })), 0, 'bicycle').then(([r]) => r && r.trip).catch(() => null);
   const bike = await ride(locs);
   let rides;
@@ -9046,6 +9067,8 @@ async function bikeAlongWalk(pts, w) {
     // Liever de looproute: een omweg alleen als hij duidelijk sneller is (de Kalverstraat: ja; het trapje bij de
     // Oliphantsbrug: 10 seconden sneller om, dan toch even lopen)
     // Meer dan 80 m lopen (een voetgangersstraat): altijd om, als dat kan
+    // Alleen naast een fietspad (niets waar je moet lopen): om als het nauwelijks langer is, anders doorfietsen
+    if (!badLen) { sp.detour = len <= 1.25 * (sp.e - sp.b) + 60 ? leg : null; return; }
     sp.detour = (rideSec + DETOUR_GAIN <= walkSec || badLen > WALK_PART_MAX) && len < 6 * (sp.e - sp.b) + 300 ? leg : null;
   });
   if (!spans.some(sp => sp.detour)) return w;
@@ -9113,9 +9136,22 @@ async function bikeAlongWalk(pts, w) {
       const c = [0];
       for (let i = 1; i < out.length; i++) c.push(c[i - 1] + dist(out[i - 1], out[i]));
       let best = null;
-      for (let i = J; i >= 0 && c[J] - c[i] <= 150; i--) {
-        for (let j = J; j < out.length && c[j] - c[J] <= 150; j++) {
-          if (c[j] - c[i] > 8 && dist(out[i], out[j]) < 10 && (!best || c[j] - c[i] > best.len)) best = { i, j, len: c[j] - c[i] };
+      // Heen en terug over dezelfde weg: de punten van de heenweg liggen vlak bij de terugweg (een blokje om
+      // telt niet: daar liggen de kanten verder uit elkaar)
+      const nearLine = (p, a, z) => { for (let k = a; k < z; k++) if (projectOnSegment(p, out[k], out[k + 1]).d < 20) return true; return false; };
+      const spike = (i, j) => {
+        let tip = i;
+        for (let k = i; k <= j; k++) if (dist(out[i], out[k]) > dist(out[i], out[tip])) tip = k;
+        if (tip <= i || tip >= j) return true;
+        for (const f of [0.25, 0.5, 0.75]) {
+          const k = i + Math.round((tip - i) * f);
+          if (!nearLine(out[k], tip, j)) return false;
+        }
+        return true;
+      };
+      for (let i = J; i >= 0 && c[J] - c[i] <= 600; i--) {
+        for (let j = i + 1; j < out.length && c[j] - c[J] <= 600; j++) {
+          if (c[j] - c[i] > 8 && dist(out[i], out[j]) < 15 && (!best || c[j] - c[i] > best.len) && spike(i, j)) best = { i, j, len: c[j] - c[i] };
         }
       }
       if (!best || best.j - best.i < 2) continue;

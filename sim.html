@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verlocidad · routesimulator</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, system-ui, sans-serif; background: #f2f2f7; color: #1c1c1e; display: flex; gap: 16px; padding: 12px; height: 100vh; overflow: hidden; }
+  .frame { flex: 0 0 auto; position: relative; }
+  .phone { width: 390px; height: 844px; transform-origin: top left; border-radius: 28px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,.25); background: #000; }
+  .phone iframe { width: 100%; height: 100%; border: 0; display: block; }
+  aside { flex: 1 1 auto; min-width: 260px; max-width: 460px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-bottom: 20px; }
+  h1 { font-size: 18px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #8e8e93; margin: 8px 0 0; }
+  .help { color: #8e8e93; margin: 0; font-size: 13px; }
+  .card { background: #fff; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, select { font: inherit; border: 0; border-radius: 10px; padding: 8px 12px; background: #e5e5ea; color: inherit; cursor: pointer; }
+  button.main { background: #1F6FE0; color: #fff; font-weight: 600; min-width: 120px; }
+  button:disabled { opacity: .4; cursor: default; }
+  input[type=range] { width: 100%; }
+  #dist { color: #8e8e93; font-variant-numeric: tabular-nums; }
+  #now { font-weight: 600; min-height: 1.4em; }
+  ol { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  #said li { color: #3a3a3c; } #said li b { color: #8e8e93; font-weight: 400; font-variant-numeric: tabular-nums; margin-right: 6px; }
+  #said li.new { color: #1F6FE0; font-weight: 600; }
+  #notes li { background: #fff; border-radius: 10px; padding: 8px 10px; display: flex; gap: 8px; align-items: flex-start; }
+  #notes li .nr { flex: 0 0 22px; height: 22px; border-radius: 50%; background: #1F6FE0; color: #fff; font-weight: 600; font-size: 12px; text-align: center; line-height: 22px; }
+  #notes li .txt { flex: 1; } #notes li .meta { color: #8e8e93; font-size: 12px; }
+  #notes li button { padding: 2px 8px; background: none; color: #8e8e93; }
+  textarea { font: inherit; width: 100%; min-height: 70px; border-radius: 10px; border: 1px solid #c7c7cc; padding: 8px; }
+  label { display: flex; gap: 6px; align-items: center; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #000; color: #f2f2f7; }
+    .card, #notes li { background: #1c1c1e; }
+    button, select { background: #2c2c2e; }
+    #said li { color: #d1d1d6; }
+    textarea { background: #1c1c1e; color: inherit; border-color: #3a3a3c; }
+  }
+</style>
+</head>
+<body>
+<div class="frame" id="frame"><div class="phone" id="phone"><iframe id="app" title="Verlocidad" allow="geolocation; screen-wake-lock; autoplay"></iframe></div></div>
+<aside>
+  <h1>Routesimulator</h1>
+  <p class="help">Plan in de telefoon een route (fiets of lopen) en tik op Start; druk dan op Afspelen. Zet Spraak aan in het menu van de app om de stem te horen. Bij iets dat anders moet: Notitie.</p>
+  <div class="card">
+    <div class="row"><button id="here">Mijn positie: midden van de kaart</button></div>
+    <div class="row">
+      <button class="main" id="play" disabled>▶ Afspelen</button>
+      <select id="speed" aria-label="Snelheid"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+      <span id="dist">geen route</span>
+    </div>
+    <input type="range" id="pos" min="0" max="1000" value="0" disabled aria-label="Plek op de route">
+    <div class="row"><button id="back" disabled>↶ 100 m terug</button><button id="fwd" disabled>100 m verder ↷</button></div>
+    <label><input type="checkbox" id="dim"> Donker scherm na 30 seconden (zoals op straat)</label>
+    <div id="now"></div>
+  </div>
+  <div class="card">
+    <div class="row"><button class="main" id="note">✎ Notitie hier</button><span class="help">pauzeert de route</span></div>
+    <div id="noteform" hidden>
+      <textarea id="notetext" placeholder="Wat moet hier anders? Bijv. ‘hier had hij linksaf moeten zeggen’"></textarea>
+      <div class="row"><button class="main" id="save">Bewaar</button><button id="cancel">Annuleer</button></div>
+    </div>
+  </div>
+  <h2>Notities</h2>
+  <ol id="notes"></ol>
+  <div class="row"><button id="copy">Kopieer alle notities</button><button id="clear">Wis alle notities</button></div>
+  <h2>Gezegd</h2>
+  <ol id="said"></ol>
+</aside>
+<script>
+const $ = id => document.getElementById(id);
+const SPEED = { bicycle: 15 / 3.6, pedestrian: 5 / 3.6, auto: 40 / 3.6 };
+const SAY = { 'over-100m': 'Over 100 meter', 'over-200m': 'Over 200 meter', 'over-300m': 'Over 300 meter', 'over-500m': 'Over 500 meter',
+  'over-800m': 'Over 800 meter', 'over-1km': 'Over 1 kilometer', 'over-1500m': 'Over anderhalve kilometer', 'over-2km': 'Over 2 kilometer',
+  verderop: 'Verderop', linksaf: 'sla linksaf', rechtsaf: 'sla rechtsaf', 'flauw-linksaf': 'sla flauw linksaf', 'flauw-rechtsaf': 'sla flauw rechtsaf',
+  'scherp-linksaf': 'sla scherp linksaf', 'scherp-rechtsaf': 'sla scherp rechtsaf', rechtdoor: 'ga rechtdoor', 'links-aanhouden': 'houd links aan',
+  'rechts-aanhouden': 'houd rechts aan', 'rechtdoor-aanhouden': 'houd rechtdoor aan', daarna: 'daarna', 'keer-om': 'keer om waar mogelijk',
+  bestemming: 'je bent op je bestemming', 'bestemming-links': 'je bestemming ligt links', 'bestemming-rechts': 'je bestemming ligt rechts',
+  tussenstop: 'tussenstop bereikt', 'tussenstop-links': 'je tussenstop ligt links', 'tussenstop-rechts': 'je tussenstop ligt rechts',
+  veerpont: 'neem de veerpont', 'veerpont-verlaten': 'verlaat de veerpont', herberekenen: 'de route wordt opnieuw berekend',
+  'goede-weg': 'je bent op de goede weg', 'gps-weg': 'GPS weg', 'gps-terug': 'GPS terug' };
+const sayText = keys => keys.map(k => SAY[k] || (k.startsWith('rotonde-') ? 'rotonde ' + k.slice(8) : k)).join(' ').replace(/^./, c => c.toUpperCase());
+
+// De app in het kader, met de simulator als GPS
+const start = new URLSearchParams(location.search).get('start');
+$('app').src = './?sim' + (start ? '=' + start : '');
+let w = null, sim = null;
+const st = { playing: false, nav: null, along: 0, last: 0, lastEmit: 0, markers: [] };
+
+function fit() {
+  const s = Math.min(1, (innerHeight - 24) / 844, Math.max(0.5, (innerWidth - 300) / 390));
+  $('phone').style.transform = `scale(${s})`;
+  $('frame').style.width = 390 * s + 'px';
+  $('frame').style.height = 844 * s + 'px';
+}
+addEventListener('resize', fit); fit();
+
+$('app').addEventListener('load', () => {
+  w = $('app').contentWindow;
+  sim = w.__sim;
+  if (!sim) return;
+  sim.onSay = line => addSaid(line, true);
+  w.simNoDim = !$('dim').checked;
+  setTimeout(drawNoteMarkers, 1500);
+});
+
+function addSaid(line, fresh) {
+  const li = document.createElement('li');
+  li.innerHTML = `<b>${line.at != null ? line.at + ' m' : ''}</b>`;
+  li.append(sayText(line.keys));
+  if (fresh) { $('said').querySelectorAll('.new').forEach(x => x.classList.remove('new')); li.classList.add('new'); }
+  $('said').prepend(li);
+  while ($('said').children.length > 60) $('said').lastChild.remove();
+}
+
+// Elke 100 ms: de app bijhouden, en tijdens afspelen de positie langs de route verschuiven
+setInterval(() => {
+  if (!sim) return;
+  const n = sim.nav();
+  if (n !== st.nav) {
+    st.nav = n;
+    st.along = n ? n.along || 0 : 0;
+    if (!n) setPlaying(false);
+    $('pos').max = n ? Math.round(n.total) : 1000;
+    ['play', 'pos', 'back', 'fwd'].forEach(id => { $(id).disabled = !n; });
+  }
+  const now = performance.now(), dt = st.last ? (now - st.last) / 1000 : 0;
+  st.last = now;
+  if (n) {
+    const v = SPEED[n.mode] || SPEED.bicycle, mult = +$('speed').value;
+    if (st.playing) st.along = Math.min(n.total, st.along + v * dt * mult);
+    if (st.playing && now - st.lastEmit >= 1000 / mult) {
+      st.lastEmit = now;
+      place(n, st.along, v);
+      if (st.along >= n.total) setPlaying(false);
+    }
+    $('pos').value = Math.round(st.along);
+    $('dist').textContent = `${Math.round(st.along)} / ${Math.round(n.total)} m`;
+  } else $('dist').textContent = 'geen route';
+  $('now').textContent = sim.instr();
+}, 100);
+
+function place(n, along, v) {
+  const p = sim.at(n, along), a = sim.at(n, Math.max(0, along - 5)), b = sim.at(n, Math.min(n.total, along + 5));
+  sim.pos = { lon: p[0], lat: p[1], heading: Math.round(sim.bearing(a, b)), speed: v };
+  sim.emit();
+}
+function setPlaying(on) {
+  st.playing = on;
+  if (sim) sim.driving = on;
+  if (sim && !on) sim.pos.speed = 0;
+  $('play').textContent = on ? '❚❚ Pauze' : '▶ Afspelen';
+}
+$('play').addEventListener('click', () => {
+  if (!st.nav) return;
+  if (st.along >= st.nav.total - 1) st.along = 0;
+  setPlaying(!st.playing);
+  st.lastEmit = 0;
+});
+const jump = d => {
+  if (!st.nav) return;
+  st.along = Math.max(0, Math.min(st.nav.total, d));
+  place(st.nav, st.along, st.playing ? SPEED[st.nav.mode] || SPEED.bicycle : 0);
+};
+$('pos').addEventListener('input', e => jump(+e.target.value));
+$('back').addEventListener('click', () => jump(st.along - 100));
+$('fwd').addEventListener('click', () => jump(st.along + 100));
+$('dim').addEventListener('change', e => { if (w) w.simNoDim = !e.target.checked; });
+$('here').addEventListener('click', () => {
+  if (!sim) return;
+  const c = sim.center();
+  sim.pos = { lat: c.lat, lon: c.lng, heading: 0, speed: 0 };
+  sim.emit();
+});
+
+// Notities: in deze browser bewaard (localStorage 'simNotes'), met alles wat nodig is om de plek terug te vinden
+const notes = () => { try { return JSON.parse(localStorage.getItem('simNotes')) || []; } catch (e) { return []; } };
+const saveNotes = list => localStorage.setItem('simNotes', JSON.stringify(list));
+$('note').addEventListener('click', () => {
+  setPlaying(false);
+  $('noteform').hidden = false;
+  $('notetext').focus();
+});
+$('cancel').addEventListener('click', () => { $('noteform').hidden = true; $('notetext').value = ''; });
+$('save').addEventListener('click', () => {
+  const text = $('notetext').value.trim();
+  if (!text) return;
+  const n = sim && sim.nav(), p = sim ? sim.pos : {}, d = sim && sim.dest();
+  const list = notes();
+  list.push({
+    nr: (list.at(-1) || { nr: 0 }).nr + 1, text, time: new Date().toISOString(), version: w && w.eval('typeof VERSION !== "undefined" ? VERSION : null'),
+    lat: +p.lat.toFixed(6), lon: +p.lon.toFixed(6), heading: p.heading,
+    along: n ? Math.round(st.along) : null, total: n ? Math.round(n.total) : null, mode: n ? n.mode : null,
+    screen: sim ? sim.instr() : '',
+    said: sim ? sim.said.slice(-4).map(l => `${l.at} m: ${sayText(l.keys)}`) : [],
+    start: n ? { lon: +n.shape[0][0].toFixed(6), lat: +n.shape[0][1].toFixed(6) } : null,
+    stops: n && n.legStops ? n.legStops.map(s => s && { name: s.name, lat: s.lat, lon: s.lon != null ? s.lon : s.lng }) : null,
+    dest: d ? { name: d.name, lat: d.lat, lon: d.lon != null ? d.lon : d.lng } : null,
+  });
+  saveNotes(list);
+  $('noteform').hidden = true;
+  $('notetext').value = '';
+  drawNotes();
+  drawNoteMarkers();
+});
+function drawNotes() {
+  const list = notes();
+  $('notes').replaceChildren(...list.slice().reverse().map(x => {
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="nr"></span><div class="txt"><div class="t"></div><div class="meta"></div></div><button aria-label="Verwijder">✕</button>';
+    li.querySelector('.nr').textContent = x.nr;
+    li.querySelector('.t').textContent = x.text;
+    li.querySelector('.meta').textContent = [x.along != null && `${x.along} m`, x.screen, x.dest && '→ ' + x.dest.name].filter(Boolean).join(' · ');
+    li.querySelector('button').addEventListener('click', () => { saveNotes(notes().filter(y => y.nr !== x.nr)); drawNotes(); drawNoteMarkers(); });
+    return li;
+  }));
+}
+function drawNoteMarkers() {
+  if (!sim) return;
+  st.markers.forEach(m => m.remove());
+  try { st.markers = notes().map(x => sim.mark(x.lon, x.lat, x.nr)); } catch (e) { st.markers = []; }
+}
+$('copy').addEventListener('click', () => {
+  const t = JSON.stringify(notes(), null, 1);
+  navigator.clipboard.writeText(t).then(() => { $('copy').textContent = 'Gekopieerd'; setTimeout(() => { $('copy').textContent = 'Kopieer alle notities'; }, 1500); });
+});
+$('clear').addEventListener('click', () => { if (confirm('Alle notities wissen?')) { saveNotes([]); drawNotes(); drawNoteMarkers(); } });
+drawNotes();
+</script>
+</body>
+</html>

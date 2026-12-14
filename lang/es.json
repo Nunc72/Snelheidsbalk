@@ -601,5 +601,6 @@
  "Nog geen GPS-positie": "Aún sin posición GPS",
  "Tik om het scherm aan te zetten": "Toca para encender la pantalla",
  "Scherm aan": "Pantalla encendida",
- "Tik op het scherm voor de stem": "Toca la pantalla para la voz"
+ "Tik op het scherm voor de stem": "Toca la pantalla para la voz",
+ "Scherm op zwart lukt niet: de telefoon houdt het scherm niet aan (energiebesparingsmodus?)": "No se puede oscurecer: el teléfono no mantiene la pantalla encendida (¿modo de bajo consumo?)"
 }
