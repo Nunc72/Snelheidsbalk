@@ -56,7 +56,7 @@ const dec = x => (LANG === 'en' ? String(x) : String(x).replace('.', ','));
 
 let DICT = null;
 const PATS = [];
-const DICT_V = 6;
+const DICT_V = 8;
 function setDict(d) {
   DICT = d;
   PATS.length = 0;
@@ -64,6 +64,9 @@ function setDict(d) {
   for (const [k, v] of Object.entries(DICT)) {
     const k2 = k.replace(/^[\s,·:]+/, ''), v2 = v.replace(/^[\s,·:]+/, '');
     if (k2 !== k && k2 && !DICT[k2]) DICT[k2] = v2;
+    // Een melding met daarachter de fout ("Route berekenen lukt niet: geen route"): ook zonder dubbele punt
+    const k3 = k.replace(/\s*:\s*$/, '');
+    if (k3 !== k && k3 && !DICT[k3]) DICT[k3] = v.replace(/\s*:\s*$/, '');
   }
   for (const [k, v] of Object.entries(DICT)) {
     if (!/\{\d\}/.test(k)) continue;

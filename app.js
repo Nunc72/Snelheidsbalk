@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '414';
+const VERSION = '415';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4782,7 +4782,8 @@ function stopPoints(pts) {
   return { type: 'FeatureCollection', features: pts.map((p, i) => pointFeature(Array.isArray(p) ? p : [p.lon, p.lat],
     i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'via')) };
 }
-function endsPaint(dark, start = 13, end = 10, via = 9, width = 4) {
+// Begin en eind even groot (de maat van de eindstip)
+function endsPaint(dark, start = 10, end = 10, via = 9, width = 4) {
   const blue = dark ? '#3D8BFF' : '#1F6FE0';
   // look: een plek die nog van alles kan worden (vertrek, bestemming of rondkijken): donkergrijs.
   // here: je eigen positie als doorschijnende blauwe druppel, zodat je een punt eronder nog ziet.
@@ -4948,7 +4949,7 @@ function addPlanLayers(m) {
 function addPlanEnds(m) {
   m.addSource('pends', { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'pends', type: 'circle', source: 'pends', layout: { visibility: 'none' },
-    paint: { ...endsPaint(mapDark(), 10, 9, 7, 3.5), 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport' } });
+    paint: { ...endsPaint(mapDark(), 9, 9, 7, 3.5), 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport' } });
 }
 // Alleen zichtbaar zolang de planner open is; dan is de lopende route zelf even weg
 function syncPlanLayers() {
@@ -5513,7 +5514,7 @@ function addMsLayers(m) {
   m.addLayer({ id: 'guide', type: 'line', source: 'guide', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': dark ? '#f2f2f7' : '#1c1c1e', 'line-width': 2.2, 'line-dasharray': [3, 2.5], 'line-opacity': 0.75 } });
   m.addSource('pts', { type: 'geojson', data: EMPTY_FC });
-  m.addLayer({ id: 'pts', type: 'circle', source: 'pts', paint: { ...endsPaint(dark, 9, 8, 7, 3.5), 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport' } });
+  m.addLayer({ id: 'pts', type: 'circle', source: 'pts', paint: { ...endsPaint(dark, 8, 8, 7, 3.5), 'circle-pitch-alignment': 'map', 'circle-pitch-scale': 'viewport' } });
   scaleLines(m, { 'ms-casing': 10, 'ms-line': 6, 'old-line': 6, guide: 2.2 });
 }
 
@@ -5752,7 +5753,10 @@ function parseHours(oh) {
 const ohTime = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 const ohDay = t => (t == null ? '' : !t.length ? 'Gesloten' : t[0][0] === 0 && t[0][1] === 1440 ? 'Hele dag'
   : t.map(([a, b]) => ohTime(a) + '–' + ohTime(b)).join(', '));
-const OH_NL = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag', 'zondag'];
+// Dagnamen in de taal van de app, maandag eerst (1 januari 2024 was een maandag)
+const dayNames = style => Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(LOCALE, { weekday: style }).replace(/\.$/, ''));
+// Kort hooguit 3 letters (Portugees geeft anders "segunda")
+const OH_NL = dayNames('long'), DAY_SHORT = dayNames('short').map(d => (d.length > 4 ? d.slice(0, 3) : d));
 // 9:00, 10:30 (zonder voorloopnul, zoals je het zegt)
 const ohClock = m => Math.floor(m / 60) % 24 + ':' + String(m % 60).padStart(2, '0');
 // Nu open of dicht, met de eerstvolgende tijd
@@ -5817,7 +5821,7 @@ function fillShopInfo(box, p, done = () => {}) {
       + (phone ? `<li><span class="k">Telefoon</span><a class="v" href="tel:${phone.split(';')[0].replace(/[^+\d]/g, '')}"></a></li>` : '')
       + (web ? `<li><span class="k">Website</span><a class="v web" target="_blank" rel="noopener"></a></li>` : '')
       + (week ? `<li><span class="k">Deze week</span><span class="v week">${week.map((w, d) =>
-        `<span${d === today ? ' class="now"' : ''}>${['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'][d]}</span><span${d === today ? ' class="now"' : ''}>${ohDay(w) || '?'}</span>`).join('')}</span></li>` : '')
+        `<span${d === today ? ' class="now"' : ''}>${DAY_SHORT[d]}</span><span${d === today ? ' class="now"' : ''}>${ohDay(w) || '?'}</span>`).join('')}</span></li>` : '')
       + '</ul>';
     if (phone) box.querySelector('a[href^="tel:"]').textContent = phoneText(phone);
     if (web) { const a = box.querySelector('a.web'); a.href = /^https?:/.test(web) ? web : 'https://' + web; a.textContent = webText(web); }
@@ -7140,7 +7144,8 @@ document.querySelectorAll('.modes button').forEach(b => b.addEventListener('clic
 const PARK = 'https://raw.githubusercontent.com/Nunc72/Snelheidsbalk/parking-data/';
 const PARK_GRID = 0.05, PARK_SOON = 120, PARK_AWAY = 150;
 const PARK_DAYS = ['ZONDAG', 'MAANDAG', 'DINSDAG', 'WOENSDAG', 'DONDERDAG', 'VRIJDAG', 'ZATERDAG'];
-const PARK_SHORT = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
+// Zondag eerst, zoals getDay()
+const PARK_SHORT = [DAY_SHORT[6], ...DAY_SHORT.slice(0, 6)];
 const parkMemo = new Map();
 function parkTile(lat, lon) {
   const path = `p/${Math.floor(lat / PARK_GRID)}_${Math.floor(lon / PARK_GRID)}.json`;

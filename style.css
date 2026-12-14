@@ -74,23 +74,23 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 /* Als kaartmarker: MapLibre zet hem op zijn plek, vanuit de linkerbovenhoek */
 .car.marker { position: absolute; top: 0; left: 0; }
 /* Zonder navigatie: een blauwe stip met witte rand, zonder pijl */
-.car.dot { width: 24px; height: 24px; }
-.car.dot > div { width: 17px; height: 17px; transform: none !important; }
+.car.dot { width: 28px; height: 28px; }
+.car.dot > div { width: 25px; height: 25px; transform: none !important; }
 .car.dot > div > div { display: none; }
 /* Je positie zonder navigatie: een doorschijnende blauwe druppel, zodat je een punt eronder (bijv. je bestemming) ziet */
 .car.marker { z-index: 50; }
-/* Je positie: een waterdruppel van bovenaf, zonder kleur. Doorzichtig (de kaart schijnt erdoor),
+/* Je positie (even groot als de eindstip met zijn witte rand, 25 px): een waterdruppel van bovenaf, zonder kleur. Doorzichtig (de kaart schijnt erdoor),
    een zilveren rand, glimlicht linksboven en het doorvallende licht rechtsonder; een zachte schaduw eronder */
 .car.dot { background: none; box-shadow: none !important; }
 .car.dot > div, .msdot.k-here, .tme:not(.from) {
-  width: 17px; height: 17px; border: 0; border-radius: 50%;
+  width: 25px; height: 25px; border: 0; border-radius: 50%;
   background: radial-gradient(circle at 32% 27%, #fff 0, #fff 9%, rgba(255,255,255,.7) 16%, rgba(255,255,255,0) 30%),
     radial-gradient(circle at 64% 74%, rgba(255,255,255,.75) 0, rgba(255,255,255,0) 24%),
     radial-gradient(circle at 50% 50%, rgba(255,255,255,0) 0, rgba(255,255,255,.04) 48%, rgba(99,99,102,.3) 78%, rgba(99,99,102,.65) 100%);
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.9), 0 1px 2px rgba(0,0,0,.3), 1px 2px 4px rgba(0,0,0,.2); }
 /* Begin, tussenstops en eind als HTML boven de plekken op de zoekkaart (zoals de stippen in de kaartlaag) */
 /* Even groot als de stippen in de kaartlaag (straal 9/8/7 plus rand 3.5) */
-.msdot { z-index: 40; width: 25px; height: 25px; border-radius: 50%; border: 3.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; }
+.msdot { z-index: 40; width: 23px; height: 23px; border-radius: 50%; border: 3.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; }
 .msdot.k-start { background: #2E9E4F; }
 .msdot.k-look { background: #636366; }
 .msdot.k-end { width: 23px; height: 23px; background: #E5484D; }
@@ -746,12 +746,12 @@ button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1
 /* Een ander vertrekpunt dan je live locatie: groen, net als het vertrekpunt van een route */
 .tme.from { background: #636366; }
 /* Het Nabij-punt bij een route: kleur en maat van het waypoint (zoals de stippen in het overzicht) */
-.tme.from.k-start { width: 20px; height: 20px; background: #2E9E4F; box-shadow: 0 0 0 3.5px #fff, 0 1px 5px rgba(0,0,0,.3); }
+.tme.from.k-start { width: 18px; height: 18px; background: #2E9E4F; box-shadow: 0 0 0 3.5px #fff, 0 1px 5px rgba(0,0,0,.3); }
 .tme.from.k-end { width: 18px; height: 18px; background: #E5484D; box-shadow: 0 0 0 3.5px #fff, 0 1px 5px rgba(0,0,0,.3); }
 .tme.from.k-via { width: 14px; height: 14px; background: #fff; box-shadow: 0 0 0 3.5px #1F6FE0, 0 1px 5px rgba(0,0,0,.3); }
-.tme.from.k-look { width: 20px; height: 20px; box-shadow: 0 0 0 3.5px #fff, 0 1px 5px rgba(0,0,0,.3); }
+.tme.from.k-look { width: 18px; height: 18px; box-shadow: 0 0 0 3.5px #fff, 0 1px 5px rgba(0,0,0,.3); }
 /* Tijdens navigatie zijn de stippen van de route groter (straal 13/10/9, rand 4) */
-body.livenav .tme.from.k-start { width: 26px; height: 26px; box-shadow: 0 0 0 4px #fff, 0 1px 5px rgba(0,0,0,.3); }
+body.livenav .tme.from.k-start { width: 20px; height: 20px; box-shadow: 0 0 0 4px #fff, 0 1px 5px rgba(0,0,0,.3); }
 body.livenav .tme.from.k-end { width: 20px; height: 20px; box-shadow: 0 0 0 4px #fff, 0 1px 5px rgba(0,0,0,.3); }
 body.livenav .tme.from.k-via { width: 18px; height: 18px; box-shadow: 0 0 0 4px #1F6FE0, 0 1px 5px rgba(0,0,0,.3); }
 /* Plekkaartjes: de navigatie-instructie hoort er niet boven */
