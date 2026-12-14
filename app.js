@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '415';
+const VERSION = '416';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -781,8 +781,20 @@ map.on('error', e => { if (!map.isStyleLoaded() && !e.sourceId && !e.tile) toast
 
 const markerEl = document.createElement('div');
 markerEl.className = 'car marker dot';
-markerEl.innerHTML = '<div><div></div></div>';
+markerEl.innerHTML = '<span class="acc"></span><div><div></div></div>';
 const marker = new maplibregl.Marker({ element: markerEl, rotationAlignment: 'map' });
+// Een zacht, ademend kringetje rond je positie: zo groot als de GPS-nauwkeurigheid (de straal in meters,
+// omgerekend naar pixels op deze zoom en breedtegraad). Hooguit 300 px; kleiner dan 40 px tonen we 40 px,
+// zodat hij om de parel heen blijft.
+function syncAcc() {
+  const el = markerEl.firstElementChild;
+  if (!state.fix || !state.fix.acc) { el.hidden = true; return; }
+  const mpp = 40075016.686 * Math.cos(state.fix.lat * Math.PI / 180) / (512 * 2 ** map.getZoom());
+  el.hidden = false;
+  el.style.setProperty('--d', Math.round(Math.min(300, Math.max(40, 2 * state.fix.acc / mpp))) + 'px');
+  markerEl.classList.toggle('night', mapDark());
+}
+map.on('zoom', () => { if (markerOn) syncAcc(); });
 
 let routeCoords = [];
 const lineFeature = coords => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: {} });
@@ -1670,7 +1682,7 @@ function showCar() {
   const overlay = !!state.nav && state.following;
   $('car').hidden = !overlay;
   const on = !overlay && !!state.fix && !msmap;
-  if (on) marker.setLngLat([state.fix.lon, state.fix.lat]).setRotation(state.heading || 0);
+  if (on) { marker.setLngLat([state.fix.lon, state.fix.lat]).setRotation(state.heading || 0); syncAcc(); }
   if (on !== markerOn) { if (on) marker.addTo(map); else marker.remove(); markerOn = on; }
 }
 
