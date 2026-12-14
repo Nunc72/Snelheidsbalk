@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '435';
+const VERSION = '436';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8945,16 +8945,39 @@ function osrmBend(shape, i) {
   while (d < -180) d += 360;
   return Math.abs(d);
 }
+// Een splitsing waar OSRM niks zegt (je gaat "rechtdoor"), terwijl er een tweede pad ook ongeveer rechtdoor gaat:
+// beide binnen 45 graden van rechtdoor en minstens 15 graden uit elkaar (in het Vondelpark). Dan "houd rechts
+// aan" of "houd links aan", naar welke kant van het andere pad je gaat. Per kruising in de stap (de eerste is de
+// afslag zelf, die telt alleen als de stap rechtdoor is).
+const FORK_AHEAD = 45, FORK_APART = 15;
+function osrmForks(s, at, straight) {
+  const out = [], g = s.geometry.coordinates;
+  const turn = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+  (s.intersections || []).forEach((x, k) => {
+    if ((k === 0 && !straight) || x.in == null || x.out == null || !x.bearings) return;
+    const ahead = x.bearings[x.in] + 180, mine = turn(x.bearings[x.out] - ahead);
+    if (Math.abs(mine) > FORK_AHEAD) return;
+    const other = x.bearings.map((b, j) => (j !== x.in && j !== x.out && x.entry[j] ? turn(b - ahead) : null))
+      .filter(d => d != null && Math.abs(d) <= FORK_AHEAD && Math.abs(d - mine) >= FORK_APART);
+    if (other.length !== 1) return;
+    let j = 0, best = Infinity;
+    g.forEach((c, i) => { const d = Math.abs(c[0] - x.location[0]) + Math.abs(c[1] - x.location[1]); if (d < best) { best = d; j = i; } });
+    out.push({ type: mine > other[0] ? 23 : 24, begin_shape_index: at + j, end_shape_index: at + j, length: 0, time: 0, instruction: '', fork: true,
+      ...(s.name && { street_names: [s.name] }) });
+  });
+  return out;
+}
 // Eén route van OSRM in de vorm van de routedienst (etappes, afslagen met plek op de lijn): de rest van de app
 // (afslagen opruimen, stem, kaart) werkt er zo hetzelfde mee
 function osrmTrip(route) {
   const legs = route.legs.map(leg => {
-    const shape = [], maneuvers = [], walk = [];
+    const shape = [], maneuvers = [], walk = [], forks = [];
     let onFerry = false;
     leg.steps.forEach((s, k) => {
       const g = s.geometry.coordinates, at = shape.length ? shape.length - 1 : 0;
       shape.push(...(shape.length ? g.slice(1) : g));
       const end = shape.length - 1, t = s.maneuver.type, mod = s.maneuver.modifier;
+      forks.push(...osrmForks(s, at, ['new name', 'notification', 'use lane', 'continue'].includes(t) && (!mod || mod === 'straight')));
       const ferry = s.mode === 'ferry' || (s.intersections || []).some(x => (x.classes || []).includes('ferry'));
       let type;
       if (t === 'depart') type = 1;
@@ -8983,6 +9006,11 @@ function osrmTrip(route) {
         maneuvers.push({ type: 27, begin_shape_index: end, end_shape_index: end, length: 0, time: 0, instruction: '', ...(next.name && { street_names: [next.name] }) });
       if (s.mode === 'pushing bike' && !ferry && s.distance > 0) walk.push([at, end]);
     });
+    // Splitsingen zonder eigen stap: erbij, niet vlak bij een andere afslag (30 m)
+    const cum = [0];
+    for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
+    for (const f of forks) if (!maneuvers.some(m => m.type !== 1 && Math.abs(cum[m.begin_shape_index] - cum[f.begin_shape_index]) < 30)) maneuvers.push(f);
+    maneuvers.sort((x, y) => x.begin_shape_index - y.begin_shape_index);
     return { shape: encodePolyline6(shape), maneuvers, summary: { time: leg.duration, length: leg.distance / 1000 }, walk };
   });
   return { legs, summary: { time: route.duration, length: route.distance / 1000 } };
@@ -9489,9 +9517,19 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       if (Math.sign(near) === Math.sign(wide)) continue;
       // Netto nauwelijks een andere kant op: een knikje, niks zeggen
       if (Math.abs(wide) < SILLY_MAX) { m.quiet = true; continue; }
-      const right = wide > 0, big = Math.abs(wide);
-      m.type = big < KEEP_MAX ? (right ? 23 : 24) : big > 150 ? (right ? 11 : 14) : (right ? 10 : 15);
-      for (const o of maneuvers) if (o !== m && !o.quiet && ALL.has(o.type) && Math.abs(cum[o.begin_shape_index] - at) < JOG_BIKE) o.quiet = true;
+      // Alle afslagen op die hoek samen (de routedienst geeft er soms drie: linksaf, linksaf, rechtsaf de brug op):
+      // de richting voor de eerste tegen die na de laatste, gezegd bij de eerste. Bij de Olifantsbrug: netto 89
+      // graden linksaf, terwijl "even rechts" op de brug zelf over 40 m maar 38 graden links mat.
+      const group = maneuvers.filter(o => !o.quiet && ALL.has(o.type) && Math.abs(cum[o.begin_shape_index] - at) < JOG_BIKE);
+      const x = Math.min(...group.map(o => cum[o.begin_shape_index])), y = Math.max(...group.map(o => cum[o.begin_shape_index]));
+      let net = bearing(shapeAt(shape, cum, y), shapeAt(shape, cum, y + 30)) - bearing(shapeAt(shape, cum, x - 30), shapeAt(shape, cum, x));
+      while (net > 180) net -= 360;
+      while (net < -180) net += 360;
+      if (Math.abs(net) < SILLY_MAX) { group.forEach(o => { o.quiet = true; }); continue; }
+      const right = net > 0, big = Math.abs(net), first = group.find(o => cum[o.begin_shape_index] === x) || m;
+      first.type = big < KEEP_MAX ? (right ? 23 : 24) : big > 150 ? (right ? 11 : 14) : (right ? 10 : 15);
+      if (first !== m && m.street_names) first.street_names = m.street_names;
+      for (const o of group) if (o !== first) o.quiet = true;
     }
     // "Houd links aan" terwijl de weg over 60 m netto de andere kant op gaat (de Blauwbrug: even naar links, dan
     // rechts de brug over): niks zeggen, de echte afslag komt zo
@@ -10289,8 +10327,11 @@ function voiceNav(n, next, d, via) {
     // Vlak daarna nog een afslag: meteen meezeggen
     const after = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && !m.quiet && n.cum[m.begin_shape_index] > n.cum[next.begin_shape_index] + 1);
     const gap = after ? n.cum[after.begin_shape_index] - n.cum[next.begin_shape_index] : Infinity;
-    const clip2 = after && voiceClip(after);
-    if (clip2 && gap < (bikeTurn ? Math.max(50, v * 10) : Math.max(150, v * 10))) { keys.push('daarna', clip2); voice.said.set(after, 2); }
+    // Bestemming en tussenstop: die zeggen we bij aankomst (niet ook "daarna bestemming links")
+    const stop = after && after.type >= 4 && after.type <= 6;
+    const clip2 = after && !stop && voiceClip(after);
+    // Fiets: binnen 80 m (linksaf en 70 m verder rechtsaf: beide noemen, anders hoor je de tweede te laat)
+    if (clip2 && gap < (bikeTurn ? Math.max(80, v * 12) : Math.max(150, v * 10))) { keys.push('daarna', clip2); voice.said.set(after, 2); }
     voicePlay(keys);
     return;
   }
@@ -10645,8 +10686,12 @@ function updateNav(p) {
   // route staat, op een parkeerplaats of aan de overkant; dan telde de afstand langs de route niet mee)
   // Lopen: pas echt bij de deur (10 m langs de route, of hemelsbreed 15 tot 25 m), anders hoorde je "bestemming
   // bereikt" terwijl je er nog een halve minuut vanaf liep
-  const walking = n.mode === 'pedestrian';
-  if (remaining < (walking ? 10 : 30) || (nearEnd && nearEnd < (walking ? Math.max(15, Math.min(25, acc)) : Math.max(50, Math.min(75, acc))))) {
+  // Fiets: ook pas vlak ervoor (15 m langs de route, of hemelsbreed 20 tot 35 m); op 60 m zei hij al "je bent op je
+  // bestemming", met nog een afslag te gaan
+  const walking = n.mode === 'pedestrian', biking = n.mode === 'bicycle';
+  const endAlong = walking ? 10 : biking ? 15 : 30;
+  const endNear = walking ? Math.max(15, Math.min(25, acc)) : biking ? Math.max(20, Math.min(35, acc)) : Math.max(50, Math.min(75, acc));
+  if (remaining < endAlong || (nearEnd && nearEnd < endNear)) {
     $('injam').hidden = true;
     setInstrIcon('ti-flag');
     $('instr-title').textContent = 'Je bent er';
