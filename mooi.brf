@@ -113,8 +113,12 @@ assign probablyGood = or ispaved and ( or isbike highway=footway ) not isunpaved
 # (Suppressing turncost while following longdistance-cycleways
 # makes them a little bit more magnetic)
 #
+# Mooie route: paden in het groen (parken) slingeren; daar kosten bochten bijna niets
+assign greenpath = and estimated_forest_class=6 highway=footway|path|cycleway|pedestrian|track|bridleway
+
 assign turncost = if is_ldcr then 0
                   else if junction=roundabout then 0
+                  else if greenpath then 10
                   else 90
 
 
@@ -250,11 +254,11 @@ assign no_river_penalty
 assign no_forest_penalty
    switch consider_forest
      switch estimated_forest_class=  1
-     switch estimated_forest_class=1  0.5
-     switch estimated_forest_class=2  0.4
-     switch estimated_forest_class=3  0.25
-     switch estimated_forest_class=4  0.15
-     switch estimated_forest_class=5  0.1
+     switch estimated_forest_class=1  0.9
+     switch estimated_forest_class=2  0.8
+     switch estimated_forest_class=3  0.7
+     switch estimated_forest_class=4  0.55
+     switch estimated_forest_class=5  0.35
      switch estimated_forest_class=6  0 99 0
 
 assign town_penalty
@@ -411,11 +415,12 @@ assign dummyUsage = smoothness=
 # Mooie route: duurder naarmate lawaaiiger, drukker, minder groen en verder van water
 assign costfactor =
   if greater basecost 9000 then basecost
-  else multiply basecost
+  else multiply ( if greenpath then 0.6 else 1 )
+       multiply basecost
        add 1
        add multiply 0.25 noise_penalty
        add multiply 0.3 traffic_penalty
-       add multiply 0.3 no_forest_penalty
+       add multiply 1.0 no_forest_penalty
            multiply 0.15 no_river_penalty
 
 ---context:node  # following code refers to node tags

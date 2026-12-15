@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '444';
+const VERSION = '445';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9178,7 +9178,7 @@ const BROUTER = 'https://brouter.de/brouter', MOOI_FAR = 25000, MOOI_MORE = 1.2,
 let mooiProfile = null;
 function mooiId(fresh) {
   if (!mooiProfile || fresh) {
-    mooiProfile = fetch('mooi.brf').then(r => r.text())
+    mooiProfile = fetch('mooi.brf?v=' + VERSION).then(r => r.text())
       .then(t => fetch(`${BROUTER}/profile`, { method: 'POST', body: t })).then(r => r.json())
       .then(j => j.profileid || Promise.reject(new Error(j.error || 'profiel')));
     mooiProfile.catch(() => { mooiProfile = null; });
