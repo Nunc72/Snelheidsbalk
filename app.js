@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '443';
+const VERSION = '444';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10529,10 +10529,10 @@ function voiceClip(m, via) {
 // en vlak ervoor (zo'n 6 seconden).
 // Mijlen-landen: geen afstand (er zijn alleen meters ingesproken), alleen vlak ervoor.
 // Fietsen: een afslag (links, rechts, scherp) twee keer: zo'n 100 m ervoor "Verderop sla rechtsaf"
-// (zolang "Verderop" niet is ingesproken: "Over 100 meter") en dan op zo'n 40 tot 50 m "Sla rechtsaf" (op 20 m
-// was te laat). Aanhouden alleen op zo'n 40 m. Rotonde, pont en bestemming zoals altijd.
+// (zolang "Verderop" niet is ingesproken: "Over 100 meter") en dan op zo'n 25 m "Sla rechtsaf" (op 20 m
+// was te laat, 50 m te vroeg; hard fietsen: zo'n 5 seconden ervoor). Aanhouden alleen op zo'n 25 m. Rotonde, pont en bestemming zoals altijd.
 const BIKE_TURN = new Set([9, 10, 11, 14, 15, 16, 23, 24]), BIKE_REAL = new Set([10, 11, 14, 15]),
-  BIKE_FAR = 100, BIKE_FAR_MIN = 55, BIKE_NOW = 40, BIKE_KEEP = 40;
+  BIKE_FAR = 100, BIKE_FAR_MIN = 55, BIKE_NOW = 25, BIKE_KEEP = 25;
 // De eerste afslag na m (geen stop of bestemming), hooguit max meter verder
 function turnAfter(n, m, max) {
   const at = n.cum[m.begin_shape_index];
@@ -10546,7 +10546,7 @@ function stopLine(n, k) {
   if (after) {
     keys.push('daarna', voiceClip(after));
     // Nog ver genoeg weg: vlak ervoor nog een keer; anders was dit hem
-    voice.said.set(after, n.cum[after.begin_shape_index] - n.along > Math.max(BIKE_NOW, v * 8) ? 2 : 3);
+    voice.said.set(after, n.cum[after.begin_shape_index] - n.along > Math.max(BIKE_NOW, v * 5) ? 2 : 3);
   }
   return keys;
 }
@@ -10558,7 +10558,7 @@ function voiceNav(n, next, d, via) {
   const v = Math.max(4, state.fix && state.fix.speed || 0);
   const bikeTurn = n.mode === 'bicycle' && !via && BIKE_TURN.has(next.type);
   const real = bikeTurn && BIKE_REAL.has(next.type);
-  const nowAt = bikeTurn ? (real ? Math.max(BIKE_NOW, v * 8) : Math.max(BIKE_KEEP, v * 8)) : Math.max(30, v * 6);
+  const nowAt = bikeTurn ? (real ? Math.max(BIKE_NOW, v * 5) : Math.max(BIKE_KEEP, v * 5)) : Math.max(30, v * 6);
   const said = voice.said.get(next) || 0;
   // Tussenstop: één keer vooraf ("Verderop tussenstop rechts", met de afslag erna als die vlak na de stop komt:
   // "daarna linksaf"); bij de stop zelf zie updateNav (stopLine)
