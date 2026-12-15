@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '441';
+const VERSION = '442';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -856,9 +856,10 @@ const ICON_PATHS = {
   // Metro: een afgerond vierkant met een uitgespaarde M (evenodd, zie iconHtml)
   metro: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 17h2.2v-6.3L12 15l2.8-4.3V17H17V7h-2.6L12 11 9.6 7H7z',
   plane: 'M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
-  // Vogeltje (eigen silhouet, met pootjes): de mooie fietsroute, zie drawAltTags
-  bird: 'M1.5 18L6.5 14C6.5 9.5 9.8 7.2 13.5 7.2C14.2 5 15.8 3.8 17.6 3.8C19.4 3.8 20.6 5 21 6.4L23 7.4L20.9 8.2C20.7 13.7 16.9 17.6 11.5 17.6'
-    + 'C9.6 17.6 8.2 17.2 7.2 16.6ZM10.4 17.4h1.4v3.4h-1.4zM13.4 17.2h1.4v3.6h-1.4z',
+  // Vogeltje (eigen silhouet: schuin, lange staart, pootjes schuin naar voren): de mooie fietsroute, zie drawAltTags
+  bird: 'M23 5.2C21.6 4.8 20.4 4.2 19.6 3.4C18.4 2.2 16.4 2 14.8 3.2C13.9 3.9 13.4 4.8 13.1 5.7C10.5 7 8.4 8.9 6.8 11.1'
+    + 'C4.6 12.6 2.6 14.6 1 17.6C3.6 16.4 5.8 15.8 7.9 15.6C9.6 16.4 11.3 16.8 13 16.8C16.8 16.8 19.6 14 19.6 9.2C19.6 7.6 20.6 6.3 23 5.2Z'
+    + 'M11.6 16.4l1.4-.3 2.4 4.4-1.4.4zM14.6 16.3l1.4-.5 2.6 4.1-1.3.6z',
 };
 function iconImage(id, dark) {
   const c = document.createElement('canvas');
