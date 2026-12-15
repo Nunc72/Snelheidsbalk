@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '440';
+const VERSION = '441';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -856,6 +856,9 @@ const ICON_PATHS = {
   // Metro: een afgerond vierkant met een uitgespaarde M (evenodd, zie iconHtml)
   metro: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 17h2.2v-6.3L12 15l2.8-4.3V17H17V7h-2.6L12 11 9.6 7H7z',
   plane: 'M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
+  // Vogeltje (eigen silhouet, met pootjes): de mooie fietsroute, zie drawAltTags
+  bird: 'M1.5 18L6.5 14C6.5 9.5 9.8 7.2 13.5 7.2C14.2 5 15.8 3.8 17.6 3.8C19.4 3.8 20.6 5 21 6.4L23 7.4L20.9 8.2C20.7 13.7 16.9 17.6 11.5 17.6'
+    + 'C9.6 17.6 8.2 17.2 7.2 16.6ZM10.4 17.4h1.4v3.4h-1.4zM13.4 17.2h1.4v3.6h-1.4z',
 };
 function iconImage(id, dark) {
   const c = document.createElement('canvas');
@@ -1517,9 +1520,6 @@ const ICON_STROKES = {
   // Dierentuin: de set heeft alleen een pootje, en dat is ook de dierenwinkel
   elephant: '<path d="M9 5h5a7 7 0 0 1 7 7v7h-3v-4h-6v4h-3v-4.5"/><path d="M9 5a6 6 0 0 0 -6 6v6a1 1 0 0 0 2 0v-4a4 4 0 0 0 4 1.5"/>'
     + '<path d="M11 6v3a3 3 0 0 0 3 3h1"/><path d="M6.5 9h.01"/>',
-  // Vogeltje: de mooie fietsroute (de vorm van Lucide, ISC-licentie)
-  bird: '<path d="M16 7h.01"/><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/><path d="m20 7 2 .5-2 .5"/>'
-    + '<path d="M10 18v3"/><path d="M14 17.75V21"/><path d="M7 18a6 6 0 0 0 3.84-10.61"/>',
 };
 // Dezelfde iconen als op de kaart (trein, vliegtuig); 'mi-…' is zo'n eigen icoon, 'si-…' een eigen lijn-icoon,
 // de rest komt uit de iconenset
@@ -4975,7 +4975,7 @@ function drawAltTags() {
         : `<span class="ecopct worse">−${t}%</span><i class="ti ti-leaf worse" aria-label="${t}% minder zuinig dan de snelste"></i>`;
     }
     // Fiets: een vogeltje bij de mooie route (zie mooiRoute)
-    if (r.mooi) leaf = iconHtml('si-bird').replace('aria-hidden="true"', 'aria-label="Mooie route" role="img"');
+    if (r.mooi) leaf = iconHtml('mi-bird').replace('aria-hidden="true"', 'aria-label="Mooie route" role="img"');
     el.innerHTML = leaf + fmtDuration(r.time + jamSec(jamsOf(r), 0, Infinity));
     el.addEventListener('click', e => { e.stopPropagation(); selectAlt(i); });
     shield(el);
@@ -9802,9 +9802,22 @@ async function reroute() {
       const list = distinctRoutes((await Promise.all(tries)).flat());
       if (!list.length) throw new Error('geen route');
       nav = preferred(list, r => r.time);
+    } else if (n.mooi) {
+      // De mooie route gekozen: opnieuw een mooie route vanaf hier (zie mooiRoute). Lukt dat niet (BRouter
+      // bezet), dan langs de vastgezette punten zoals bij elke gekozen route; de volgende keer weer mooi
+      const plain = [hereNow(), ...n.legStops.slice(n.legIdx)];
+      const line = mooiOk(plain) ? mooiLine(plain).catch(() => null) : null;
+      const all = await fetchRoutes(plain, 0, 'bicycle');
+      const [m] = line ? await mooiRoute(plain, line, all).catch(() => []) : [];
+      nav = m || all.find(r => r.mooi);
+      if (!nav) {
+        [nav] = ahead.length ? await fetchRoutes(pts, 0, 'bicycle') : all;
+        if (ahead.length) withVia(nav, ahead);
+      }
+      nav.mooi = true;
     } else [nav] = await fetchRoutes(pts, 0, n.mode, n.mode === 'bicycle' ? null : n.opts);
     if (state.nav !== n) return;
-    if (ahead.length) withVia(nav, ahead);
+    if (ahead.length && !nav.mooi) withVia(nav, ahead);
     nav.jams = n.jams;
     nav.voiceGo = true;
     state.nav = nav;
