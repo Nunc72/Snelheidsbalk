@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '442';
+const VERSION = '443';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5242,6 +5242,9 @@ async function computePreview(note) {
     savedPick = null;
   }
   noRoute('Route berekenen…', true);
+  // Fiets: de lijn van de mooie route meteen vragen, tegelijk met de gewone routes; die tonen we niet later
+  // dan nodig, de mooie route komt erbij als hij klaar is (zie laterMooi)
+  const line = navigator.onLine && mooiOk(pts) ? mooiLine(pts).catch(() => null) : null;
   try {
     // Gedownloade route: alleen zonder internet uit de opslag (of als berekenen niet lukt).
     // Met internet gewoon opnieuw, met alternatieven: misschien is er nu een betere.
@@ -5250,6 +5253,7 @@ async function computePreview(note) {
       : await fetchWithShort(pts).catch(e => { if (sp) return [freshNav(sp.nav)]; throw e; });
     if (seq !== previewSeq) return;
     for (const r of routes) r.legStops = pts.slice(1);
+    const fetched = [...routes];
     if (routes.length > 1) routes.splice(0, routes.length, ...shownRoutes(routes));
     previewNav = routes[0];
     previewData = { coords: previewNav.shape, pts, routes, sel: 0, note };
@@ -5259,9 +5263,30 @@ async function computePreview(note) {
     previewWx();
     $('qok').disabled = false;
     previewJams();
+    if (line) laterMooi(seq, pts, line, fetched);
   } catch (e) {
     if (seq === previewSeq) noRoute('Route berekenen lukt niet: ' + e.message);
   }
+}
+// De mooie route erbij zodra hij klaar is, zolang je nog naar dezelfde routes kijkt (niet na Start of
+// andere stops). Gaat een getoonde route al grotendeels dezelfde weg, dan krijgt die het vogeltje. Anders
+// een route erbij; bij drie routes in plaats van de laatste, tenzij je die gekozen hebt. De gekozen route
+// blijft gekozen en de kaart blijft staan.
+async function laterMooi(seq, pts, line, all) {
+  const [m] = await mooiRoute(pts, line, all).catch(() => []);
+  const d = previewData;
+  if (seq !== previewSeq || !previewNav || !d || !d.routes || !planning()) return;
+  const r = m || all.find(x => x.mooi);
+  if (!r) return;
+  r.mooi = true;
+  if (!d.routes.includes(r)) {
+    r.legStops = pts.slice(1);
+    r.jams = plan.jams;
+    const cut = d.routes.length >= 3 ? [...d.routes.keys()].reverse().find(i => i !== d.sel && i > 0) : undefined;
+    if (cut !== undefined) d.routes.splice(cut, 1, r); else d.routes.push(r);
+    d.sel = d.routes.indexOf(previewNav);
+  }
+  drawPreview();
 }
 
 // Naam van een plek: dichtstbijzijnde adres, anders de coördinaten
@@ -8869,16 +8894,8 @@ function shownRoutes(routes) {
       : travelMode === 'pedestrian' && short.time <= fast.time * 1.1 ? short : fast;
     const second = first === fast ? (cut || short) : fast;
     const list = second !== first && (cut && [first, second].includes(cut) || second.total <= first.total - 100) || (first === short && second.time < first.time - 60) ? [first, second] : [first];
-    const other = otherWay(routes.filter(r => !r.mooi), list, r => r.time / fast.time - 1);
+    const other = otherWay(routes, list, r => r.time / fast.time - 1);
     if (other) { other.otherWay = true; list.push(other); }
-    // De mooie route (zie mooiRoute) erbij. Gaat een getoonde route grotendeels dezelfde weg, dan in plaats
-    // van die (de voorgekozen route blijft); anders als derde
-    const mooi = routes.find(r => r.mooi);
-    const twin = mooi && list.findIndex(r => r !== mooi && overlap(r, mooi) > MOOI_SAME && overlap(mooi, r) > MOOI_SAME);
-    if (mooi && !list.includes(mooi) && twin !== 0) {
-      if (twin > 0) list[twin] = mooi;
-      else { if (list.length >= 3) list.pop(); list.push(mooi); }
-    }
     return list;
   }
   const f = new Map(routes.map(r => [r, fuel(r)]));
@@ -9177,7 +9194,7 @@ function mooiLine(pts) {
     const id = await mooiId(fresh);
     const lonlats = pts.map(p => `${(+p.lon).toFixed(6)},${(+p.lat).toFixed(6)}`).join('|');
     const r = await fetch(`${BROUTER}?lonlats=${lonlats}&profile=${id}&alternativeidx=0&format=geojson`,
-      { signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined });
+      { signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined });
     const j = await r.json();
     return j.features[0].geometry.coordinates.map(c => [c[0], c[1]]);
   };
@@ -9269,8 +9286,6 @@ async function otherFerry(pts, routes) {
 }
 
 async function fetchWithShort(pts) {
-  // Fiets: de lijn van de mooie route meteen vragen, tegelijk met de gewone routes
-  const line = mooiOk(pts) ? mooiLine(pts).catch(() => null) : null;
   // De sterk verkorte variant ook met alternatieven: die beginnen dan ook goed (bijv. via de
   // Wibautstraat), in plaats van allemaal met dezelfde omweg als de gewone route
   const [routes, ...short] = await Promise.all([fetchRoutes(pts, 2),
@@ -9284,10 +9299,9 @@ async function fetchWithShort(pts) {
   // kiezen, want een verbeterde route kan een andere verdringen.
   // Tegelijk: de andere kant op proberen en je eigen routes tussen dezelfde plekken
   const shown = shownRoutes(all);
-  const [better, extra, mooi] = await Promise.all([travelMode === 'auto' && all.length > 1 ? betterStarts(shown, pts, all) : shown,
-    extraRoutes(pts, shown),
-    line ? mooiRoute(pts, line, all).catch(() => []) : []]);
-  all = [...distinctRoutes([...better, ...all.filter(r => !shown.includes(r)), ...extra]), ...mooi];
+  const [better, extra] = await Promise.all([travelMode === 'auto' && all.length > 1 ? betterStarts(shown, pts, all) : shown,
+    extraRoutes(pts, shown)]);
+  all = distinctRoutes([...better, ...all.filter(r => !shown.includes(r)), ...extra]);
   return all;
 }
 
@@ -9786,6 +9800,7 @@ async function reroute() {
   const n = state.nav;
   // Langs een wandelpad: geen andere weg zoeken, het pad blijft de route
   if (!n || n.trail || state.routing || !state.fix) return;
+  let later = null;
   state.routing = true;
   state.lastRouteAt = Date.now();
   toast('Nieuwe route…', 2000);
@@ -9804,21 +9819,18 @@ async function reroute() {
       if (!list.length) throw new Error('geen route');
       nav = preferred(list, r => r.time);
     } else if (n.mooi) {
-      // De mooie route gekozen: opnieuw een mooie route vanaf hier (zie mooiRoute). Lukt dat niet (BRouter
-      // bezet), dan langs de vastgezette punten zoals bij elke gekozen route; de volgende keer weer mooi
+      // De mooie route gekozen: meteen verder langs de vastgezette punten (zoals bij elke gekozen route), en
+      // tegelijk een nieuwe mooie route vanaf hier vragen (zie mooiRoute). Die neemt het over als hij binnen
+      // 15 seconden komt en je nog op deze route rijdt (zie swapMooi); de volgende keer weer mooi
       const plain = [hereNow(), ...n.legStops.slice(n.legIdx)];
       const line = mooiOk(plain) ? mooiLine(plain).catch(() => null) : null;
-      const all = await fetchRoutes(plain, 0, 'bicycle');
-      const [m] = line ? await mooiRoute(plain, line, all).catch(() => []) : [];
-      nav = m || all.find(r => r.mooi);
-      if (!nav) {
-        [nav] = ahead.length ? await fetchRoutes(pts, 0, 'bicycle') : all;
-        if (ahead.length) withVia(nav, ahead);
-      }
-      nav.mooi = true;
+      const all = await fetchRoutes(pts, 0, 'bicycle');
+      [nav] = all;
+      if (line) later = mooiRoute(plain, line, all).catch(() => []);
     } else [nav] = await fetchRoutes(pts, 0, n.mode, n.mode === 'bicycle' ? null : n.opts);
     if (state.nav !== n) return;
-    if (ahead.length && !nav.mooi) withVia(nav, ahead);
+    if (ahead.length) withVia(nav, ahead);
+    if (n.mooi) nav.mooi = true;
     nav.jams = n.jams;
     nav.voiceGo = true;
     state.nav = nav;
@@ -9826,11 +9838,27 @@ async function reroute() {
     if (DEMO) demo.along = 0;
     setRouteLine(nav.shape);
     updateNav([state.fix.lon, state.fix.lat]);
+    if (later) swapMooi(nav, later);
   } catch (e) {
     // Mislukt (geen internet, routedienst bezet): na 8 seconden opnieuw bij de volgende afwijkende positie
   } finally {
     state.routing = false;
   }
+}
+// De nieuwe mooie route na herberekenen (zie reroute): alleen als je nog op de tussenroute rijdt en hij
+// binnen 15 seconden komt. Geen tweede "herberekenen" in de stem.
+async function swapMooi(nav, later) {
+  const t0 = Date.now();
+  const [m] = await later;
+  if (!m || state.nav !== nav || state.routing || Date.now() - t0 > 15000 || !state.fix) return;
+  m.mooi = true;
+  m.jams = nav.jams;
+  m.voiceGo = true;
+  state.nav = m;
+  shownLeg = -1;
+  if (DEMO) demo.along = 0;
+  setRouteLine(m.shape);
+  updateNav([state.fix.lon, state.fix.lat]);
 }
 
 // stay: de kaart blijft waar hij is (en wordt plat), in plaats van terug naar je positie
@@ -10440,7 +10468,13 @@ function voiceLoad() {
   const name = voice.name, dir = name === 'javier' ? 'stem/' : `stem/${name}/`;
   // Een zin die (nog) niet is ingesproken (bijv. goede-weg) blijft gewoon stil: niet ophalen of omzetten,
   // anders meldt de browser een fout
-  const decode = b => new Promise((ok, no) => { const pr = voice.ac.decodeAudioData(b, ok, no); if (pr && pr.catch) pr.catch(no); });
+  // Omzetten met een eigen, losse klankkast die nooit dicht gaat: Start maakt een verse klankkast (zie voiceFresh)
+  // en sloot daarmee de kast waarin nog werd omgezet. De zinnen die nog niet klaar waren bleven dan stil, tot
+  // de app opnieuw werd geladen (bijvoorbeeld door een taal te kiezen). Een omgezette zin speelt in elke kast.
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  try { if (!voice.dec && OAC) voice.dec = new OAC(1, 1, 44100); } catch (e) { /* dan de gewone kast */ }
+  const dec = voice.dec || voice.ac;
+  const decode = b => new Promise((ok, no) => { const pr = dec.decodeAudioData(b, ok, no); if (pr && pr.catch) pr.catch(no); });
   const p = voice.loading = Promise.all(VOICE_CLIPS.map(k => fetch(`${dir}${k}.m4a`).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('geen ' + k))))
     .then(decode).then(buf => [k, buf], () => [k, null])))
     // Intussen een andere stem gekozen: deze laten vallen
