@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '446';
+const VERSION = '447';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9582,7 +9582,7 @@ function trimSpurs(trip, legStops = []) {
     const legA = trip.legs[k], legB = trip.legs[k + 1];
     const bIdx = j => keepA + 1 + (j - firstB) - q;
     legA.maneuvers = legA.maneuvers.filter(m => (m.begin_shape_index <= q && m.begin_shape_index < keepA) || (m.type >= 4 && m.type <= 6)).map(m => {
-      if (m.type >= 4 && m.type <= 6) return { ...m, type: Math.abs(side) < 4 ? 4 : side > 0 ? 6 : 5, begin_shape_index: endA, end_shape_index: endA };
+      if (m.type >= 4 && m.type <= 6) return { ...m, type: Math.abs(side) < 0.5 ? 4 : side > 0 ? 6 : 5, begin_shape_index: endA, end_shape_index: endA };
       return { ...m, end_shape_index: Math.min(m.end_shape_index, endA) };
     });
     legB.maneuvers = legB.maneuvers.filter(m => m.begin_shape_index === 0 || (m.begin_shape_index >= firstB && bIdx(m.begin_shape_index) > 0))
@@ -9625,6 +9625,17 @@ function navFromTrip(trip, mode, legStops) {
   });
   const cum = [0];
   for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
+  // Een bestemming of tussenstop ligt nooit midden op de weg, maar links of rechts ervan: zegt de routedienst
+  // geen kant (de speld ligt vlak bij of op de weg), dan de kant waar de speld van de laatste 15 m ligt. Loopt de
+  // route tot op de speld (het stukje naar de deur), dan de kant van de weg daarvoor (40 tot 15 m ervoor)
+  for (const m of maneuvers) {
+    const pin = m.type === 4 && legStops && legStops[m.leg];
+    if (!pin || pin.lon == null) continue;
+    const at = cum[m.begin_shape_index], P = [+pin.lon, +pin.lat], on = (x, y) => sideOf(P, shapeAt(shape, cum, at - x), shapeAt(shape, cum, at - y));
+    if (at < 20) continue;
+    const near = on(15, 0), side = Math.abs(near) >= 0.5 ? near : at > 45 ? on(40, 15) : 0;
+    if (Math.abs(side) >= 0.5) m.type = side > 0 ? 6 : 5;
+  }
   if (mode === 'pedestrian') quietBends(maneuvers, shape, cum);
   if (mode !== 'auto') tidyTurns(maneuvers, shape, cum, mode === 'bicycle');
   let begin = 0;
