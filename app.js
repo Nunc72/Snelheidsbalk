@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '439';
+const VERSION = '440';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1517,6 +1517,9 @@ const ICON_STROKES = {
   // Dierentuin: de set heeft alleen een pootje, en dat is ook de dierenwinkel
   elephant: '<path d="M9 5h5a7 7 0 0 1 7 7v7h-3v-4h-6v4h-3v-4.5"/><path d="M9 5a6 6 0 0 0 -6 6v6a1 1 0 0 0 2 0v-4a4 4 0 0 0 4 1.5"/>'
     + '<path d="M11 6v3a3 3 0 0 0 3 3h1"/><path d="M6.5 9h.01"/>',
+  // Vogeltje: de mooie fietsroute (de vorm van Lucide, ISC-licentie)
+  bird: '<path d="M16 7h.01"/><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/><path d="m20 7 2 .5-2 .5"/>'
+    + '<path d="M10 18v3"/><path d="M14 17.75V21"/><path d="M7 18a6 6 0 0 0 3.84-10.61"/>',
 };
 // Dezelfde iconen als op de kaart (trein, vliegtuig); 'mi-…' is zo'n eigen icoon, 'si-…' een eigen lijn-icoon,
 // de rest komt uit de iconenset
@@ -4971,6 +4974,8 @@ function drawAltTags() {
       leaf = d >= 0 ? `<span class="ecopct">${t}%</span><i class="ti ti-leaf" aria-label="${t}% zuiniger dan de snelste"></i>`
         : `<span class="ecopct worse">−${t}%</span><i class="ti ti-leaf worse" aria-label="${t}% minder zuinig dan de snelste"></i>`;
     }
+    // Fiets: een vogeltje bij de mooie route (zie mooiRoute)
+    if (r.mooi) leaf = iconHtml('si-bird').replace('aria-hidden="true"', 'aria-label="Mooie route" role="img"');
     el.innerHTML = leaf + fmtDuration(r.time + jamSec(jamsOf(r), 0, Infinity));
     el.addEventListener('click', e => { e.stopPropagation(); selectAlt(i); });
     shield(el);
@@ -8863,8 +8868,16 @@ function shownRoutes(routes) {
       : travelMode === 'pedestrian' && short.time <= fast.time * 1.1 ? short : fast;
     const second = first === fast ? (cut || short) : fast;
     const list = second !== first && (cut && [first, second].includes(cut) || second.total <= first.total - 100) || (first === short && second.time < first.time - 60) ? [first, second] : [first];
-    const other = otherWay(routes, list, r => r.time / fast.time - 1);
+    const other = otherWay(routes.filter(r => !r.mooi), list, r => r.time / fast.time - 1);
     if (other) { other.otherWay = true; list.push(other); }
+    // De mooie route (zie mooiRoute) erbij. Gaat een getoonde route grotendeels dezelfde weg, dan in plaats
+    // van die (de voorgekozen route blijft); anders als derde
+    const mooi = routes.find(r => r.mooi);
+    const twin = mooi && list.findIndex(r => r !== mooi && overlap(r, mooi) > MOOI_SAME && overlap(mooi, r) > MOOI_SAME);
+    if (mooi && !list.includes(mooi) && twin !== 0) {
+      if (twin > 0) list[twin] = mooi;
+      else { if (list.length >= 3) list.pop(); list.push(mooi); }
+    }
     return list;
   }
   const f = new Map(routes.map(r => [r, fuel(r)]));
@@ -9046,8 +9059,8 @@ function offLine(p, line) {
   }
   return best;
 }
-function alongWalk(walk, pts, bike) {
-  const line = bike.legs.flatMap(l => l.steps.flatMap(s => s.geometry.coordinates));
+// line: de fietsroute als [lon, lat]-punten
+function alongWalk(walk, pts, line) {
   const out = [], bear = [];
   const add = at => {
     const [lon, lat] = shapeAt(walk.shape, walk.cum, at);
@@ -9097,7 +9110,7 @@ async function osrmRoutes(pts, alternates = 0) {
   const [routes, walk] = await Promise.all([osrmAsk(pts, stops, alternates, head && [head, ...pts.slice(1).map(() => '')]),
     plain ? fetchRoutes(pts, 0, 'pedestrian').then(r => r[0]).catch(() => null) : null]);
   if (walk && walk.total <= routes[0].distance) {
-    const { out, bear } = alongWalk(walk, pts, routes[0]);
+    const { out, bear } = alongWalk(walk, pts, routes[0].legs.flatMap(l => l.steps.flatMap(s => s.geometry.coordinates)));
     if (head) bear[0] = head;
     const ends = [0];
     for (let i = 1; i < out.length; i++) if (pts.includes(out[i])) ends.push(i);
@@ -9115,13 +9128,17 @@ async function osrmRoutes(pts, alternates = 0) {
         routes.unshift({ legs, distance: legs.reduce((t, l) => t + l.distance, 0), duration: legs.reduce((t, l) => t + l.duration, 0), along: true });
     }
   }
+  const navs = await osrmNavs(routes, stops.slice(1).map(i => pts[i]));
+  // Langs de looproute (door het park, over de brug): voorop, zie shownRoutes
+  navs.forEach((n, i) => { if (routes[i].along) n.bikeOk = true; });
+  return navs;
+}
+// De routes van OSRM als navigatie
+async function osrmNavs(routes, legStops) {
   const trips = routes.map(osrmTrip);
   await Promise.all(trips.map(t => ferryTime(t, 'bicycle')));
-  const legStops = stops.slice(1).map(i => pts[i]);
-  return trips.map((t, i) => {
+  return trips.map(t => {
     const n = navFromTrip(t, 'bicycle', legStops);
-    // Langs de looproute (door het park, over de brug): voorop, zie shownRoutes
-    if (routes[i].along) n.bikeOk = true;
     // De stukken met de fiets aan de hand: gestippeld op de kaart, en daar geen afslag bij elk voetpaadje
     let off = 0;
     const idx = [];
@@ -9133,6 +9150,78 @@ async function osrmRoutes(pts, alternates = 0) {
     return n;
   });
 }
+// De mooie route (fiets): groen, langs het water, rustig, weinig verkeerslichten. BRouter (brouter.de) rekent
+// hem uit met ons eigen profiel (mooi.brf: dat sturen we één keer naar BRouter en krijgen er een naam voor
+// terug). Rijden doen we met OSRM, net als langs de looproute: tussenpunten waar de lijn van BRouter van de
+// snelste route afwijkt. Zo komen de afslagen en de stem op dezelfde manier als altijd. Alleen tussen gewone
+// stops, tot 25 km in rechte lijn; hooguit 20% langer dan de snelste. Gaat een route al dezelfde weg: zie twinOf.
+// Lukt BRouter niet (druk, geen verbinding), dan is er gewoon geen mooie route.
+const BROUTER = 'https://brouter.de/brouter', MOOI_FAR = 25000, MOOI_MORE = 1.2, MOOI_SAME = 0.7;
+let mooiProfile = null;
+function mooiId(fresh) {
+  if (!mooiProfile || fresh) {
+    mooiProfile = fetch('mooi.brf').then(r => r.text())
+      .then(t => fetch(`${BROUTER}/profile`, { method: 'POST', body: t })).then(r => r.json())
+      .then(j => j.profileid || Promise.reject(new Error(j.error || 'profiel')));
+    mooiProfile.catch(() => { mooiProfile = null; });
+  }
+  return mooiProfile;
+}
+const mooiOk = pts => travelMode === 'bicycle' && !pts.some(p => p.through || p.via)
+  && pts.slice(1).reduce((t, p, i) => t + dist(ll(pts[i]), ll(p)), 0) <= MOOI_FAR;
+// De lijn van BRouter. Lukt het niet (de server is soms bezet, of kent het profiel niet meer): na 2 seconden
+// nog één keer, met het profiel opnieuw gestuurd
+function mooiLine(pts) {
+  const ask = async fresh => {
+    const id = await mooiId(fresh);
+    const lonlats = pts.map(p => `${(+p.lon).toFixed(6)},${(+p.lat).toFixed(6)}`).join('|');
+    const r = await fetch(`${BROUTER}?lonlats=${lonlats}&profile=${id}&alternativeidx=0&format=geojson`,
+      { signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined });
+    const j = await r.json();
+    return j.features[0].geometry.coordinates.map(c => [c[0], c[1]]);
+  };
+  return ask(false).catch(() => new Promise(ok => setTimeout(ok, 2000)).then(() => ask(true)));
+}
+// Gaat een route al grotendeels (70%, beide kanten op gemeten) dezelfde weg, dan krijgt die het vogeltje
+// (New York: de snelste fietsroute gaat al door Central Park)
+const twinOf = (o, all) => all.filter(r => overlap(r, o) > MOOI_SAME && overlap(o, r) > MOOI_SAME)
+  .sort((a, b) => overlap(b, o) - overlap(a, o))[0];
+async function mooiRoute(pts, line, all) {
+  const shape = await line;
+  const fast = all.reduce((a, b) => (b.time < a.time ? b : a), all[0]);
+  if (!shape || shape.length < 2 || !fast) return [];
+  const cum = [0];
+  for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
+  const same = twinOf({ shape, cum, total: cum.at(-1) }, all);
+  if (same) { same.mooi = true; return []; }
+  // Etappes: tot het punt van de lijn het dichtst bij elke tussenstop
+  const legs = [];
+  let from = 0, j = 0;
+  for (let k = 1; k < pts.length; k++) {
+    if (k < pts.length - 1) {
+      let bd = Infinity, bi = j;
+      for (let i = j; i < shape.length; i++) { const d = dist(shape[i], ll(pts[k])); if (d < bd) { bd = d; bi = i; } }
+      j = bi;
+    }
+    const end = k < pts.length - 1 ? cum[j] : cum.at(-1);
+    legs.push({ begin: from, end });
+    from = end;
+  }
+  const { out, bear } = alongWalk({ shape, cum, legs }, pts, fast.shape);
+  if (out.length === pts.length) { fast.mooi = true; return []; }
+  const ends = [0];
+  for (let i = 1; i < out.length; i++) if (pts.includes(out[i])) ends.push(i);
+  // Een tussenpunt op een pad dat OSRM niet in die richting kent: dan zonder rijrichting
+  const [r] = await osrmAsk(out, ends, 0, bear).catch(() => osrmAsk(out, ends, 0, null));
+  if (!r || r.distance > fast.total * MOOI_MORE
+    || r.legs.some(l => l.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'))) return [];
+  const [n] = await osrmNavs([r], pts.slice(1));
+  const twin = twinOf(n, all);
+  if (twin) { twin.mooi = true; return []; }
+  n.mooi = true;
+  return [n];
+}
+
 // De loopstukken als afstanden langs de route; korter dan 10 m (een stoeprand, een stukje plein) telt niet
 function walkParts(n, idx) {
   const out = [];
@@ -9179,6 +9268,8 @@ async function otherFerry(pts, routes) {
 }
 
 async function fetchWithShort(pts) {
+  // Fiets: de lijn van de mooie route meteen vragen, tegelijk met de gewone routes
+  const line = mooiOk(pts) ? mooiLine(pts).catch(() => null) : null;
   // De sterk verkorte variant ook met alternatieven: die beginnen dan ook goed (bijv. via de
   // Wibautstraat), in plaats van allemaal met dezelfde omweg als de gewone route
   const [routes, ...short] = await Promise.all([fetchRoutes(pts, 2),
@@ -9192,9 +9283,10 @@ async function fetchWithShort(pts) {
   // kiezen, want een verbeterde route kan een andere verdringen.
   // Tegelijk: de andere kant op proberen en je eigen routes tussen dezelfde plekken
   const shown = shownRoutes(all);
-  const [better, extra] = await Promise.all([travelMode === 'auto' && all.length > 1 ? betterStarts(shown, pts, all) : shown,
-    extraRoutes(pts, shown)]);
-  all = distinctRoutes([...better, ...all.filter(r => !shown.includes(r)), ...extra]);
+  const [better, extra, mooi] = await Promise.all([travelMode === 'auto' && all.length > 1 ? betterStarts(shown, pts, all) : shown,
+    extraRoutes(pts, shown),
+    line ? mooiRoute(pts, line, all).catch(() => []) : []]);
+  all = [...distinctRoutes([...better, ...all.filter(r => !shown.includes(r)), ...extra]), ...mooi];
   return all;
 }
 
