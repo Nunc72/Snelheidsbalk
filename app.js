@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '445';
+const VERSION = '446';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9030,7 +9030,8 @@ function osrmTrip(route) {
       else type = OSRM_TURN[mod] || 8;
       onFerry = ferry;
       maneuvers.push({ type, begin_shape_index: at, end_shape_index: end, length: s.distance / 1000, time: s.duration, instruction: '',
-        ...(s.name && { street_names: [s.name] }), ...(type === 26 && s.maneuver.exit && { roundabout_exit_count: s.maneuver.exit }) });
+        ...(s.name && { street_names: [s.name] }), ...(type === 26 && s.maneuver.exit && { roundabout_exit_count: s.maneuver.exit }),
+        ...(t === 'fork' && { fork: true }) });
       // Een rotonde zonder eigen stap voor het verlaten: die zelf, waar de volgende stap begint
       const next = leg.steps[k + 1];
       if (type === 26 && next && !['exit roundabout', 'exit rotary'].includes(next.maneuver.type))
@@ -9539,7 +9540,9 @@ function loops(r) {
 // laten we weg: de stop komt op het punt van de overgebleven route dat het dichtst bij de speld ligt, aan de kant
 // van de speld, en daar direct na de stop de afslag die je echt maakt ("Tussenstop rechts, daarna linksaf").
 // Past de etappes zelf aan (ook de stukken lopen).
-const LOOP_REACH = 150, LOOP_NEAR = 60, LOOP_SAME = 4, LOOP_MIN = 10;
+// Ook terug over de andere kant van de straat (een fietspad aan elke kant, tot 25 m uit elkaar, de andere kant op):
+// dat is hetzelfde rondje. De afslag noemen we vanaf de aankomst bij de stop, niet vanaf een vertrek bij de stop.
+const LOOP_REACH = 150, LOOP_NEAR = 60, LOOP_SAME = 4, LOOP_SIDE = 25, LOOP_MIN = 10;
 function trimSpurs(trip, legStops = []) {
   const along = pts => { const c = [0]; for (let i = 1; i < pts.length; i++) c.push(c[i - 1] + dist(pts[i - 1], pts[i])); return c; };
   const norm = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
@@ -9553,7 +9556,12 @@ function trimSpurs(trip, legStops = []) {
     for (let t = Math.min(LOOP_REACH, lb - 10); t >= LOOP_MIN && !cut; t -= 2) {
       const q = fwd(t);
       let best = null;
-      for (let x = LOOP_MIN; x <= Math.min(LOOP_REACH, la - 10); x += 2) { const dd = dist(back(x), q); if (dd < LOOP_SAME && (!best || dd < best.dd)) best = { x, dd }; }
+      const hq = bearing(q, fwd(t + 3));
+      for (let x = LOOP_MIN; x <= Math.min(LOOP_REACH, la - 10); x += 2) {
+        const dd = dist(back(x), q);
+        if (dd >= LOOP_SIDE || (best && dd >= best.dd)) continue;
+        if (dd < LOOP_SAME || Math.abs(norm(hq - bearing(back(x + 3), back(x)))) > 135) best = { x, dd };
+      }
       if (best) cut = { s: best.x, t };
     }
     if (!cut || dist(back(cut.s), A.at(-1)) > LOOP_NEAR) continue;
@@ -9580,8 +9588,18 @@ function trimSpurs(trip, legStops = []) {
     legB.maneuvers = legB.maneuvers.filter(m => m.begin_shape_index === 0 || (m.begin_shape_index >= firstB && bIdx(m.begin_shape_index) > 0))
       .map(m => (m.begin_shape_index === 0 ? { ...m, end_shape_index: Math.max(0, Math.min(nB.length - 1, bIdx(m.end_shape_index))) }
         : { ...m, begin_shape_index: bIdx(m.begin_shape_index), end_shape_index: Math.max(bIdx(m.begin_shape_index), bIdx(m.end_shape_index)) }));
-    // De afslag die je bij de stop echt maakt: voor tegen na, elk over 20 m
-    const net = norm(bearing(P, shapeAt(merged, cm, cP + 20)) - bearing(shapeAt(merged, cm, cP - 20), P)), big = Math.abs(net), right = net > 0;
+    // De afslag die je bij de stop echt maakt, gezien vanaf de aankomst: de richting erheen tegen die na de stop
+    // (van 5 tot 40 m: een schuine oversteek telt dan niet als de richting), na de laatste afslag binnen 50 m na de stop (een grote kruising over). Die afslag zelf is dan deze (anders zeg je
+    // "daarna linksaf" en vlak erna nog "rechtsaf", vanuit een vertrek bij de stop gezien)
+    const cB = along(nB), soon = legB.maneuvers.filter(m => m.begin_shape_index > 0 && cB[m.begin_shape_index] < 50
+      && !(m.type >= 4 && m.type <= 6) && m.type !== 26 && m.type !== 27 && m.type !== 28 && m.type !== 29);
+    const from = cP + (soon.length ? cB[soon.at(-1).begin_shape_index] + 5 : 0);
+    const inb = bearing(shapeAt(merged, cm, cP - 20), P), out = (x, y) => norm(bearing(shapeAt(merged, cm, from + x), shapeAt(merged, cm, from + y)) - inb);
+    // Over 5 tot 40 m, en ook 20 tot 60 m (eerst schuin een groot kruispunt over): de grootste van de twee, als
+    // die dezelfde kant op wijzen
+    const n1 = out(5, 40), n2 = out(20, 60), net = Math.sign(n1) === Math.sign(n2) && Math.abs(n2) > Math.abs(n1) ? n2 : n1;
+    const big = Math.abs(net), right = net > 0;
+    if (big >= SILLY_MAX) soon.forEach(m => { m.quiet = true; });
     if (big >= SILLY_MAX) {
       const dep = legB.maneuvers[0] || {};
       legB.maneuvers.splice(1, 0, { type: big < KEEP_MAX ? (right ? 23 : 24) : big > 150 ? (right ? 11 : 14) : (right ? 10 : 15),
@@ -9659,8 +9677,8 @@ const TURN_RIGHT = new Set([9, 10, 23]), TURN_LEFT = new Set([15, 16, 24]), GO_O
 //   een ruime bocht (25 tot 55 graden): "houd rechts aan";
 // - een knikje mag wat langer zijn (45 m);
 // - een ruime bocht in een weg zonder afslag (de enige of doorgaande weg, 50 graden of meer): ook "houd rechts
-//   aan", en vanaf 100 graden "rechtsaf".
-const JOG_BIKE = 45, SILLY_MAX = 25, KEEP_MAX = 55, CURVE_MIN = 50;
+//   aan", en vanaf 70 graden "rechtsaf" (een hoek om is afslaan, ook zonder kruising).
+const JOG_BIKE = 45, SILLY_MAX = 25, KEEP_MAX = 55, CURVE_MIN = 50, CURVE_TURN = 70;
 function tidyTurns(maneuvers, shape, cum, bike = false) {
   // Het meeste van twee metingen: over 30 m (een ruime bocht) en over 12 m (een scherpe hoek)
   const turnOf = at => {
@@ -9669,9 +9687,10 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
   };
   for (const m of maneuvers) {
     if (m.quiet || !GO_ON.has(m.type)) continue;
-    const d = bendSigned(shape, cum, cum[m.begin_shape_index], 30, 30);
-    if (Math.abs(d) >= WIDE_MIN && Math.abs(d) < WIDE_MAX) m.type = d > 0 ? 23 : 24;
-    else if (bike && Math.abs(turnOf(cum[m.begin_shape_index])) >= WIDE_MAX) {
+    // Fiets: vanaf 55 graden is het gewoon een afslag (een kruising waar de weg de hoek om gaat), geen "houd aan"
+    const d = bendSigned(shape, cum, cum[m.begin_shape_index], 30, 30), top = bike ? KEEP_MAX : WIDE_MAX;
+    if (Math.abs(d) >= WIDE_MIN && Math.abs(d) < top) m.type = d > 0 ? 23 : 24;
+    else if (bike && Math.abs(turnOf(cum[m.begin_shape_index])) >= top) {
       const t = turnOf(cum[m.begin_shape_index]);
       m.type = t > 0 ? (t > 150 ? 11 : 10) : (t < -150 ? 14 : 15);
     }
@@ -9679,13 +9698,14 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
   if (bike) {
     for (const m of maneuvers) {
       // Ook "licht rechtsaf" (het fietspad op, waar de weg nauwelijks draait)
-      if (m.quiet || ![9, 10, 15, 16].includes(m.type)) continue;
+      if (m.quiet || m.afterStop || ![9, 10, 15, 16].includes(m.type)) continue;
       const at = cum[m.begin_shape_index], b30 = bendSigned(shape, cum, at, 30, 30), b15 = bendSigned(shape, cum, at, 15, 15);
       const d = Math.max(Math.abs(b30), Math.abs(b15));
       // Een ruim afgeronde hoek (de Mauritskade af, de Linnaeusstraat in: over 30 m maar 49 graden): over 50 m
       // gemeten, als er binnen die 50 m geen andere afslag komt (een splitsing die wij erbij zetten telt niet)
-      const lone = !maneuvers.some(o => o !== m && !o.quiet && !o.fork && !SKIP_TYPES.has(o.type) && Math.abs(cum[o.begin_shape_index] - at) < 50);
-      const wide = lone ? Math.abs(bendSigned(shape, cum, at, 50, 50)) : 0;
+      // Staat er binnen 70 m niks anders, dan ook over 70 m (een echte hoek die ruim is afgerond: geen "houd aan")
+      const near = r => !maneuvers.some(o => o !== m && !o.quiet && !o.fork && !SKIP_TYPES.has(o.type) && Math.abs(cum[o.begin_shape_index] - at) < r);
+      const wide = near(50) ? Math.max(Math.abs(bendSigned(shape, cum, at, 50, 50)), near(70) ? Math.abs(bendSigned(shape, cum, at, 70, 70)) : 0) : 0;
       if (d < SILLY_MAX) m.quiet = true;
       else if (Math.max(d, wide) < KEEP_MAX) m.type = m.type <= 10 ? 23 : 24;
       // "Licht linksaf" waar je 55 graden of meer draait: gewoon linksaf (de stem zei "houd links aan" bij 70 graden)
@@ -9696,7 +9716,8 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
     // ga je linksaf. Dan die ene afslag de goede kant op, en een tweede afslag op dezelfde hoek niet.
     const ALL = new Set([9, 10, 11, 14, 15, 16, 23, 24]);
     for (const m of maneuvers) {
-      if (m.quiet || !ALL.has(m.type)) continue;
+      // De afslag na een tussenstop is al vanaf de aankomst gemeten (zie trimSpurs)
+      if (m.quiet || m.afterStop || !ALL.has(m.type)) continue;
       const at = cum[m.begin_shape_index], near = bendSigned(shape, cum, at, 15, 15), wide = bendSigned(shape, cum, at, 40, 40);
       if (Math.sign(near) === Math.sign(wide)) continue;
       // Netto nauwelijks een andere kant op: een knikje, niks zeggen
@@ -9716,11 +9737,27 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       for (const o of group) if (o !== first) o.quiet = true;
     }
     // "Houd links aan" terwijl de weg over 60 m netto de andere kant op gaat (de Blauwbrug: even naar links, dan
-    // rechts de brug over): niks zeggen, de echte afslag komt zo
+    // rechts de brug over): niks zeggen, de echte afslag komt zo. En een knikje dat weer terugbuigt (over 60 m
+    // netto minder dan 20 graden): ook niks, er is niks te kiezen. Een echte splitsing (fork) houdt het wel.
+    // Vlak voor de bestemming of een tussenstop (80 m) ook geen "houd aan" (de oversteek naar de overkant)
+    const stopAt = maneuvers.filter(e => e.type >= 4 && e.type <= 6).map(e => cum[e.begin_shape_index]);
+    // Een splitsing waar je zelf vrijwel rechtdoor gaat (minder dan 10 graden, over 30 en 60 m), of een tikje
+    // de andere kant op dan we zouden noemen: niks zeggen, je volgt gewoon de weg
     for (const m of maneuvers) {
-      if (m.quiet || ![23, 24].includes(m.type)) continue;
-      const b60 = bendSigned(shape, cum, cum[m.begin_shape_index], 60, 60);
-      if (Math.abs(b60) >= 10 && (b60 > 0) !== (m.type === 23)) m.quiet = true;
+      if (m.quiet || !m.fork || ![23, 24].includes(m.type)) continue;
+      const at = cum[m.begin_shape_index], b30 = bendSigned(shape, cum, at, 30, 30), b60 = bendSigned(shape, cum, at, 60, 60);
+      const d = Math.abs(b30) > Math.abs(b60) ? b30 : b60;
+      if (Math.abs(d) < 10 || (d > 0) !== (m.type === 23)) m.quiet = true;
+      // En waar je zelf 55 graden of meer draait: gewoon rechtsaf of linksaf
+      else if (Math.abs(d) >= KEEP_MAX) m.type = d > 0 ? 10 : 15;
+    }
+    for (const m of maneuvers) {
+      if (m.quiet || m.fork || m.afterStop || ![23, 24].includes(m.type)) continue;
+      // Na de knik niet verder kijken dan tot de volgende afslag (die telt niet mee in de knik)
+      const at = cum[m.begin_shape_index], next = maneuvers.find(o => o !== m && !o.quiet && !SKIP_TYPES.has(o.type) && cum[o.begin_shape_index] > at + 1);
+      const b60 = bendSigned(shape, cum, at, 60, Math.max(20, Math.min(60, next ? cum[next.begin_shape_index] - at - 5 : 60)));
+      if (Math.abs(b60) < 20 || (b60 > 0) !== (m.type === 23)) m.quiet = true;
+      else if (stopAt.some(x => x - at >= 0 && x - at < 80)) m.quiet = true;
     }
     // Vlak voor de bestemming of een tussenstop (20 m) geen afslag meer: dan komt de aankomst
     for (const m of maneuvers) {
@@ -9788,7 +9825,7 @@ function curveTurns(maneuvers, shape, cum, turnOf) {
     if (cum[i] - c.at > c.at - cum[i - 1]) i--;
     const t = turnOf(cum[i]);
     const host = maneuvers.filter(m => m.begin_shape_index <= i).at(-1) || maneuvers[0];
-    const type = Math.abs(t) >= WIDE_MAX ? (t > 0 ? 10 : 15) : (t > 0 ? 23 : 24);
+    const type = Math.abs(t) >= CURVE_TURN ? (t > 0 ? 10 : 15) : (t > 0 ? 23 : 24);
     maneuvers.push({ type, begin_shape_index: i, end_shape_index: i, length: 0, time: 0, instruction: '', curve: true,
       leg: host && host.leg, ...(host && host.street_names && { street_names: host.street_names }) });
   }
