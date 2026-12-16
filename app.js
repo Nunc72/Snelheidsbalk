@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '461';
+const VERSION = '462';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10938,14 +10938,6 @@ function voiceNav(n, next, d, via) {
     voicePlay([lead, clip, 'daarna', go.clip]);
     return;
   }
-  // De bocht meteen na een grote oversteek (zie walkCrossings): voor de oversteek "rechtdoor, daarna linksaf", in één zin
-  if (next.over != null) {
-    if (said >= 3 || next.over - n.along > Math.max(40, v * 9)) return;
-    voice.said.set(next, 3);
-    (n.xSaid = n.xSaid || new Set()).add(next.over);
-    voicePlay(next.over > n.along + 3 ? ['rechtdoor', 'daarna', clip] : [clip]);
-    return;
-  }
   if (d <= nowAt) {
     // Bestemming of tussenstop: bij aankomst (zie updateNav), niet ook nog vlak ervoor
     if (said >= 3 || next.type === 5 || next.type === 6) return;
@@ -11055,13 +11047,12 @@ async function walkCrossings(n) {
   // Twee punten vlak na elkaar (een straat met een fietspad ernaast, een brug net na de kruising) zijn één melding
   n.xing = n.xing.filter((a, i, l) => !i || a - l[i - 1] > 30);
   // Fiets: een grote weg haaks oversteken en aan de overkant (binnen 30 m) meteen de bocht om: dat voelt als
-  // afslaan. Dan "rechtdoor, daarna linksaf" in plaats van alleen "houd links aan" (zie voiceNav)
+  // afslaan. Dan gewoon "linksaf" in plaats van "houd links aan", en geen "rechtdoor" voor de oversteek
   if (!walk) for (const m of n.maneuvers) {
     if (m.quiet || !m.guide || (m.type !== 23 && m.type !== 24)) continue;
     const a = n.cum[m.begin_shape_index], x = wide.find(w => n.xing.includes(w) && a - w > -10 && a - w < 30);
     if (x == null) continue;
     m.type = m.type === 23 ? 10 : 15;
-    m.over = x;
   }
 }
 // "Rechtdoor" vlak voor een kruising, brug of plein; true als er iets gezegd is
