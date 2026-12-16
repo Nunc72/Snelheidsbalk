@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '452';
+const VERSION = '453';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1518,6 +1518,8 @@ async function stationsNear(at, want, withMetro = false) {
 
 // Eigen lijn-iconen in de stijl van de iconenset (lijn 2, ronde uiteinden), voor wat die set niet heeft
 const ICON_STROKES = {
+  // Kiezen op de kaart: een pin op een landkaartje (ook bij het zoekveld, in index.html)
+  pinmap: '<path d="M12 15.5c-2.6-2.6-4.5-4.7-4.5-7a4.5 4.5 0 0 1 9 0c0 2.3-1.9 4.4-4.5 7z"/><path d="M12 8.5v.01"/><path d="M5.5 12.5L3 20.5h18l-2.5-8"/>',
   // Dierentuin: de set heeft alleen een pootje, en dat is ook de dierenwinkel
   elephant: '<path d="M9 5h5a7 7 0 0 1 7 7v7h-3v-4h-6v4h-3v-4.5"/><path d="M9 5a6 6 0 0 0 -6 6v6a1 1 0 0 0 2 0v-4a4 4 0 0 0 4 1.5"/>'
     + '<path d="M11 6v3a3 3 0 0 0 3 3h1"/><path d="M6.5 9h.01"/>',
@@ -4866,7 +4868,7 @@ function renderStops(fresh = -1) {
     li.innerHTML = '<span class="grip" aria-label="Verslepen"><i class="ti ti-grip-vertical" aria-hidden="true"></i></span>'
       + `<span class="sdot k-${kind}${s && s.here ? ' here' : ''}" aria-hidden="true"></span>`
       + `<span class="sbox${i === fresh ? ' new' : ''}"><button type="button" class="sfield${!s ? ' empty' : s.here ? ' here' : ''}${ask ? ' to' : ''}"></button>`
-      + '<button type="button" class="sbtn" aria-label="Kies op de kaart"><i class="ti ti-map-pin" aria-hidden="true"></i></button></span>'
+      + '<button type="button" class="sbtn" aria-label="Kies op de kaart">' + iconHtml('si-pinmap') + '</button></span>'
       + (canRemove ? '<button type="button" class="sbtn x" aria-label="Regel weghalen"><i class="ti ti-x" aria-hidden="true"></i></button>' : '<span class="xgap"></span>');
     const label = document.createElement('span');
     label.textContent = s ? withoutPostcode(s.name)
@@ -5271,19 +5273,21 @@ async function computePreview(note) {
     $('qok').disabled = false;
     previewJams();
     if (line) laterMooi(seq, pts, line, fetched);
+    else if (navigator.onLine && mooiFit(pts)) mooiBusy('ver');
   } catch (e) {
     if (seq === previewSeq) { mooiBusy(''); noRoute('Route berekenen lukt niet: ' + e.message); }
   }
 }
-// Het vogeltje boven het kaartje: 'zoek' zolang de mooie route nog komt, 'niks' (4 seconden) als er geen is, '' weg
+// Het vogeltje boven het kaartje: 'zoek' zolang de mooie route nog komt, 'niks' als er geen is en 'ver' als de
+// rit er te lang voor is (allebei 4 seconden), '' weg
 let mooiBusyT = 0;
 function mooiBusy(s) {
   clearTimeout(mooiBusyT);
   const el = $('pmooi');
   el.hidden = !s;
   el.classList.toggle('busy', s === 'zoek');
-  if (s) el.innerHTML = iconHtml('mi-bird') + `<span>${s === 'zoek' ? 'Mooie route zoeken…' : 'Geen mooie route gevonden'}</span>`;
-  if (s === 'niks') mooiBusyT = setTimeout(() => { el.hidden = true; }, 4000);
+  if (s) el.innerHTML = iconHtml('mi-bird') + `<span>${{ zoek: 'Mooie route zoeken…', niks: 'Geen mooie route gevonden', ver: 'Alleen tot 60 km' }[s]}</span>`;
+  if (s && s !== 'zoek') mooiBusyT = setTimeout(() => { el.hidden = true; }, 4000);
 }
 // De mooie route erbij zodra hij klaar is, zolang je nog naar dezelfde routes kijkt (niet na Start of
 // andere stops). Gaat een getoonde route al grotendeels dezelfde weg, dan krijgt die het vogeltje. Anders
@@ -9189,7 +9193,8 @@ function mooiId(fresh) {
 }
 const crowDist = pts => pts.slice(1).reduce((t, p, i) => t + dist(ll(pts[i]), ll(p)), 0);
 const mooiMore = pts => (crowDist(pts) > MOOI_TOUR ? 1.3 : 1.2);
-const mooiOk = pts => travelMode === 'bicycle' && !pts.some(p => p.through || p.via) && crowDist(pts) <= MOOI_FAR;
+const mooiFit = pts => travelMode === 'bicycle' && !pts.some(p => p.through || p.via);
+const mooiOk = pts => mooiFit(pts) && crowDist(pts) <= MOOI_FAR; // 60 km: staat ook in de melding in mooiBusy
 // De lijn van BRouter. Lukt het niet (de server is soms bezet, of kent het profiel niet meer): na 2 seconden
 // nog één keer, met het profiel opnieuw gestuurd
 function mooiLine(pts) {
