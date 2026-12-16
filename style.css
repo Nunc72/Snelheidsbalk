@@ -442,6 +442,7 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 /* Stem testen: de meldknop staat linksonder, het spraakknopje dan erboven */
 .recenter.voicebad { right: auto; left: 16px; }
 .voicebad.done { color: #34C759; }
+.voicebad.mic { background: #E5484D; color: #fff; }
 body.voicetest .recenter.voicemute { margin-bottom: 64px; }
 body.planning .voicebad { display: none; }
 .recenter { transition: bottom .3s ease; }

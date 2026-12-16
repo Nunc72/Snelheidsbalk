@@ -611,5 +611,10 @@
  "Melding over de stem bewaard": "Signalement enregistré",
  "Bewaren lukt niet: de opslag is vol.": "Enregistrement impossible : mémoire pleine.",
  "Delen lukt niet. Probeer het opnieuw.": "Partage impossible. Réessayez.",
- "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "Le fichier est-il bien arrivé ? Les signalements seront alors supprimés de ce téléphone."
+ "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "Le fichier est-il bien arrivé ? Les signalements seront alors supprimés de ce téléphone.",
+ "Vertel wat er fout was": "Dites ce qui n'allait pas",
+ "Stop met inspreken": "Arrêter l'enregistrement",
+ "Ik hoorde niks. De melding is wel bewaard.": "Je n'ai rien entendu. Le signalement est enregistré.",
+ "De microfoon doet het niet. De melding is wel bewaard.": "Le micro ne fonctionne pas. Le signalement est enregistré.",
+ "Je opname is bewaard": "Votre enregistrement est sauvegardé"
 }

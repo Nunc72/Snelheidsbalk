@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '462';
+const VERSION = '463';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10776,6 +10776,7 @@ function voiceFresh() {
 let duckT = 0;
 function voiceDuck(on) {
   clearTimeout(duckT);
+  if (vtest.mic) return; // de microfoon staat open (zie vlisten)
   const set = type => { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) { /* niet ondersteund */ } };
   if (on) set('transient'); else duckT = setTimeout(() => set('auto'), 1200);
 }
@@ -10830,6 +10831,12 @@ function voiceStop() {
 // instructie; een melding (queue) wacht tot de vorige zin klaar is, en een instructie wacht op een melding.
 function voicePlay(keys, queue = false) {
   if (!voice.on || voice.muted || !voice.ac) return;
+  // Je spreekt net een melding in: alleen een aanwijzing die niet kan wachten breekt dat af
+  if (vtest.mic) {
+    if (keys[0] === 'rechtdoor' || keys[0] === 'over-100m' || (queue && !String(keys[0]).startsWith('tussenstop'))) return;
+    vtest.mic.stop(keys, queue);
+    return;
+  }
   // Stemmen nog niet (goed) geladen, bijvoorbeeld zonder internet bij het openen: opnieuw proberen
   if (!voice.bufs || !voice.bufs.size) { if (voice.bufs) { voice.bufs = null; voice.loading = null; } voiceLoad(); return; }
   if (voice.ac.state !== 'running') voice.ac.resume().catch(() => {});
@@ -11316,7 +11323,7 @@ syncVoicePick();
 // ---------- Stem testen: een knop op het live scherm voor als de stem iets niet goed zei ----------
 // Een tik bewaart wat er de laatste twee minuten gezegd is, waar je reed, en de afslagen en de lijn van de route
 // 500 m terug en vooruit (ook de afslagen die we stil houden). Geen adressen of namen van je bestemming. Het
-// blijft op de telefoon; alleen jij deelt het, als bestandje, via het menu.
+// blijft op de telefoon (spraak naar tekst kan wel via Apple of Google lopen); alleen jij deelt het, als bestandje, via het menu.
 const VTEST_MAX = 40, VTEST_REACH = 500;
 const vtest = { on: false, said: [], trail: [], log: [], doneT: 0 };
 try { vtest.on = localStorage.getItem('voiceTest') === '1'; vtest.log = JSON.parse(localStorage.getItem('voiceLog') || '[]'); } catch (e) { /* geen opslag */ }
@@ -11336,7 +11343,7 @@ function vtestTick(n, p) {
 }
 function vtestAdd() {
   const n = state.nav;
-  if (!n) return;
+  if (!n) return null;
   const now = Date.now(), near = i => Math.abs(n.cum[i] - n.along) <= VTEST_REACH, ago = x => Math.round((x.t - now) / 1000);
   vtest.log.push({
     time: new Date(now).toISOString(), app: VERSION, mode: n.mode, ...(n.mooi && { mooi: true }), muted: voice.muted,
@@ -11356,9 +11363,161 @@ function vtestAdd() {
   clearTimeout(vtest.doneT);
   vtest.doneT = setTimeout(() => { b.classList.remove('done'); b.querySelector('.ti').className = 'ti ti-thumb-down'; }, 2000);
   toast('Melding over de stem bewaard', 2000);
+  return vtest.log.at(-1);
 }
+// Na de tik op de duim: een piep, en dan vertel je wat er fout was. De melding zelf is dan al bewaard. Eerst proberen
+// we spraak naar tekst van de telefoon; die doet het op de iPhone niet altijd in een app op het beginscherm. Dan
+// bewaren we een geluidsopname bij de melding (in een eigen opslagvak, en in het bestandje bij het delen).
+// Klaar na een stilte, na een tweede tik, of als er een aanwijzing komt die niet kan wachten.
+const VMIC_QUIET = 2500, VMIC_EMPTY = 8000, VMIC_MAX = 20000, VMIC_REC = 10000, VMIC_START = 12000;
+vtest.audio = new Map();
+function vbeep(...tones) {
+  const ac = voice.ac;
+  if (!ac) return;
+  try {
+    if (ac.state !== 'running') ac.resume().catch(() => {});
+    tones.forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + 0.03 + i * 0.14;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      o.connect(g).connect(ac.destination);
+      o.start(t);
+      o.stop(t + 0.13);
+    });
+  } catch (e) { /* geen geluid */ }
+}
+const vmicSession = type => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* niet ondersteund */ } };
+function vmicButton(on) {
+  const b = $('voicebad');
+  clearTimeout(vtest.doneT);
+  b.classList.remove('done');
+  b.classList.toggle('mic', on);
+  b.setAttribute('aria-label', on ? t('Stop met inspreken') : t('Stem was niet goed'));
+  b.querySelector('.ti').className = on ? 'ti ti-microphone' : 'ti ti-thumb-down';
+}
+function vlisten(entry) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const canRec = !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  let noText = !SR;
+  try { noText = noText || (canRec && localStorage.getItem('voiceNoText') === '1'); } catch (e) { /* geen opslag */ }
+  if (noText && !canRec) return;
+  voiceStop();
+  clearTimeout(duckT);
+  let over = false, timer = 0, maxT = 0, rec = null, sr = null, stream = null, text = '', after = null;
+  const chunks = [];
+  const wait = ms => { clearTimeout(timer); timer = setTimeout(() => mic.stop(), ms); };
+  const ready = () => { mic.started = true; vmicButton(true); vbeep(880, 1175); toast('Vertel wat er fout was', 4000); };
+  // Alles dicht, en de stem weer zoals hij was
+  const finish = msg => {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    clearTimeout(maxT);
+    // De verse klankkast maken terwijl de microfoon nog open is: dan mag dat ook zonder tik (iOS)
+    if (stream) { voiceFresh(); stream.getTracks().forEach(x => x.stop()); }
+    vtest.mic = null;
+    vmicSession('auto');
+    vmicButton(false);
+    voice.freshAt = 0; // bij de eerstvolgende tik sowieso een verse
+    vtestSave();
+    if (msg) toast(msg, 4000);
+    if (after) voicePlay(...after); else vbeep(660);
+  };
+  const mic = vtest.mic = {
+    stop(keys, queue) {
+      if (keys) after = [keys, queue];
+      clearTimeout(timer);
+      // Niet wachten op een antwoord dat misschien nooit komt; een aanwijzing heeft haast
+      const ms = keys ? 250 : 1500;
+      if (rec && rec.state === 'recording') { rec.stop(); timer = setTimeout(() => finish(), 1500); return; }
+      if (sr) { try { sr.stop(); } catch (e) { /* al klaar */ } timer = setTimeout(textDone, ms); return; }
+      finish('De microfoon doet het niet. De melding is wel bewaard.');
+    },
+  };
+  const textDone = () => {
+    if (over || !sr) return;
+    const s = sr;
+    sr = null;
+    try { s.abort(); } catch (e) { /* al klaar */ }
+    if (text) { entry.comment = text; finish(`“${text}”`); return; }
+    // Niks verstaan: de volgende keer meteen een opname
+    entry.mic = entry.mic || 'tekst: niks verstaan';
+    if (canRec) try { localStorage.setItem('voiceNoText', '1'); } catch (e) { /* geen opslag */ }
+    finish(after ? '' : 'Ik hoorde niks. De melding is wel bewaard.');
+  };
+  const record = async () => {
+    wait(VMIC_START);
+    vmicSession('play-and-record');
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (over) { st.getTracks().forEach(x => x.stop()); return; }
+      stream = st;
+      rec = new MediaRecorder(st, { audioBitsPerSecond: 32000 });
+    } catch (e) {
+      entry.mic = `opname: ${e.name}`;
+      finish('De microfoon doet het niet. De melding is wel bewaard.');
+      return;
+    }
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/mp4' }), fr = new FileReader();
+      if (blob.size) {
+        entry.mic = 'opname';
+        fr.onload = () => {
+          vtest.audio.set(entry.time, fr.result);
+          if (window.caches) caches.open('stem-opnames').then(c => c.put(`opname/${encodeURIComponent(entry.time)}`, new Response(fr.result))).catch(() => {});
+        };
+        fr.readAsDataURL(blob);
+      }
+      finish(blob.size ? 'Je opname is bewaard' : 'Ik hoorde niks. De melding is wel bewaard.');
+    };
+    rec.start();
+    wait(VMIC_REC);
+    ready();
+  };
+  if (noText) { record(); return; }
+  const s = sr = new SR();
+  s.lang = LOCALE;
+  s.interimResults = true;
+  s.continuous = true;
+  wait(VMIC_START);
+  s.onstart = () => {
+    if (over || sr !== s) return;
+    wait(VMIC_EMPTY);
+    maxT = setTimeout(() => mic.stop(), VMIC_MAX);
+    ready();
+  };
+  s.onresult = e => {
+    if (over || sr !== s) return;
+    text = Array.from(e.results).map(r => r[0].transcript.trim()).join(' ').trim();
+    if (text && !after) wait(VMIC_QUIET);
+  };
+  s.onerror = e => {
+    if (over || sr !== s || text || e.error === 'no-speech' || e.error === 'aborted') return;
+    // Spraak naar tekst mag of kan hier niet: meteen door met een opname
+    entry.mic = `tekst: ${e.error}`;
+    if (!canRec || after) return;
+    sr = null;
+    clearTimeout(maxT);
+    if (e.error !== 'network') try { localStorage.setItem('voiceNoText', '1'); } catch (e2) { /* geen opslag */ }
+    record();
+  };
+  s.onend = () => { if (sr === s) textDone(); };
+  try { s.start(); } catch (e) { sr = null; if (canRec) record(); else finish(); }
+}
+// Opnames van een vorige keer klaarzetten: delen moet meteen na je tik kunnen
+if (window.caches && vtest.log.some(x => x.mic === 'opname')) caches.open('stem-opnames').then(c => Promise.all(vtest.log.filter(x => x.mic === 'opname')
+  .map(async x => { const r = await c.match(`opname/${encodeURIComponent(x.time)}`); if (r) vtest.audio.set(x.time, await r.text()); }))).catch(() => {});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && vtest.mic && vtest.mic.started) vtest.mic.stop(); });
 function vtestSave() {
   try { localStorage.setItem('voiceLog', JSON.stringify(vtest.log)); } catch (e) { toast('Bewaren lukt niet: de opslag is vol.'); }
+  // Opnames van meldingen die weg zijn ook weg
+  for (const k of vtest.audio.keys()) if (!vtest.log.some(x => x.time === k)) {
+    vtest.audio.delete(k);
+    if (window.caches) caches.open('stem-opnames').then(c => c.delete(`opname/${encodeURIComponent(k)}`)).catch(() => {});
+  }
   syncVtest();
 }
 function syncVtest() {
@@ -11371,7 +11530,11 @@ function syncVtest() {
   document.body.classList.toggle('voicetest', on);
   if (!on || !state.nav) $('voicebad').hidden = true;
 }
-$('voicebad').addEventListener('click', vtestAdd);
+$('voicebad').addEventListener('click', () => {
+  if (vtest.mic) { vtest.mic.stop(); return; }
+  const entry = vtestAdd();
+  if (entry) vlisten(entry);
+});
 $('vtestmenu').addEventListener('click', e => {
   e.stopPropagation();
   vtest.on = !vtest.on;
@@ -11382,7 +11545,7 @@ $('vtestmenu').addEventListener('click', e => {
 $('vlogmenu').addEventListener('click', async e => {
   e.stopPropagation();
   const count = vtest.log.length, name = `verlocidad-stem-${new Date().toISOString().slice(0, 10)}.txt`;
-  const file = new File([JSON.stringify(vtest.log)], name, { type: 'text/plain' });
+  const file = new File([JSON.stringify(vtest.log.map(x => (vtest.audio.has(x.time) ? { ...x, opname: vtest.audio.get(x.time) } : x)))], name, { type: 'text/plain' });
   toggleMapMenu(false);
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });

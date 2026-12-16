@@ -611,5 +611,10 @@
  "Melding over de stem bewaard": "Aviso sobre a voz guardado",
  "Bewaren lukt niet: de opslag is vol.": "Não foi possível guardar: memória cheia.",
  "Delen lukt niet. Probeer het opnieuw.": "Não foi possível partilhar. Tente novamente.",
- "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "O ficheiro chegou? Os avisos serão apagados deste telemóvel."
+ "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "O ficheiro chegou? Os avisos serão apagados deste telemóvel.",
+ "Vertel wat er fout was": "Diga o que estava errado",
+ "Stop met inspreken": "Parar a gravação",
+ "Ik hoorde niks. De melding is wel bewaard.": "Não ouvi nada. O aviso está guardado.",
+ "De microfoon doet het niet. De melding is wel bewaard.": "O microfone não funciona. O aviso está guardado.",
+ "Je opname is bewaard": "A sua gravação está guardada"
 }

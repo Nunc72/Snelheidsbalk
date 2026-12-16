@@ -611,5 +611,10 @@
  "Melding over de stem bewaard": "Meldung zur Ansage gespeichert",
  "Bewaren lukt niet: de opslag is vol.": "Speichern nicht möglich: Speicher voll.",
  "Delen lukt niet. Probeer het opnieuw.": "Teilen nicht möglich. Bitte erneut versuchen.",
- "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "Ist die Datei angekommen? Dann werden die Meldungen von diesem Telefon gelöscht."
+ "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "Ist die Datei angekommen? Dann werden die Meldungen von diesem Telefon gelöscht.",
+ "Vertel wat er fout was": "Sag, was falsch war",
+ "Stop met inspreken": "Aufnahme beenden",
+ "Ik hoorde niks. De melding is wel bewaard.": "Nichts gehört. Die Meldung ist gespeichert.",
+ "De microfoon doet het niet. De melding is wel bewaard.": "Das Mikrofon geht nicht. Die Meldung ist gespeichert.",
+ "Je opname is bewaard": "Deine Aufnahme ist gespeichert"
 }

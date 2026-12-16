@@ -611,5 +611,10 @@
  "Melding over de stem bewaard": "Voice report saved",
  "Bewaren lukt niet: de opslag is vol.": "Could not save: storage is full.",
  "Delen lukt niet. Probeer het opnieuw.": "Could not share. Please try again.",
- "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "Did the file arrive? If so, the reports will be deleted from this phone."
+ "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "Did the file arrive? If so, the reports will be deleted from this phone.",
+ "Vertel wat er fout was": "Say what was wrong",
+ "Stop met inspreken": "Stop recording",
+ "Ik hoorde niks. De melding is wel bewaard.": "I heard nothing. The report is saved.",
+ "De microfoon doet het niet. De melding is wel bewaard.": "The microphone is not working. The report is saved.",
+ "Je opname is bewaard": "Your recording is saved"
 }
