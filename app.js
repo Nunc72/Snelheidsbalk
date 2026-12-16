@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '453';
+const VERSION = '454';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5286,7 +5286,7 @@ function mooiBusy(s) {
   const el = $('pmooi');
   el.hidden = !s;
   el.classList.toggle('busy', s === 'zoek');
-  if (s) el.innerHTML = iconHtml('mi-bird') + `<span>${{ zoek: 'Mooie route zoeken…', niks: 'Geen mooie route gevonden', ver: 'Alleen tot 60 km' }[s]}</span>`;
+  if (s) el.innerHTML = iconHtml('mi-bird') + `<span>${{ zoek: 'Mooie route zoeken…', niks: 'Geen mooiere route gevonden', ver: 'Alleen tot 60 km' }[s]}</span>`;
   if (s && s !== 'zoek') mooiBusyT = setTimeout(() => { el.hidden = true; }, 4000);
 }
 // De mooie route erbij zodra hij klaar is, zolang je nog naar dezelfde routes kijkt (niet na Start of
@@ -9196,7 +9196,7 @@ const mooiMore = pts => (crowDist(pts) > MOOI_TOUR ? 1.3 : 1.2);
 const mooiFit = pts => travelMode === 'bicycle' && !pts.some(p => p.through || p.via);
 const mooiOk = pts => mooiFit(pts) && crowDist(pts) <= MOOI_FAR; // 60 km: staat ook in de melding in mooiBusy
 // De lijn van BRouter. Lukt het niet (de server is soms bezet, of kent het profiel niet meer): na 2 seconden
-// nog één keer, met het profiel opnieuw gestuurd
+// nog een keer, en na 4 seconden de laatste keer, met het profiel opnieuw gestuurd
 function mooiLine(pts) {
   const ask = async fresh => {
     const id = await mooiId(fresh);
@@ -9206,12 +9206,80 @@ function mooiLine(pts) {
     const j = await r.json();
     return j.features[0].geometry.coordinates.map(c => [c[0], c[1]]);
   };
-  return ask(false).catch(() => new Promise(ok => setTimeout(ok, 2000)).then(() => ask(true)));
+  const wait = ms => new Promise(ok => setTimeout(ok, ms));
+  return ask(false).catch(() => wait(2000).then(() => ask(false))).catch(() => wait(4000).then(() => ask(true)));
 }
 // Gaat een route al grotendeels (70%, beide kanten op gemeten) dezelfde weg, dan krijgt die het vogeltje
 // (New York: de snelste fietsroute gaat al door Central Park)
 const twinOf = (o, all) => all.filter(r => overlap(r, o) > MOOI_SAME && overlap(o, r) > MOOI_SAME)
   .sort((a, b) => overlap(b, o) - overlap(a, o))[0];
+// Waar ligt p langs de lijn, en hoe ver ernaast
+function atLine(p, { shape, cum }) {
+  const k = Math.cos(rad(p[1])) * 111320, m = 110540;
+  let off = Infinity, at = 0;
+  for (let i = 1; i < shape.length; i++) {
+    const ax = (shape[i - 1][0] - p[0]) * k, ay = (shape[i - 1][1] - p[1]) * m;
+    const dx = (shape[i][0] - shape[i - 1][0]) * k, dy = (shape[i][1] - shape[i - 1][1]) * m, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d < off) { off = d; at = cum[i - 1] + t * (cum[i] - cum[i - 1]); }
+  }
+  return { off, at };
+}
+// Waar de route van OSRM omrijdt ten opzichte van de lijn: een stuk ernaast (40 m) dat meer dan 100 m langer is
+// dan de lijn zelf, of een plek waar je moet keren. Als [van, tot] langs de lijn.
+function detours(r, line) {
+  const out = [];
+  for (const l of r.legs) {
+    const g = l.steps.flatMap(s => s.geometry.coordinates);
+    let gone = 0, last = null, run = null;
+    for (let i = 1; i < g.length; i++) {
+      const d = dist(g[i - 1], g[i]), n = Math.max(1, Math.ceil(d / 25));
+      for (let j = 1; j <= n; j++) {
+        const f = j / n, w = gone + d * f;
+        const x = atLine([g[i - 1][0] + f * (g[i][0] - g[i - 1][0]), g[i - 1][1] + f * (g[i][1] - g[i - 1][1])], line);
+        if (x.off > 40) { run = run || last || { at: x.at, w }; continue; }
+        if (run && w - run.w - Math.abs(x.at - run.at) > 100) out.push([Math.min(run.at, x.at), Math.max(run.at, x.at)]);
+        run = null;
+        last = { at: x.at, w };
+      }
+      gone += d;
+    }
+    for (const s of l.steps) if (s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart') {
+      const { at } = atLine(s.maneuver.location, line);
+      out.push([at, at]);
+    }
+  }
+  return out;
+}
+// OSRM langs de tussenpunten, maar niet ten koste van alles: de twee kennen niet precies dezelfde paden. Een punt
+// waar OSRM niet kan komen of waarvoor hij moet omrijden of keren gaat eruit, en dan nog eens (hooguit 6 keer).
+// Eén zo'n punt maakte van 31 km 37 km, en dan verviel de hele mooie route.
+async function osrmFit(out, bear, pts, line) {
+  const at = out.map(p => atLine(ll(p), line).at);
+  let keep = out.map((_, i) => i), best = null, gap = 1;
+  for (let t = 0; t < 6; t++) {
+    const now = keep.map(i => out[i]), isStop = i => pts.includes(out[i]);
+    const ends = now.map((p, k) => (pts.includes(p) ? k : -1)).filter(k => k >= 0);
+    let bad;
+    try {
+      const [r] = await osrmAsk(now, ends, 0, keep.map(i => bear[i]));
+      if (!best || r.distance < best.distance) best = r;
+      const ds = detours(r, line);
+      bad = i => ds.some(([a, z]) => at[i] >= a - 60 && at[i] <= z + 60);
+    } catch (e) {
+      // "Could not find a matching segment for coordinate 43": dat punt, en bij een volgende keer steeds meer erna
+      const c = /matching segment for coordinate (\d+)/.exec(e.message);
+      if (!c) { if (best) break; throw e; }
+      const set = new Set(keep.slice(+c[1], +c[1] + gap));
+      gap *= 2;
+      bad = i => set.has(i);
+    }
+    const next = keep.filter(i => isStop(i) || !bad(i));
+    if (next.length === keep.length) break;
+    keep = next;
+  }
+  return best;
+}
 async function mooiRoute(pts, line, all) {
   const shape = await line;
   const fast = all.reduce((a, b) => (b.time < a.time ? b : a), all[0]);
@@ -9236,10 +9304,7 @@ async function mooiRoute(pts, line, all) {
   }
   const { out, bear } = alongWalk({ shape, cum, legs }, pts, fast.shape, Math.max(ALONG_STEP, cum.at(-1) / 100));
   if (out.length === pts.length) { fast.mooi = true; return []; }
-  const ends = [0];
-  for (let i = 1; i < out.length; i++) if (pts.includes(out[i])) ends.push(i);
-  // Een tussenpunt op een pad dat OSRM niet in die richting kent: dan zonder rijrichting
-  const [r] = await osrmAsk(out, ends, 0, bear).catch(() => osrmAsk(out, ends, 0, null));
+  const r = await osrmFit(out, bear, pts, { shape, cum });
   if (!r || r.distance > fast.total * mooiMore(pts)
     || r.legs.some(l => l.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'))) return [];
   const [n] = await osrmNavs([r], pts.slice(1));
