@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '447';
+const VERSION = '448';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3389,7 +3389,7 @@ function pickStart(d) {
   nearFrom = null;
   closeSearch();
   peek(false);
-  // Huidige locatie: dat is gewoon Vertrek (waar naartoe?)
+  // Huidige locatie: dat is gewoon Gaan (waar naartoe?)
   if (d.here) { clearLook(); follow(); homeGo(); return; }
   const p = cleanPlace(d);
   saveRecent(place(p));
@@ -6201,7 +6201,7 @@ function msRecompute() {
 }
 
 $('where').addEventListener('click', openSearch);
-// Vertrek: vanaf je eigen positie meteen een bestemming zoeken, dan het overzicht
+// Gaan: vanaf je eigen positie meteen een bestemming zoeken, dan het overzicht
 function homeGo() {
   metroClose();
   if (!inSearch()) openSheet();
@@ -6212,23 +6212,6 @@ function homeGo() {
   showText(1, 'home');
 }
 $('homego').addEventListener('click', homeGo);
-$('wheremap').addEventListener('click', () => {
-  openSheet();
-  // Zonder vertrekpunt: met de pin het vertrekpunt kiezen
-  if (homeStart === false) {
-    forgetPreview();
-    stops = [null];
-    textFrom = 'start';
-    ms.keep = true;
-    ms.nextStartPick = true;
-    openMapSearch('row', 'home', 0);
-    return;
-  }
-  stops = [homeStart || HERE];
-  // Dezelfde kaart, die blijft staan zoals hij stond
-  ms.keep = true;
-  openMapSearch('build', 'home');
-});
 $('edit').addEventListener('click', editRoute);
 // Regel leeggemaakt met het x-je en zonder kiezen terug: de oude route hoort er dan niet meer bij
 let rowCleared = false;
@@ -6276,7 +6259,7 @@ $('stop').addEventListener('click', () => {
     return;
   }
   // Geen route live: de grijze pijl gaat terug naar de gezochte plek (met Vanaf en Route).
-  // Er wordt niets geannuleerd. Kwam je via Vertrek of lang drukken, dan terug naar het beginscherm.
+  // Er wordt niets geannuleerd. Kwam je via Gaan of lang drukken, dan terug naar het beginscherm.
   if (!plan.live) {
     const back = !plan.backHome && (plan.from || [...stops].reverse().find(s => s && !s.here));
     const cam = back && back === plan.from && plan.cam;

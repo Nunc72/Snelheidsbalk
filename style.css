@@ -133,11 +133,10 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
   padding: 14px 18px; box-shadow: 0 2px 14px rgba(0,0,0,.14);
 }
 .whererow { display: flex; gap: 8px; }
-/* Beginscherm: Zoek (lichtgroen) en Vertrek (blauw) vullen de ruimte, even breed; Blader in het midden zo smal als de tekst */
+/* Beginscherm: Zoek (lichtgroen) en Gaan (blauw), even breed */
 .hbtn { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   padding: 8px 2px; border-radius: 12px; background: #F1F0EC; color: #1c1c1e; font-size: 14px; font-weight: 600; }
 .hbtn .ti { font-size: 22px; }
-#wheremap { flex: 0 0 auto; padding: 8px 8px; }
 .hbtn.hgo { background: #1F6FE0; color: #fff; }
 .hbtn.hfind { background: #E3F1E3; color: #007000; }
 .where {
@@ -147,8 +146,6 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .where .ti { font-size: 22px; }
 .where.to { color: #1F6FE0; font-weight: 600; }
 #fromrow { cursor: pointer; }
-.wheremap { flex: none; width: 52px; border-radius: 12px; background: #F1F0EC; color: #1F6FE0; display: flex; align-items: center; justify-content: center; }
-.wheremap .ti { font-size: 24px; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 11px; color: #8a8a8a; }
 /* De bronnen op de eerste regel, GPS en versie eronder */
 .meta .credits { flex-basis: 100%; }
@@ -870,7 +867,7 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .instr { background: #2c2c2e; }
   .bottom { box-shadow: 0 2px 14px rgba(0,0,0,.5); }
   .where { background: #2c2c2e; color: #a1a1a6; }
-  .wheremap, .addbig, .sfield { background: #2c2c2e; color: #f2f2f7; }
+  .addbig, .sfield { background: #2c2c2e; color: #f2f2f7; }
   .hbtn { background: #2c2c2e; color: #f2f2f7; }
   .hbtn.hgo { background: #1F6FE0; color: #fff; }
   .hbtn.hfind { background: #12321A; color: #4CC764; }
@@ -878,7 +875,7 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .nearb { background: #2c2c2e; color: #f2f2f7; }
   .fromb { background: #008000; color: #fff; }
   .tob { background: #17294A; color: #5EA0FF; }
-  .wheremap, .sbtn, .where.to { color: #5EA0FF; }
+  .sbtn, .where.to { color: #5EA0FF; }
   .sfield.here { color: #5EA0FF; }
   .sfield.empty { color: #8e8e93; }
   .sfield.new { background: #1B2B44; color: #5EA0FF; }
