@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '448';
+const VERSION = '449';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3344,8 +3344,8 @@ function openSheet() {
 }
 
 // Tekst zoeken voor één adresregel
-const rowPlaceholder = (row, from) => from === 'start' ? 'Zoek plaats' : row === 0 && stops.length > 1 ? 'Vertrekpunt zoeken'
-  : row === stops.length - 1 ? 'Zoek adres of plaats' : 'Tussenstop zoeken';
+const rowPlaceholder = (row, from) => from === 'start' ? 'Zoek plaats' : row === 0 && stops.length > 1 ? 'Vertreklocatie zoeken'
+  : row === stops.length - 1 ? 'Bestemming zoeken' : 'Tussenstop zoeken';
 function showText(row, from) {
   editRow = row;
   textFrom = from;
