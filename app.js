@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '460';
+const VERSION = '461';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9941,11 +9941,11 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
   if (bike) guideBends(maneuvers, shape, cum);
 }
 
-// Fietsen: elke duidelijke bocht krijgt een aanwijzing, ook als er geen andere weg is. Over 40 m ervoor en erna
+// Fietsen: elke duidelijke bocht krijgt een aanwijzing, ook als er geen andere weg is. Over 45 m ervoor en erna
 // gemeten: een knikje dat terugbuigt telt dan niet, een ruime bocht wel. Vanaf 35 graden "houd rechts aan", vanaf 70
-// "rechtsaf". Niet waar binnen 45 m al iets genoemd wordt, niet vlak voor een afslag de andere kant op (60 m; een flauwe bocht onder 42 graden: 100 m), niet op
+// "rechtsaf". Niet waar binnen 45 m al iets genoemd wordt, niet vlak voor een afslag de andere kant op (60 m; een flauwe bocht onder 42 graden: 90 m), niet op
 // een rotonde of pont, en niet vlak bij een stop of het eind (die zegt zelf hoe je verder gaat, zie afterStop).
-const GUIDE_SPAN = 40, GUIDE_MIN = 35, GUIDE_NEAR = 45, GUIDE_BACK = 60, GUIDE_SOFT = 42;
+const GUIDE_SPAN = 45, GUIDE_MIN = 35, GUIDE_NEAR = 45, GUIDE_BACK = 60, GUIDE_SOFT = 42, GUIDE_NET = 26;
 function guideBends(maneuvers, shape, cum) {
   const total = cum[cum.length - 1], at = m => cum[m.begin_shape_index], skip = [];
   let from = null;
@@ -9958,20 +9958,25 @@ function guideBends(maneuvers, shape, cum) {
   const runs = [];
   let run = null;
   for (let x = GUIDE_SPAN; x < total - GUIDE_SPAN; x += 5) {
-    const d = bendSigned(shape, cum, x, GUIDE_SPAN, GUIDE_SPAN);
-    if (Math.abs(d) < GUIDE_MIN) { run = null; continue; }
+    // De richting van 45 tot 15 m ervoor tegen die van 15 tot 45 m erna: ook een bocht die over 50 m is uitgesmeerd
+    let d = bearing(shapeAt(shape, cum, x + 15), shapeAt(shape, cum, x + 45)) - bearing(shapeAt(shape, cum, x - 45), shapeAt(shape, cum, x - 15));
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    // Een slinger (over 60 m buigt hij weer terug) telt niet
+    const net = bendSigned(shape, cum, x, 60, 60);
+    if (Math.abs(d) < GUIDE_MIN || Math.abs(net) < GUIDE_NET || Math.sign(net) !== Math.sign(d)) { run = null; continue; }
     if (!run || Math.sign(d) !== Math.sign(run.d)) runs.push(run = { x, d });
     else if (Math.abs(d) > Math.abs(run.d)) { run.x = x; run.d = d; }
   }
   for (const c of runs) {
     const right = c.d > 0;
     if (loud.some(m => Math.abs(at(m) - c.x) < GUIDE_NEAR) || skip.some(([a, z]) => c.x > a && c.x < z)) continue;
-    if (loud.some(m => at(m) > c.x && at(m) - c.x < (Math.abs(c.d) < GUIDE_SOFT ? KEEP_BACK : GUIDE_BACK) && (right ? turnsLeft(m) : turnsRight(m)))) continue;
+    if (loud.some(m => at(m) > c.x && at(m) - c.x < (Math.abs(bendSigned(shape, cum, c.x, 40, 40)) < GUIDE_SOFT ? 90 : GUIDE_BACK) && (right ? turnsLeft(m) : turnsRight(m)))) continue;
     let i = 1;
     while (i < cum.length - 1 && cum[i] < c.x) i++;
     if (cum[i] - c.x > c.x - cum[i - 1]) i--;
     const host = maneuvers.filter(m => m.begin_shape_index <= i).at(-1) || maneuvers[0];
-    const add = { type: Math.abs(c.d) >= CURVE_TURN ? (right ? 10 : 15) : (right ? 23 : 24), begin_shape_index: i, end_shape_index: i, length: 0, time: 0, instruction: '',
+    const add = { type: Math.min(Math.abs(c.d), Math.abs(bendSigned(shape, cum, c.x, 40, 40))) >= CURVE_TURN ? (right ? 10 : 15) : (right ? 23 : 24), begin_shape_index: i, end_shape_index: i, length: 0, time: 0, instruction: '',
       curve: true, guide: true, leg: host && host.leg, ...(host && host.street_names && { street_names: host.street_names }) };
     maneuvers.push(add);
     loud.push(add);
@@ -10933,6 +10938,14 @@ function voiceNav(n, next, d, via) {
     voicePlay([lead, clip, 'daarna', go.clip]);
     return;
   }
+  // De bocht meteen na een grote oversteek (zie walkCrossings): voor de oversteek "rechtdoor, daarna linksaf", in één zin
+  if (next.over != null) {
+    if (said >= 3 || next.over - n.along > Math.max(40, v * 9)) return;
+    voice.said.set(next, 3);
+    (n.xSaid = n.xSaid || new Set()).add(next.over);
+    voicePlay(next.over > n.along + 3 ? ['rechtdoor', 'daarna', clip] : [clip]);
+    return;
+  }
   if (d <= nowAt) {
     // Bestemming of tussenstop: bij aankomst (zie updateNav), niet ook nog vlak ervoor
     if (said >= 3 || next.type === 5 || next.type === 6) return;
@@ -10948,7 +10961,8 @@ function voiceNav(n, next, d, via) {
     if (via2 && gap < 100) { voice.said.set(after, 2); voicePlay([...keys, 'daarna', voiceClip(after, true)]); return; }
     const clip2 = after && !stop && voiceClip(after);
     // Fiets: binnen 80 m (linksaf en 70 m verder rechtsaf: beide noemen, anders hoor je de tweede te laat)
-    if (clip2 && gap < (bikeTurn ? Math.max(80, v * 12) : Math.max(150, v * 10))) { keys.push('daarna', clip2); voice.said.set(after, bikeTurn && gap < 40 ? 3 : 2); }
+    // Na "houd rechts aan" ruimer (130 m): "houd rechts aan, daarna linksaf", dan hoef je niet eerst nog "over 100 meter"
+    if (clip2 && gap < (real ? Math.max(80, v * 12) : bikeTurn ? Math.max(130, v * 25) : Math.max(150, v * 10))) { keys.push('daarna', clip2); voice.said.set(after, bikeTurn && gap < 40 ? 3 : 2); }
     voicePlay(keys);
     return;
   }
@@ -10978,8 +10992,8 @@ function voiceNav(n, next, d, via) {
 // - zo'n 30 m na een afslag "Je bent op de goede weg";
 // - na 200 m zonder iets te horen weer "Je bent op de goede weg".
 // Fietsen: alleen "Rechtdoor" (en komt er vlak na dat punt een afslag: "Rechtdoor, daarna rechtsaf"), bij een
-// kruising met een doorgaande weg (tertiair of groter), op de rijbaan ook bij een kruising met straten aan beide
-// kanten, een brug, een plein of een park in (een voetpad of plein van 40 m of meer, na de rijbaan of het
+// kruising met een doorgaande weg (tertiair of groter),
+// een brug, een plein of een park in (een voetpad of plein van 40 m of meer, na de rijbaan of het
 // fietspad). Op een los fietspad langs de weg niet bij elke zijstraat: daar ziet een zijstraat eruit als een kruising.
 // De punten vragen we één keer per route op bij de routedienst (trace_attributes):
 // - lopen: een knooppunt waar je een gewone straat (woonstraat of groter) kruist, met straten aan beide kanten
@@ -10989,6 +11003,7 @@ const WALK_CONFIRM = 200, XING_MAIN = new Set(['motorway', 'trunk', 'primary', '
   XING_CLASSES = new Set([...XING_MAIN, 'unclassified', 'residential']), PARK_USES = new Set(['footway', 'pedestrian', 'path']);
 async function walkCrossings(n) {
   n.xing = [];
+  const wide = [];
   if (!n.trip) return;
   const walk = n.mode === 'pedestrian';
   let off = 0;
@@ -11015,7 +11030,7 @@ async function walkCrossings(n) {
           return best.d < 25 ? n.cum[best.k + off] + dist(mine[best.k], best.pt) : null;
         };
       }
-      const push = v => { if (v != null) n.xing.push(v); };
+      const push = (v, main) => { if (v != null) { n.xing.push(v); if (main) wide.push(v); } };
       let prev = null;
       const edges = r.edges || [];
       edges.forEach((e, i) => {
@@ -11031,7 +11046,7 @@ async function walkCrossings(n) {
         prev = { bridge: !!e.bridge, plein, use: e.use };
         const roads = ((e.end_node || {}).intersecting_edges || []).filter(x => x.use === 'road' && XING_CLASSES.has(x.road_class));
         const main = roads.some(x => XING_MAIN.has(x.road_class));
-        if ((main || ((walk || e.use === 'road') && roads.length >= 2)) && e.end_shape_index != null) push(at(e.end_shape_index));
+        if ((main || (walk && roads.length >= 2)) && e.end_shape_index != null) push(at(e.end_shape_index), main);
       });
     } catch (err) { /* zonder kruisingen */ }
     off += decodePolyline6(leg.shape).length - 1;
@@ -11039,6 +11054,15 @@ async function walkCrossings(n) {
   n.xing.sort((a, b) => a - b);
   // Twee punten vlak na elkaar (een straat met een fietspad ernaast, een brug net na de kruising) zijn één melding
   n.xing = n.xing.filter((a, i, l) => !i || a - l[i - 1] > 30);
+  // Fiets: een grote weg haaks oversteken en aan de overkant (binnen 30 m) meteen de bocht om: dat voelt als
+  // afslaan. Dan "rechtdoor, daarna linksaf" in plaats van alleen "houd links aan" (zie voiceNav)
+  if (!walk) for (const m of n.maneuvers) {
+    if (m.quiet || !m.guide || (m.type !== 23 && m.type !== 24)) continue;
+    const a = n.cum[m.begin_shape_index], x = wide.find(w => n.xing.includes(w) && a - w > -10 && a - w < 30);
+    if (x == null) continue;
+    m.type = m.type === 23 ? 10 : 15;
+    m.over = x;
+  }
 }
 // "Rechtdoor" vlak voor een kruising, brug of plein; true als er iets gezegd is
 function straightVoice(n, d, turns, turnAt, next) {
@@ -11051,8 +11075,8 @@ function straightVoice(n, d, turns, turnAt, next) {
   if (turns.some(m => Math.abs(turnAt(m) - x) < 30) || d < x - along + 40) return false;
   // Fiets: de volgende afslag is al aangekondigd ("Verderop rechtsaf"): geen "rechtdoor" ertussen, dat verwart
   if (n.mode === 'bicycle' && next && (voice.said.get(next) || 0) >= 2) return false;
-  // Fiets: net nog "rechtdoor" gezegd (binnen 200 m): niet bij elke kruising weer
-  if (n.mode === 'bicycle' && voice.straightNav === n && along - voice.straightAt < 200) return false;
+  // Fiets: net nog "rechtdoor" gezegd (binnen 80 m, kruisingen vlak achter elkaar): niet weer
+  if (n.mode === 'bicycle' && voice.straightNav === n && along - voice.straightAt < 80) return false;
   // Net iets gezegd (een brug vlak na de kruising): niet meteen weer; lopen 30 m, fietsen 50 m
   if (voice.spokeNav === n && along - voice.spokeAt < (n.mode === 'pedestrian' ? 30 : 50)) return false;
   (n.xSaid = n.xSaid || new Set()).add(x);
