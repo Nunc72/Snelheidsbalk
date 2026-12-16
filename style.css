@@ -439,6 +439,11 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 /* Spraak even uit tijdens de rit: linksonder, zichtbaar na een tik op de kaart */
 .recenter.voicemute { right: auto; left: 16px; }
 .voicemute.off { color: #8e8e93; }
+/* Stem testen: de meldknop staat linksonder, het spraakknopje dan erboven */
+.recenter.voicebad { right: auto; left: 16px; }
+.voicebad.done { color: #34C759; }
+body.voicetest .recenter.voicemute { margin-bottom: 64px; }
+body.planning .voicebad { display: none; }
 .recenter { transition: bottom .3s ease; }
 
 /* Rechtsboven op de kaart: kaartsoort en kompas, zonder achtergrond (zelfde plek als bij zoeken op kaart) */
@@ -655,7 +660,7 @@ button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1
 #results .r2.mlines .mline.mini:first-of-type { margin-left: 3px; }
 .mnone { font-size: 13px; color: #6b6b6b; }
 /* Stem kiezen onder Spraak: naam rechts, uitklapbare lijst met een vinkje bij de gekozen stem */
-#voicepick .cnt { margin-left: auto; padding-left: 14px; font-size: 15px; color: #8a8a8a; }
+#voicepick .cnt, #vlogmenu .cnt { margin-left: auto; padding-left: 14px; font-size: 15px; color: #8a8a8a; }
 #voicepick .vpchev { font-size: 17px; margin-left: -4px; transition: transform .15s; }
 #voicepick[aria-expanded="true"] .vpchev { transform: rotate(180deg); }
 .voicelist button { padding: 9px 12px 9px 43px; gap: 8px; font-size: 15px; }

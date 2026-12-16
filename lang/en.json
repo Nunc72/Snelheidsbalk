@@ -604,5 +604,12 @@
  "Scherm op zwart lukt niet: de telefoon houdt het scherm niet aan (energiebesparingsmodus?)": "Black screen not possible: the phone won't keep the screen on (Low Power Mode?)",
  "Mooie route zoeken…": "Looking for a scenic route…",
  "Geen mooiere route gevonden": "No more scenic route found",
- "Alleen tot 60 km": "Only up to 60 km"
+ "Alleen tot 60 km": "Only up to 60 km",
+ "Stem testen": "Test voice",
+ "Meldingen delen": "Share reports",
+ "Stem was niet goed": "Voice was wrong",
+ "Melding over de stem bewaard": "Voice report saved",
+ "Bewaren lukt niet: de opslag is vol.": "Could not save: storage is full.",
+ "Delen lukt niet. Probeer het opnieuw.": "Could not share. Please try again.",
+ "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "Did the file arrive? If so, the reports will be deleted from this phone."
 }

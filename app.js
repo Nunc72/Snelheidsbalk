@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '458';
+const VERSION = '459';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9710,7 +9710,7 @@ function navFromTrip(trip, mode, legStops) {
     const pts = decodePolyline6(leg.shape);
     const off = shape.length ? shape.length - 1 : 0;
     shape.push(...(shape.length ? pts.slice(1) : pts));
-    for (const m of leg.maneuvers) maneuvers.push({ ...m, begin_shape_index: m.begin_shape_index + off, end_shape_index: m.end_shape_index + off, leg: k });
+    for (const m of leg.maneuvers) maneuvers.push({ ...m, was: m.type, begin_shape_index: m.begin_shape_index + off, end_shape_index: m.end_shape_index + off, leg: k });
     legs.push({ endIdx: shape.length - 1, time: leg.summary.time });
   });
   const cum = [0];
@@ -10070,6 +10070,7 @@ function stopRoute(stay = false) {
   voiceStop();
   voice.muted = false;
   $('voicemute').hidden = true;
+  $('voicebad').hidden = true;
   syncWake();
   $('injam').hidden = true;
   hideJamToast();
@@ -10716,6 +10717,7 @@ function voicePlay(keys, queue = false) {
     voice.playing.push(s);
     last = s;
   }
+  if (last) vtestSaid(keys);
   if (last) { voice.endAt = t; if (msg) voice.msgEnd = t; if (state.nav) { voice.spokeNav = state.nav; voice.spokeAt = state.nav.along; } }
   if (last) last.onended = () => {
     if (voice.playing.at(-1) !== last) return;
@@ -11016,6 +11018,7 @@ function syncVoice() {
   $('voicemenu').setAttribute('aria-checked', String(voice.on));
   syncVoicePick();
   if (!voice.on) $('voicemute').hidden = true;
+  syncVtest();
   if (voice.on) { voiceWake(); voiceLoad(); } else voiceStop();
 }
 $('voicemenu').addEventListener('click', e => {
@@ -11119,9 +11122,95 @@ document.addEventListener('visibilitychange', () => {
 $('voicemenu').setAttribute('aria-checked', String(voice.on));
 syncVoicePick();
 
+// ---------- Stem testen: een knop op het live scherm voor als de stem iets niet goed zei ----------
+// Een tik bewaart wat er de laatste twee minuten gezegd is, waar je reed, en de afslagen en de lijn van de route
+// 500 m terug en vooruit (ook de afslagen die we stil houden). Geen adressen of namen van je bestemming. Het
+// blijft op de telefoon; alleen jij deelt het, als bestandje, via het menu.
+const VTEST_MAX = 40, VTEST_REACH = 500;
+const vtest = { on: false, said: [], trail: [], log: [], doneT: 0 };
+try { vtest.on = localStorage.getItem('voiceTest') === '1'; vtest.log = JSON.parse(localStorage.getItem('voiceLog') || '[]'); } catch (e) { /* geen opslag */ }
+const r5 = x => Math.round(x * 1e5) / 1e5;
+function vtestSaid(keys) {
+  if (!vtest.on || !state.nav) return;
+  vtest.said.push({ t: Date.now(), at: Math.round(state.nav.along), say: keys.join(' '), nav: state.nav });
+  if (vtest.said.length > 30) vtest.said.shift();
+}
+function vtestTick(n, p) {
+  const show = vtest.on && voice.on && !n.trail;
+  if ($('voicebad').hidden === show) $('voicebad').hidden = !show;
+  if (!show) return;
+  const f = state.fix || {};
+  vtest.trail.push({ t: Date.now(), p: [r5(p[1]), r5(p[0])], at: Math.round(n.along), off: n.off, v: Math.round((f.speed || 0) * 3.6), acc: Math.round(f.acc || 0) });
+  if (vtest.trail.length > 60) vtest.trail.shift();
+}
+function vtestAdd() {
+  const n = state.nav;
+  if (!n) return;
+  const now = Date.now(), near = i => Math.abs(n.cum[i] - n.along) <= VTEST_REACH, ago = x => Math.round((x.t - now) / 1000);
+  vtest.log.push({
+    time: new Date(now).toISOString(), app: VERSION, mode: n.mode, ...(n.mooi && { mooi: true }), muted: voice.muted,
+    at: Math.round(n.along), total: Math.round(n.total),
+    said: vtest.said.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), at: x.at, say: x.say, ...(x.nav !== n && { oldRoute: true }) })),
+    trail: vtest.trail.filter(x => now - x.t < 120e3).map(({ t, ...x }) => ({ s: ago({ t }), ...x })),
+    turns: n.maneuvers.filter(m => near(m.begin_shape_index) && !(m.type >= 1 && m.type <= 3)).map(m => ({ at: Math.round(n.cum[m.begin_shape_index]), type: m.type, was: m.was,
+      ...(m.street_names && { road: m.street_names[0] }), ...['quiet', 'fork', 'pick', 'zig', 'curve', 'afterStop'].reduce((o, k) => (m[k] != null ? { ...o, [k]: m[k] } : o), {}) })),
+    line: n.shape.filter((_, i) => near(i)).map(c => [r5(c[1]), r5(c[0])]),
+  });
+  if (vtest.log.length > VTEST_MAX) vtest.log.shift();
+  vtestSave();
+  const b = $('voicebad');
+  b.classList.add('done');
+  b.querySelector('.ti').className = 'ti ti-check';
+  clearTimeout(vtest.doneT);
+  vtest.doneT = setTimeout(() => { b.classList.remove('done'); b.querySelector('.ti').className = 'ti ti-thumb-down'; }, 2000);
+  toast('Melding over de stem bewaard', 2000);
+}
+function vtestSave() {
+  try { localStorage.setItem('voiceLog', JSON.stringify(vtest.log)); } catch (e) { toast('Bewaren lukt niet: de opslag is vol.'); }
+  syncVtest();
+}
+function syncVtest() {
+  const on = vtest.on && voice.on;
+  $('vtestmenu').hidden = !voice.on;
+  $('vtestmenu').setAttribute('aria-checked', String(vtest.on));
+  // Nog iets te delen: ook als je het testen weer uit hebt gezet
+  $('vlogmenu').hidden = !vtest.log.length;
+  $('vlogcnt').textContent = vtest.log.length;
+  document.body.classList.toggle('voicetest', on);
+  if (!on || !state.nav) $('voicebad').hidden = true;
+}
+$('voicebad').addEventListener('click', vtestAdd);
+$('vtestmenu').addEventListener('click', e => {
+  e.stopPropagation();
+  vtest.on = !vtest.on;
+  try { localStorage.setItem('voiceTest', vtest.on ? '1' : '0'); } catch (e2) { /* geen opslag */ }
+  syncVtest();
+  if (!$('mapmenu').hidden) fitMapMenu();
+});
+$('vlogmenu').addEventListener('click', async e => {
+  e.stopPropagation();
+  const count = vtest.log.length, name = `verlocidad-stem-${new Date().toISOString().slice(0, 10)}.txt`;
+  const file = new File([JSON.stringify(vtest.log)], name, { type: 'text/plain' });
+  toggleMapMenu(false);
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+  } catch (err) { if (err.name !== 'AbortError') toast('Delen lukt niet. Probeer het opnieuw.'); return; }
+  // Meldingen die er intussen bij kwamen blijven staan
+  if (confirm(t('Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.'))) { vtest.log.splice(0, count); vtestSave(); }
+});
+syncVtest();
+
 function updateNav(p) {
   const n = state.nav;
   if (!n) return;
+  vtestTick(n, p);
 
   // Positie op de route bepalen; eerst rond de vorige plek zoeken, dan de hele route
   let best = { d: Infinity, i: n.idx, pt: p };

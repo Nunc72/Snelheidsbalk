@@ -604,5 +604,12 @@
  "Scherm op zwart lukt niet: de telefoon houdt het scherm niet aan (energiebesparingsmodus?)": "No se puede oscurecer: el teléfono no mantiene la pantalla encendida (¿modo de bajo consumo?)",
  "Mooie route zoeken…": "Buscando una ruta bonita…",
  "Geen mooiere route gevonden": "No se ha encontrado ruta más bonita",
- "Alleen tot 60 km": "Solo hasta 60 km"
+ "Alleen tot 60 km": "Solo hasta 60 km",
+ "Stem testen": "Probar la voz",
+ "Meldingen delen": "Compartir avisos",
+ "Stem was niet goed": "La voz se equivocó",
+ "Melding over de stem bewaard": "Aviso sobre la voz guardado",
+ "Bewaren lukt niet: de opslag is vol.": "No se puede guardar: memoria llena.",
+ "Delen lukt niet. Probeer het opnieuw.": "No se puede compartir. Inténtalo de nuevo.",
+ "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "¿Ha llegado el archivo? Entonces se borrarán los avisos de este teléfono."
 }

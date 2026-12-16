@@ -604,5 +604,12 @@
  "Scherm op zwart lukt niet: de telefoon houdt het scherm niet aan (energiebesparingsmodus?)": "Ecrã preto não é possível: o telemóvel não mantém o ecrã ligado (modo de poupança de energia?)",
  "Mooie route zoeken…": "A procurar um percurso bonito…",
  "Geen mooiere route gevonden": "Nenhum percurso mais bonito encontrado",
- "Alleen tot 60 km": "Só até 60 km"
+ "Alleen tot 60 km": "Só até 60 km",
+ "Stem testen": "Testar a voz",
+ "Meldingen delen": "Partilhar avisos",
+ "Stem was niet goed": "A voz enganou-se",
+ "Melding over de stem bewaard": "Aviso sobre a voz guardado",
+ "Bewaren lukt niet: de opslag is vol.": "Não foi possível guardar: memória cheia.",
+ "Delen lukt niet. Probeer het opnieuw.": "Não foi possível partilhar. Tente novamente.",
+ "Is het bestand goed aangekomen? Dan wis ik de meldingen van deze telefoon.": "O ficheiro chegou? Os avisos serão apagados deste telemóvel."
 }
