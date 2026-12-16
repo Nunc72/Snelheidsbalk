@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '451';
+const VERSION = '452';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3433,6 +3433,7 @@ function closeSearch() {
   setPlanning(false);
   clearNearTrail();
   homeControls(true);
+  mooiBusy('');
   previewSeq++;
   ms.seq++;
   previewTags.forEach(t => t.remove());
@@ -4946,6 +4947,7 @@ function labelPoint(route, others, taken) {
 let previewTags = [];
 // Geannuleerd of opnieuw beginnen: geen oude route meer in het overzicht of op de zoekkaart
 function forgetPreview() {
+  mooiBusy('');
   previewSeq++;
   previewNav = null;
   previewData = null;
@@ -5203,6 +5205,7 @@ async function computePreview(note) {
   $('qok').disabled = true;
   previewNav = null;
   const seq = ++previewSeq;
+  mooiBusy('');
   syncStopBtn();
   const pts = list.map(resolveStop);
   // wait: de route komt er zo aan, dan pas inzoomen
@@ -5248,6 +5251,7 @@ async function computePreview(note) {
   // Fiets: de lijn van de mooie route meteen vragen, tegelijk met de gewone routes; die tonen we niet later
   // dan nodig, de mooie route komt erbij als hij klaar is (zie laterMooi)
   const line = navigator.onLine && mooiOk(pts) ? mooiLine(pts).catch(() => null) : null;
+  if (line) mooiBusy('zoek');
   try {
     // Gedownloade route: alleen zonder internet uit de opslag (of als berekenen niet lukt).
     // Met internet gewoon opnieuw, met alternatieven: misschien is er nu een betere.
@@ -5268,8 +5272,18 @@ async function computePreview(note) {
     previewJams();
     if (line) laterMooi(seq, pts, line, fetched);
   } catch (e) {
-    if (seq === previewSeq) noRoute('Route berekenen lukt niet: ' + e.message);
+    if (seq === previewSeq) { mooiBusy(''); noRoute('Route berekenen lukt niet: ' + e.message); }
   }
+}
+// Het vogeltje boven het kaartje: 'zoek' zolang de mooie route nog komt, 'niks' (4 seconden) als er geen is, '' weg
+let mooiBusyT = 0;
+function mooiBusy(s) {
+  clearTimeout(mooiBusyT);
+  const el = $('pmooi');
+  el.hidden = !s;
+  el.classList.toggle('busy', s === 'zoek');
+  if (s) el.innerHTML = iconHtml('mi-bird') + `<span>${s === 'zoek' ? 'Mooie route zoeken…' : 'Geen mooie route gevonden'}</span>`;
+  if (s === 'niks') mooiBusyT = setTimeout(() => { el.hidden = true; }, 4000);
 }
 // De mooie route erbij zodra hij klaar is, zolang je nog naar dezelfde routes kijkt (niet na Start of
 // andere stops). Gaat een getoonde route al grotendeels dezelfde weg, dan krijgt die het vogeltje. Anders
@@ -5278,9 +5292,10 @@ async function computePreview(note) {
 async function laterMooi(seq, pts, line, all) {
   const [m] = await mooiRoute(pts, line, all).catch(() => []);
   const d = previewData;
-  if (seq !== previewSeq || !previewNav || !d || !d.routes || !planning()) return;
+  if (seq !== previewSeq) return;
   const r = m || all.find(x => x.mooi);
-  if (!r) return;
+  mooiBusy(r ? '' : 'niks');
+  if (!r || !previewNav || !d || !d.routes || !planning()) return;
   r.mooi = true;
   if (!d.routes.includes(r)) {
     r.legStops = pts.slice(1);
@@ -9065,7 +9080,7 @@ function offLine(p, line) {
   return best;
 }
 // line: de fietsroute als [lon, lat]-punten
-function alongWalk(walk, pts, line) {
+function alongWalk(walk, pts, line, step = ALONG_STEP) {
   const out = [], bear = [];
   const add = at => {
     const [lon, lat] = shapeAt(walk.shape, walk.cum, at);
@@ -9086,7 +9101,7 @@ function alongWalk(walk, pts, line) {
       else runs.push({ a: at, z: at, off, at });
     }
     for (const r of runs.filter(x => x.off >= ALONG_FAR)) {
-      const n = Math.max(1, Math.round((r.z - r.a) / ALONG_STEP));
+      const n = Math.max(1, Math.round((r.z - r.a) / step));
       if (n === 1) add(r.at);
       else for (let i = 0; i < n; i++) add(r.a + (r.z - r.a) * (i + 0.5) / n);
     }
@@ -9159,9 +9174,9 @@ async function osrmNavs(routes, legStops) {
 // hem uit met ons eigen profiel (mooi.brf: dat sturen we één keer naar BRouter en krijgen er een naam voor
 // terug). Rijden doen we met OSRM, net als langs de looproute: tussenpunten waar de lijn van BRouter van de
 // snelste route afwijkt. Zo komen de afslagen en de stem op dezelfde manier als altijd. Alleen tussen gewone
-// stops, tot 25 km in rechte lijn; hooguit 20% langer dan de snelste. Gaat een route al dezelfde weg: zie twinOf.
+// stops, tot 60 km in rechte lijn; hooguit 20% langer dan de snelste, bij een tocht van meer dan 25 km 30%. Gaat een route al dezelfde weg: zie twinOf.
 // Lukt BRouter niet (druk, geen verbinding), dan is er gewoon geen mooie route.
-const BROUTER = 'https://brouter.de/brouter', MOOI_FAR = 25000, MOOI_MORE = 1.2, MOOI_SAME = 0.7;
+const BROUTER = 'https://brouter.de/brouter', MOOI_FAR = 60000, MOOI_TOUR = 25000, MOOI_SAME = 0.7;
 let mooiProfile = null;
 function mooiId(fresh) {
   if (!mooiProfile || fresh) {
@@ -9172,8 +9187,9 @@ function mooiId(fresh) {
   }
   return mooiProfile;
 }
-const mooiOk = pts => travelMode === 'bicycle' && !pts.some(p => p.through || p.via)
-  && pts.slice(1).reduce((t, p, i) => t + dist(ll(pts[i]), ll(p)), 0) <= MOOI_FAR;
+const crowDist = pts => pts.slice(1).reduce((t, p, i) => t + dist(ll(pts[i]), ll(p)), 0);
+const mooiMore = pts => (crowDist(pts) > MOOI_TOUR ? 1.3 : 1.2);
+const mooiOk = pts => travelMode === 'bicycle' && !pts.some(p => p.through || p.via) && crowDist(pts) <= MOOI_FAR;
 // De lijn van BRouter. Lukt het niet (de server is soms bezet, of kent het profiel niet meer): na 2 seconden
 // nog één keer, met het profiel opnieuw gestuurd
 function mooiLine(pts) {
@@ -9199,6 +9215,7 @@ async function mooiRoute(pts, line, all) {
   for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
   const same = twinOf({ shape, cum, total: cum.at(-1) }, all);
   if (same) { same.mooi = true; return []; }
+  // Hooguit zo'n 100 tussenpunten (bij een lange tocht dus verder uit elkaar), dan blijft de vraag aan OSRM klein.
   // Etappes: tot het punt van de lijn het dichtst bij elke tussenstop
   const legs = [];
   let from = 0, j = 0;
@@ -9212,13 +9229,13 @@ async function mooiRoute(pts, line, all) {
     legs.push({ begin: from, end });
     from = end;
   }
-  const { out, bear } = alongWalk({ shape, cum, legs }, pts, fast.shape);
+  const { out, bear } = alongWalk({ shape, cum, legs }, pts, fast.shape, Math.max(ALONG_STEP, cum.at(-1) / 100));
   if (out.length === pts.length) { fast.mooi = true; return []; }
   const ends = [0];
   for (let i = 1; i < out.length; i++) if (pts.includes(out[i])) ends.push(i);
   // Een tussenpunt op een pad dat OSRM niet in die richting kent: dan zonder rijrichting
   const [r] = await osrmAsk(out, ends, 0, bear).catch(() => osrmAsk(out, ends, 0, null));
-  if (!r || r.distance > fast.total * MOOI_MORE
+  if (!r || r.distance > fast.total * mooiMore(pts)
     || r.legs.some(l => l.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'))) return [];
   const [n] = await osrmNavs([r], pts.slice(1));
   const twin = twinOf(n, all);

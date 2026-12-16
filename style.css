@@ -1091,14 +1091,24 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
 .planner .roundbtn .ti { font-size: 27px; }
 /* Zwevend boven het kaartje: het potlood om de gekozen route aan te passen, daarboven naar je positie */
 .pfloats { position: absolute; right: 0; bottom: calc(100% + 10px); display: flex; flex-direction: column; gap: 10px; }
+/* De mooie route wordt gezocht: een grijs, zacht knipperend vogeltje links boven het kaartje */
+.pmooi { position: absolute; left: 0; bottom: calc(100% + 10px); max-width: calc(100% - 60px); display: flex; align-items: center; gap: 6px;
+  padding: 6px 11px; border-radius: 16px; background: #fff; color: #6b6b6b; font-size: 13px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.2);
+  pointer-events: none; }
+.pmooi[hidden] { display: none; }
+.pmooi .ti { font-size: 18px; }
+.pmooi.busy .ti { animation: mooibusy 1.4s ease-in-out infinite; }
+@media (prefers-color-scheme: dark) { .pmooi { background: #2c2c2e; color: #a1a1a6; box-shadow: 0 1px 4px rgba(0,0,0,.6); } }
+@keyframes mooibusy { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .pmooi.busy .ti { animation: none; } }
 .pfl { width: 46px; height: 46px; border-radius: 50%; background: #fff; color: #1F6FE0; display: flex; align-items: center; justify-content: center;
   box-shadow: 0 2px 10px rgba(0,0,0,.2); }
 .pfl .ti { font-size: 22px; }
 /* Ingeklapt na een tik op de kaart: alleen het randje met het greepje; het potlood zweeft mee */
 .planner { transition: transform .3s ease; }
-.planner > :not(.pfloats):not(.grab) { transition: opacity .2s; }
+.planner > :not(.pfloats):not(.pmooi):not(.grab) { transition: opacity .2s; }
 .planner.peek { transform: translateY(calc(100% + 10px + env(safe-area-inset-bottom) - 24px)); cursor: pointer; }
-.planner.peek > :not(.pfloats):not(.grab) { opacity: 0; pointer-events: none; }
+.planner.peek > :not(.pfloats):not(.pmooi):not(.grab) { opacity: 0; pointer-events: none; }
 .planner.peek .grab { display: block; }
 /* Zolang je plant: geen navigatiekaartjes, meldingen en terugknop; die horen bij het rijden */
 body.planning .bar { transform: translateY(-100%); }
