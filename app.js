@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '454';
+const VERSION = '455';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9226,12 +9226,13 @@ function atLine(p, { shape, cum }) {
   return { off, at };
 }
 // Waar de route van OSRM omrijdt ten opzichte van de lijn: een stuk ernaast (40 m) dat meer dan 100 m langer is
-// dan de lijn zelf, of een plek waar je moet keren. Als [van, tot] langs de lijn.
+// dan de lijn zelf, een plek waar je moet keren, of een stuk (100 m) terug over de lijn: een pad op en weer af, bij
+// een tussenpunt zegt OSRM dat niet. Als [van, tot] langs de lijn; back: zoveel meter terug.
 function detours(r, line) {
   const out = [];
   for (const l of r.legs) {
     const g = l.steps.flatMap(s => s.geometry.coordinates);
-    let gone = 0, last = null, run = null;
+    let gone = 0, last = null, run = null, back = null;
     for (let i = 1; i < g.length; i++) {
       const d = dist(g[i - 1], g[i]), n = Math.max(1, Math.ceil(d / 25));
       for (let j = 1; j <= n; j++) {
@@ -9240,10 +9241,15 @@ function detours(r, line) {
         if (x.off > 40) { run = run || last || { at: x.at, w }; continue; }
         if (run && w - run.w - Math.abs(x.at - run.at) > 100) out.push([Math.min(run.at, x.at), Math.max(run.at, x.at)]);
         run = null;
+        // Terug: kleine stapjes achteruit; een sprong is een plek waar de lijn vlak langs zichzelf loopt
+        const step = last ? last.at - x.at : 0;
+        if (step > 5 && step < 60) back = back ? [x.at, back[1]] : [x.at, last.at];
+        else if (step < -5 && back) { if (back[1] - back[0] > 100) out.push(Object.assign(back, { back: back[1] - back[0] })); back = null; }
         last = { at: x.at, w };
       }
       gone += d;
     }
+    if (back && back[1] - back[0] > 100) out.push(Object.assign(back, { back: back[1] - back[0] }));
     for (const s of l.steps) if (s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart') {
       const { at } = atLine(s.maneuver.location, line);
       out.push([at, at]);
@@ -9263,8 +9269,9 @@ async function osrmFit(out, bear, pts, line) {
     let bad;
     try {
       const [r] = await osrmAsk(now, ends, 0, keep.map(i => bear[i]));
-      if (!best || r.distance < best.distance) best = r;
       const ds = detours(r, line);
+      r.back = Math.max(0, ...ds.map(d => d.back || 0));
+      if (!best || r.distance < best.distance) best = r;
       bad = i => ds.some(([a, z]) => at[i] >= a - 60 && at[i] <= z + 60);
     } catch (e) {
       // "Could not find a matching segment for coordinate 43": dat punt, en bij een volgende keer steeds meer erna
@@ -9305,7 +9312,8 @@ async function mooiRoute(pts, line, all) {
   const { out, bear } = alongWalk({ shape, cum, legs }, pts, fast.shape, Math.max(ALONG_STEP, cum.at(-1) / 100));
   if (out.length === pts.length) { fast.mooi = true; return []; }
   const r = await osrmFit(out, bear, pts, { shape, cum });
-  if (!r || r.distance > fast.total * mooiMore(pts)
+  // Blijft er een pad op en weer af over (meer dan 250 m): liever geen mooie route
+  if (!r || r.back > 250 || r.distance > fast.total * mooiMore(pts)
     || r.legs.some(l => l.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'))) return [];
   const [n] = await osrmNavs([r], pts.slice(1));
   const twin = twinOf(n, all);
