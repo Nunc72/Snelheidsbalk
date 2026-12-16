@@ -134,8 +134,9 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 }
 .whererow { display: flex; gap: 8px; }
 /* Beginscherm: Zoek (lichtgroen) en Gaan (blauw), even breed */
-.hbtn { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  padding: 8px 2px; border-radius: 12px; background: #F1F0EC; color: #1c1c1e; font-size: 14px; font-weight: 600; }
+/* Icoon links van de tekst; past dat niet (lang woord, smal scherm), dan komt het er vanzelf boven */
+.hbtn { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px;
+  padding: 13px 4px; border-radius: 12px; background: #F1F0EC; color: #1c1c1e; font-size: 17px; font-weight: 600; }
 .hbtn .ti { font-size: 22px; }
 .hbtn.hgo { background: #1F6FE0; color: #fff; }
 .hbtn.hfind { background: #E3F1E3; color: #007000; }
@@ -451,7 +452,7 @@ body.planning .instr:not([hidden]) ~ .mapctl { top: calc(15vh + 10px); }
 body.planning.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 10px); }
 body.trailview .instr:not([hidden]) ~ .mapctl { top: calc(15vh + 10px); }
 body.trailview.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 10px); }
-body.driving .mapctl { opacity: 0; pointer-events: none; }
+body.driving:not(.showctl):not(.menuopen) .mapctl { opacity: 0; pointer-events: none; }
 /* Open menu: boven de kaartjes, meldingen en de knoppen (maar onder bladen van onderen) */
 body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .mapctl .setbtn { background: none; color: #2c2c2e; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #fff); }

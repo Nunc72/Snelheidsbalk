@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '449';
+const VERSION = '450';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4832,10 +4832,13 @@ let previewNav = null, previewSeq = 0, previewData = null;
 const pointFeature = (pt, kind) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: pt }, properties: { kind } });
 // Begin groen (ook als dat je eigen positie is; die staat er als blauw bolletje bovenop),
 // tussenstops wit met blauwe rand, eind rood
-function stopPoints(pts) {
+function stopPoints(pts, kinds) {
   return { type: 'FeatureCollection', features: pts.map((p, i) => pointFeature(Array.isArray(p) ? p : [p.lon, p.lat],
-    i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'via')) };
+    kinds && kinds.length === pts.length ? kinds[i] : i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'via')) };
 }
+// De soort van elke ingevulde regel, naar zijn plek in de lijst: met een leeg vertrekpunt is de ene plek die
+// er staat de bestemming (rood), niet het begin
+const rowKinds = () => stops.map((s, i) => (resolveStop(s) ? (i === 0 ? 'start' : i === stops.length - 1 ? 'end' : 'via') : null)).filter(Boolean);
 // Begin en eind even groot (de maat van de eindstip)
 function endsPaint(dark, start = 10, end = 10, via = 9, width = 4) {
   const blue = dark ? '#3D8BFF' : '#1F6FE0';
@@ -5037,7 +5040,7 @@ function drawPreview() {
   map.getSource('proute').setData(lineFeature(coords));
   map.getSource('palts').setData({ type: 'FeatureCollection',
     features: (routes || []).map((r, i) => ({ ...lineFeature(r.shape), properties: { i } })).filter((_, i) => i !== sel) });
-  map.getSource('pends').setData(stopPoints(pts));
+  map.getSource('pends').setData(stopPoints(pts, planning() ? rowKinds() : null));
   syncWalk();
   if (!planning()) return;
   drawNavJams();
@@ -5622,7 +5625,7 @@ function msDraw() {
   ms.hl = null;
   msmap.getSource('old').setData({ type: 'FeatureCollection',
     features: [...oldLegs].filter(i => ms.legs[i]).map(i => lineFeature(ms.legs[i])) });
-  const fc = stopPoints(ms.pts);
+  const fc = stopPoints(ms.pts, ms.kind === 'row' ? rowKinds() : null);
   if (a && a.type === 'move') fc.features[a.i].properties.kind = 'ghost';
   // De plek waarvandaan je kiest (Nabij vanaf het beginscherm) is nog niks: grijs
   const f0 = ms.kind === 'row' && ms.startPick && fc.features[ms.row];
@@ -10829,7 +10832,15 @@ $('voicemute').addEventListener('click', () => {
   if (voice.muted) voiceStop(); else voiceWake();
   syncMute(true);
 });
-map.on('click', () => { if (state.nav && voice.on) syncMute(true); });
+// Een tik op de kaart tijdens het navigeren: 5 seconden het spraakknopje en het menu, ook terwijl je rijdt
+let ctlTimer = 0;
+map.on('click', () => {
+  if (!state.nav) return;
+  if (voice.on) syncMute(true);
+  document.body.classList.add('showctl');
+  clearTimeout(ctlTimer);
+  ctlTimer = setTimeout(() => document.body.classList.remove('showctl'), 5000);
+});
 function syncVoice() {
   $('voicemenu').setAttribute('aria-checked', String(voice.on));
   syncVoicePick();
