@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '459';
+const VERSION = '460';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2012,8 +2012,10 @@ function onFix(f) {
 
   const first = !prev;
   state.fix = f;
+  state.fixAt = Date.now();
   $('gps').textContent = `GPS ±${Math.round(f.acc)} m`;
   renderBar();
+  conceptJoin();
   updateNav(p);
   updateCamera(p, first ? 0 : 1000);
   maybeFetchLimit(p);
@@ -5335,8 +5337,9 @@ function confirmPreview() {
   rememberRoute(nav.legStops ? [resolveStop(list[0]), ...nav.legStops] : list.map(resolveStop), travelMode, nav);
   setHomeStart(false);
   closeSearch();
-  // Eigen vertrekpunt: de route alleen tonen (gestippeld), niet navigeren
-  if (!fromHere) {
+  // Eigen vertrekpunt: de route alleen tonen (gestippeld), niet navigeren. Ben je al ergens op die route, dan wel live
+  const join = fromHere || nav.trail ? null : onRouteAt(nav);
+  if (!fromHere && join == null) {
     showConcept({ nav, stops: list, mode: travelMode, trail: !!nav.trail });
     return;
   }
@@ -5351,10 +5354,50 @@ function confirmPreview() {
   // Zelfde bestemming opnieuw berekend: het blauwe beginpunt blijft waar je vertrok
   const dest = list[list.length - 1];
   const same = state.nav && state.dest && state.dest.name === dest.name;
+  goLive(nav, dest, same, join);
+}
+// Waar je nu op deze route bent (meter vanaf het begin), of null als je er niet op bent. Komt de route twee keer langs
+// dezelfde plek: het stuk in je rijrichting, anders het eerste. Bij het eind (de laatste 150 m) niet: dan plan je een
+// rit naar waar je al bent
+function onRouteAt(nav) {
+  const f = state.fix;
+  if (!f || Date.now() - state.fixAt > 30000) return null;
+  const p = [f.lon, f.lat], max = Math.max(35, Math.min(60, f.acc * 1.5)), hd = state.speedKmh > 5 ? state.heading : null;
+  const hits = [];
+  for (let i = 0; i < nav.shape.length - 1; i++) {
+    const r = projectOnSegment(p, nav.shape[i], nav.shape[i + 1]);
+    if (r.d > max || !(nav.cum[i + 1] > nav.cum[i])) continue;
+    const turn = hd == null ? 0 : Math.abs((bearing(nav.shape[i], nav.shape[i + 1]) - hd + 540) % 360 - 180);
+    const at = nav.cum[i] + dist(nav.shape[i], r.pt);
+    if (nav.total - at >= 150) hits.push({ d: r.d + (turn > 60 ? 1000 : 0), at });
+  }
+  if (!hits.length) return null;
+  const near = Math.min(...hits.map(h => h.d));
+  return hits.find(h => h.d <= near + 10).at;
+}
+// De conceptroute op de kaart en je rijdt er inmiddels op (drie posities achter elkaar): dan gaat hij live
+let joinCount = 0;
+function conceptJoin() {
+  const c = state.concept;
+  if (!c || c.trail || planning() || state.speedKmh < 5) { joinCount = 0; return; }
+  const at = onRouteAt(c.nav);
+  joinCount = at == null ? 0 : joinCount + 1;
+  if (joinCount < 3) return;
+  joinCount = 0;
+  clearConcept(true);
+  goLive(c.nav, c.stops[c.stops.length - 1], false, at);
+}
+// De route starten; join: je bent al onderweg op dit punt van de route (stops die je al voorbij bent tellen niet meer)
+function goLive(nav, dest, same, join = null) {
   state.navStart = same && state.navStart || nav.shape[0];
   state.dest = dest;
   state.nav = nav;
   nav.legIdx = 0;
+  if (join != null) {
+    nav.along = join;
+    nav.idx = Math.max(0, nav.cum.findIndex(x => x > join) - 1);
+    while (nav.legIdx < nav.legs.length - 1 && join >= nav.legs[nav.legIdx].end - 30) nav.legIdx++;
+  }
   // Nieuwe route: de spraak praat weer (uitzetten geldt voor één rit)
   if (!same) voice.muted = false;
   shownLeg = -1;
@@ -9841,7 +9884,7 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
     // "Houd links aan" terwijl de weg over 60 m netto de andere kant op gaat (de Blauwbrug: even naar links, dan
     // rechts de brug over): niks zeggen, de echte afslag komt zo. En een knikje dat weer terugbuigt (over 60 m
     // netto minder dan 20 graden): ook niks, er is niks te kiezen. Een echte splitsing (fork) houdt het wel.
-    // Vlak voor de bestemming of een tussenstop (80 m) ook geen "houd aan" (de oversteek naar de overkant)
+    // Vlak voor de bestemming of een tussenstop (25 m) ook geen "houd aan" (de oversteek naar de overkant)
     const stopAt = maneuvers.filter(e => e.type >= 4 && e.type <= 6).map(e => cum[e.begin_shape_index]);
     // Een splitsing waar je zelf vrijwel rechtdoor gaat (minder dan 10 graden, over 30 en 60 m), of een tikje
     // de andere kant op dan we zouden noemen: niks zeggen, je volgt gewoon de weg
@@ -9859,7 +9902,7 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       const at = cum[m.begin_shape_index], next = maneuvers.find(o => o !== m && !o.quiet && !SKIP_TYPES.has(o.type) && cum[o.begin_shape_index] > at + 1);
       const b60 = bendSigned(shape, cum, at, 60, Math.max(20, Math.min(60, next ? cum[next.begin_shape_index] - at - 5 : 60)));
       if (Math.abs(b60) < 20 || (b60 > 0) !== (m.type === 23)) m.quiet = true;
-      else if (stopAt.some(x => x - at >= 0 && x - at < 80)) m.quiet = true;
+      else if (stopAt.some(x => x - at >= 0 && x - at < 25)) m.quiet = true;
     }
     quietKeeps(maneuvers, shape, cum);
     // Vlak voor de bestemming of een tussenstop (20 m) geen afslag meer: dan komt de aankomst
@@ -9895,6 +9938,46 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
     const a = turns[i], b = turns[i + 1];
     if (!a.zig && !b.zig && cum[b.begin_shape_index] - cum[a.begin_shape_index] < 15 && TURN_RIGHT.has(a.type) === TURN_RIGHT.has(b.type)) { b.quiet = true; i++; }
   }
+  if (bike) guideBends(maneuvers, shape, cum);
+}
+
+// Fietsen: elke duidelijke bocht krijgt een aanwijzing, ook als er geen andere weg is. Over 40 m ervoor en erna
+// gemeten: een knikje dat terugbuigt telt dan niet, een ruime bocht wel. Vanaf 35 graden "houd rechts aan", vanaf 70
+// "rechtsaf". Niet waar binnen 45 m al iets genoemd wordt, niet vlak voor een afslag de andere kant op (60 m; een flauwe bocht onder 42 graden: 100 m), niet op
+// een rotonde of pont, en niet vlak bij een stop of het eind (die zegt zelf hoe je verder gaat, zie afterStop).
+const GUIDE_SPAN = 40, GUIDE_MIN = 35, GUIDE_NEAR = 45, GUIDE_BACK = 60, GUIDE_SOFT = 42;
+function guideBends(maneuvers, shape, cum) {
+  const total = cum[cum.length - 1], at = m => cum[m.begin_shape_index], skip = [];
+  let from = null;
+  for (const m of maneuvers) {
+    if (m.type === 26 || m.type === 28) from = at(m);
+    if ((m.type === 27 || m.type === 29) && from != null) { skip.push([from - GUIDE_NEAR, at(m) + GUIDE_NEAR]); from = null; }
+  }
+  const loud = maneuvers.filter(m => !m.quiet && !SKIP_TYPES.has(m.type) && !GO_ON.has(m.type));
+  const turnsRight = m => TURN_RIGHT.has(m.type) || m.type === 11, turnsLeft = m => TURN_LEFT.has(m.type) || m.type === 14;
+  const runs = [];
+  let run = null;
+  for (let x = GUIDE_SPAN; x < total - GUIDE_SPAN; x += 5) {
+    const d = bendSigned(shape, cum, x, GUIDE_SPAN, GUIDE_SPAN);
+    if (Math.abs(d) < GUIDE_MIN) { run = null; continue; }
+    if (!run || Math.sign(d) !== Math.sign(run.d)) runs.push(run = { x, d });
+    else if (Math.abs(d) > Math.abs(run.d)) { run.x = x; run.d = d; }
+  }
+  for (const c of runs) {
+    const right = c.d > 0;
+    if (loud.some(m => Math.abs(at(m) - c.x) < GUIDE_NEAR) || skip.some(([a, z]) => c.x > a && c.x < z)) continue;
+    if (loud.some(m => at(m) > c.x && at(m) - c.x < (Math.abs(c.d) < GUIDE_SOFT ? KEEP_BACK : GUIDE_BACK) && (right ? turnsLeft(m) : turnsRight(m)))) continue;
+    let i = 1;
+    while (i < cum.length - 1 && cum[i] < c.x) i++;
+    if (cum[i] - c.x > c.x - cum[i - 1]) i--;
+    const host = maneuvers.filter(m => m.begin_shape_index <= i).at(-1) || maneuvers[0];
+    const add = { type: Math.abs(c.d) >= CURVE_TURN ? (right ? 10 : 15) : (right ? 23 : 24), begin_shape_index: i, end_shape_index: i, length: 0, time: 0, instruction: '',
+      curve: true, guide: true, leg: host && host.leg, ...(host && host.street_names && { street_names: host.street_names }) };
+    maneuvers.push(add);
+    loud.push(add);
+  }
+  // Bij gelijke plek blijft de volgorde (de stop voor de afslag erna)
+  maneuvers.sort((x, y) => x.begin_shape_index - y.begin_shape_index);
 }
 
 // Fietsen: een echte zigzag (de hoek om en binnen 60 m de andere kant op de hoek om, waarbij je 15 m of meer
@@ -9908,7 +9991,15 @@ function zigzags(maneuvers, shape, cum) {
   const pairs = list.slice(1).map((b, i) => {
     const a = list[i], x = cum[a.begin_shape_index], y = cum[b.begin_shape_index], gap = y - x;
     if (gap < 3 || gap > ZIG_MAX || !turn(a) || !turn(b)) return null;
-    const span = Math.min(15, gap / 2), da = bendSigned(shape, cum, x, 15, span), db = bendSigned(shape, cum, y, span, 15);
+    const span = Math.min(15, gap / 2);
+    let da = bendSigned(shape, cum, x, 15, span), db = bendSigned(shape, cum, y, span, 15);
+    // Een ruim afgeronde hoek: de richting ervoor en erna tegen die van het laatste stuk ertussen
+    if (gap >= 20) {
+      const dir = (p, q) => bearing(shapeAt(shape, cum, p), shapeAt(shape, cum, q)), turn2 = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+      const mid = dir(x + gap * 0.5, y - 1), wa = turn2(mid - dir(x - 20, x)), wb = turn2(dir(y + 1, y + 20) - mid);
+      if (Math.abs(wa) > Math.abs(da)) da = wa;
+      if (Math.abs(wb) > Math.abs(db)) db = wb;
+    }
     if (Math.sign(da) === Math.sign(db) || Math.min(Math.abs(da), Math.abs(db)) < ZIG_TURN) return null;
     return { a, b, da, db, side: gap * Math.abs(Math.sin(rad(da))) };
   });
@@ -9951,12 +10042,20 @@ function quietKeeps(maneuvers, shape, cum) {
   for (const m of maneuvers) {
     if (!keep(m)) continue;
     const bend = Math.max(Math.abs(bendSigned(shape, cum, at(m), 30, 30)), Math.abs(bendSigned(shape, cum, at(m), 60, 60)));
-    if (bend < (m.pick === false && !m.fork ? KEEP_ROAD : KEEP_PICK)) m.quiet = true;
+    // Buigt het binnen 60 m weer terug (schuin een weg over), dan is het een knikje
+    if (bend < (m.pick === false && !m.fork ? KEEP_ROAD : KEEP_PICK) || (!m.fork && Math.abs(bendSigned(shape, cum, at(m), 60, 60)) < 10)) m.quiet = true;
   }
   l = list();
   l.forEach((m, i) => {
     const b = l[i + 1];
-    if (b && keep(m) && [10, 11, 14, 15].includes(b.type) && right(b) !== right(m) && at(b) - at(m) <= KEEP_BACK) m.quiet = true;
+    if (!b || !keep(m) || ![10, 11, 14, 15].includes(b.type) || right(b) === right(m) || at(b) - at(m) > KEEP_BACK) return;
+    m.quiet = true;
+    // Schuin een brede weg over (even rechts, dan links, en je rijdt aan de overkant dezelfde kant op): ook de tweede niet
+    if (b.zig || at(b) - at(m) > JOG_BIKE) return;
+    let net = bearing(shapeAt(shape, cum, at(b) + 10), shapeAt(shape, cum, at(b) + 50)) - bearing(shapeAt(shape, cum, at(m) - 40), shapeAt(shape, cum, at(m)));
+    while (net > 180) net -= 360;
+    while (net < -180) net += 360;
+    if (Math.abs(net) < JOG_NET) b.quiet = true;
   });
 }
 
@@ -10665,7 +10764,37 @@ function voiceFresh() {
   } catch (e) { /* geen geluid */ }
   voice.endAt = 0;
   voice.msgEnd = 0;
-  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) { /* niet ondersteund */ }
+  voice.freshAt = Date.now();
+}
+// Andere geluiden (muziek) zachter tijdens een zin. Pas een tel na de laatste zin weer gewoon: niet bij elke zin heen
+// en weer schakelen, daar kan iOS het geluid bij kwijtraken
+let duckT = 0;
+function voiceDuck(on) {
+  clearTimeout(duckT);
+  const set = type => { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) { /* niet ondersteund */ } };
+  if (on) set('transient'); else duckT = setTimeout(() => set('auto'), 1200);
+}
+// Loopt de klok van de klankkast een tel na het begin van een zin niet door, dan is het geluid dood (iOS zegt soms
+// gewoon "running"). Dan een verse klankkast en dezelfde zin nog een keer; lukt dat ook niet, dan kan het alleen
+// na een tik van jezelf: dat zeggen we, en bij die tik hoor je de zin alsnog (zie touchend)
+function voiceCheck(keys, queue) {
+  const ac = voice.ac, t0 = ac.currentTime, again = voice.retry, said = vtest.said.at(-1);
+  setTimeout(() => {
+    if (voice.ac !== ac || document.visibilityState !== 'visible') return;
+    const ok = ac.state === 'running' && ac.currentTime - t0 > 0.2;
+    if (said) said.audio = ok ? 'ok' : `dood (${ac.state})`;
+    if (ok) { voice.dead = null; return; }
+    if (!again) {
+      voice.retry = true;
+      voiceFresh();
+      voicePlay(keys, queue);
+      voice.retry = false;
+      return;
+    }
+    voice.dead = { keys, t: Date.now() };
+    voice.stale = true;
+    if (state.nav) toast('Tik op het scherm voor de stem', 8000);
+  }, 1000);
 }
 function voiceLoad() {
   if (voice.bufs || voice.loading || !voice.ac) return voice.loading;
@@ -10690,7 +10819,7 @@ function voiceStop() {
   voice.playing.forEach(s => { try { s.stop(); } catch (e) { /* al klaar */ } });
   voice.playing = [];
   // Muziek weer op gewone sterkte (onended zet dit niet terug na een onderbroken zin)
-  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) { /* niet ondersteund */ }
+  voiceDuck(false);
 }
 // Zinnen achter elkaar, met een heel kort pauzetje. Een nieuwe instructie onderbreekt een vorige
 // instructie; een melding (queue) wacht tot de vorige zin klaar is, en een instructie wacht op een melding.
@@ -10704,7 +10833,7 @@ function voicePlay(keys, queue = false) {
   if (busy && voice.msgEnd > voice.ac.currentTime) queue = true;
   if (!queue || !busy) voiceStop();
   // Andere geluiden (muziek) even zachter tijdens de zin, waar de telefoon dat kan
-  try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) { /* niet ondersteund */ }
+  voiceDuck(true);
   let t = queue && busy ? voice.endAt + 0.4 : voice.ac.currentTime + 0.05, last = null;
   for (const k of keys) {
     const buf = voice.bufs.get(k);
@@ -10717,12 +10846,13 @@ function voicePlay(keys, queue = false) {
     voice.playing.push(s);
     last = s;
   }
-  if (last) vtestSaid(keys);
+  if (last) { vtestSaid(keys); voiceCheck(keys, msg); }
+  if (last && keys.includes('rechtdoor')) { voice.straightNav = state.nav; voice.straightAt = state.nav ? state.nav.along : 0; }
   if (last) { voice.endAt = t; if (msg) voice.msgEnd = t; if (state.nav) { voice.spokeNav = state.nav; voice.spokeAt = state.nav.along; } }
   if (last) last.onended = () => {
     if (voice.playing.at(-1) !== last) return;
     voice.playing = [];
-    try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch (e) { /* niet ondersteund */ }
+    voiceDuck(false);
   };
 }
 function voiceClip(m, via) {
@@ -10744,16 +10874,39 @@ function turnAfter(n, m, max) {
   const a = n.maneuvers.slice(n.maneuvers.indexOf(m) + 1).find(o => !SKIP_TYPES.has(o.type) && !o.quiet && !(o.type >= 4 && o.type <= 6));
   return a && n.cum[a.begin_shape_index] - at <= max && voiceClip(a) ? a : null;
 }
-// Bij een tussenstop: "Tussenstop", en komt er vlak daarna een afslag "daarna rechtsaf"
-function stopLine(n, k) {
-  const keys = ['tussenstop'], m = n.maneuvers.filter(o => o.leg === k && o.type >= 4 && o.type <= 6).at(-1);
-  const v = Math.max(4, state.fix && state.fix.speed || 0), after = m && turnAfter(n, m, Math.max(100, v * 15));
-  if (after) {
-    keys.push('daarna', voiceClip(after));
-    // Nog ver genoeg weg: vlak ervoor nog een keer; anders was dit hem
-    voice.said.set(after, n.cum[after.begin_shape_index] - n.along > Math.max(BIKE_NOW, v * 5) ? 2 : 3);
+// Hoe je na een tussenstop verder gaat: altijd een aanwijzing. De afslag vlak erna, of de hoek die je bij de stop zelf
+// omgaat (gemeten van 40 m ervoor tot 35 m erna), anders rechtdoor.
+function afterStop(n, stop) {
+  const at = m => n.cum[m.begin_shape_index], s = at(stop), i = n.maneuvers.indexOf(stop);
+  const v = Math.max(4, state.fix && state.fix.speed || 0);
+  const loud = m => !SKIP_TYPES.has(m.type) && !m.quiet && !(m.type >= 4 && m.type <= 6) && voiceClip(m);
+  const turn = turnAfter(n, stop, n.mode === 'auto' ? Math.max(150, v * 10) : Math.max(100, v * 15));
+  const gap = turn ? at(turn) - s : Infinity;
+  if (turn && gap < 25) return { clip: voiceClip(turn), turn, gap };
+  // Niet terugkijken over een afslag heen die al genoemd is
+  const prev = n.maneuvers.slice(0, i).filter(m => loud(m) && at(m) > s - 42).at(-1);
+  const a = prev ? at(prev) + 3 : s - 40, b = Math.min(s, a + 18);
+  const dir = (x, y) => bearing(shapeAt(n.shape, n.cum, x), shapeAt(n.shape, n.cum, y));
+  let d = b - a > 4 ? dir(s + 12, s + 35) - dir(a, b) : 0;
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  if (Math.abs(d) >= 150) return { clip: 'keer-om', gap: 0 };
+  if (Math.abs(d) >= KEEP_MAX) {
+    // Is dat de afslag die er vlak na komt (dezelfde kant op), dan is hij hiermee gezegd
+    const one = turn && gap < 60 && ((d > 0 ? TURN_RIGHT : TURN_LEFT).has(turn.type));
+    return { clip: d > 0 ? 'rechtsaf' : 'linksaf', gap: 0, ...(one && { turn, one }) };
   }
-  return keys;
+  return turn ? { clip: voiceClip(turn), turn, gap } : { clip: 'rechtdoor', gap: 0 };
+}
+// Bij een tussenstop: "Je hebt je tussenstop bereikt", en meteen hoe verder ("sla linksaf", of "daarna sla linksaf"
+// als dat nog een stukje rijden is)
+function stopLine(n, k) {
+  const m = n.maneuvers.filter(o => o.leg === k && o.type >= 4 && o.type <= 6).at(-1);
+  if (!m) return ['tussenstop'];
+  const v = Math.max(4, state.fix && state.fix.speed || 0), { clip, turn, gap, one } = afterStop(n, m);
+  // Nog ver genoeg weg: vlak ervoor nog een keer; anders was dit hem
+  if (turn) voice.said.set(turn, !one && n.cum[turn.begin_shape_index] - n.along > Math.max(BIKE_NOW, v * 5) + 15 ? 2 : 3);
+  return gap > 25 ? ['tussenstop', 'daarna', clip] : ['tussenstop', clip];
 }
 function voiceNav(n, next, d, via) {
   if (!voice.on) return;
@@ -10775,9 +10928,9 @@ function voiceNav(n, next, d, via) {
     const lead = !auto && voice.bufs.has('verderop') ? 'verderop' : step && !imperial() ? step[1] : null;
     if (!lead) return;
     voice.said.set(next, 2);
-    const after = turnAfter(n, next, Math.max(100, v * 15));
-    if (after) voice.said.set(after, Math.max(voice.said.get(after) || 0, 2));
-    voicePlay(after ? [lead, clip, 'daarna', voiceClip(after)] : [lead, clip]);
+    const go = afterStop(n, next);
+    if (go.turn) voice.said.set(go.turn, Math.max(voice.said.get(go.turn) || 0, 2));
+    voicePlay([lead, clip, 'daarna', go.clip]);
     return;
   }
   if (d <= nowAt) {
@@ -10790,6 +10943,9 @@ function voiceNav(n, next, d, via) {
     const gap = after ? n.cum[after.begin_shape_index] - n.cum[next.begin_shape_index] : Infinity;
     // Bestemming en tussenstop: die zeggen we bij aankomst (niet ook "daarna bestemming links")
     const stop = after && after.type >= 4 && after.type <= 6;
+    // Een tussenstop kort na de afslag (onder 100 m): die nu al noemen, vooraf aankondigen kan dan niet meer
+    const via2 = stop && after.leg < n.legs.length - 1;
+    if (via2 && gap < 100) { voice.said.set(after, 2); voicePlay([...keys, 'daarna', voiceClip(after, true)]); return; }
     const clip2 = after && !stop && voiceClip(after);
     // Fiets: binnen 80 m (linksaf en 70 m verder rechtsaf: beide noemen, anders hoor je de tweede te laat)
     if (clip2 && gap < (bikeTurn ? Math.max(80, v * 12) : Math.max(150, v * 10))) { keys.push('daarna', clip2); voice.said.set(after, bikeTurn && gap < 40 ? 3 : 2); }
@@ -10895,6 +11051,8 @@ function straightVoice(n, d, turns, turnAt, next) {
   if (turns.some(m => Math.abs(turnAt(m) - x) < 30) || d < x - along + 40) return false;
   // Fiets: de volgende afslag is al aangekondigd ("Verderop rechtsaf"): geen "rechtdoor" ertussen, dat verwart
   if (n.mode === 'bicycle' && next && (voice.said.get(next) || 0) >= 2) return false;
+  // Fiets: net nog "rechtdoor" gezegd (binnen 200 m): niet bij elke kruising weer
+  if (n.mode === 'bicycle' && voice.straightNav === n && along - voice.straightAt < 200) return false;
   // Net iets gezegd (een brug vlak na de kruising): niet meteen weer; lopen 30 m, fietsen 50 m
   if (voice.spokeNav === n && along - voice.spokeAt < (n.mode === 'pedestrian' ? 30 : 50)) return false;
   (n.xSaid = n.xSaid || new Set()).add(x);
@@ -11070,7 +11228,16 @@ $('voicelist').addEventListener('click', e => {
   voiceWake();
   syncVoicePick();
   const want = voice.name;
-  Promise.resolve(voiceLoad()).then(() => { if (voice.name === want) voicePlay(['over-300m', 'linksaf']); });
+  // Tijdens een rit geen verzonnen afslag als voorbeeld: dan de afslag die er echt aankomt
+  const sample = () => {
+    const n = state.nav;
+    if (!n) return ['over-300m', 'linksaf'];
+    const m = n.maneuvers.find(x => !SKIP_TYPES.has(x.type) && !x.quiet && n.cum[x.begin_shape_index] > n.along + 1);
+    const clip = m && voiceClip(m, m.type >= 4 && m.type <= 6 && m.leg < n.legs.length - 1);
+    const far = m && !imperial() && voiceDist(n.cum[m.begin_shape_index] - n.along);
+    return clip ? [far, clip].filter(Boolean) : ['rechtdoor'];
+  };
+  Promise.resolve(voiceLoad()).then(() => { if (voice.name === want) voicePlay(sample()); });
 });
 // Taal: automatisch (die van de telefoon) of een vaste; na een keuze opnieuw laden
 function langPickOpen(open) {
@@ -11111,7 +11278,16 @@ document.addEventListener('pointerdown', () => { if (voice.on) syncVoice(); }, {
 // verse klankkast (zie voiceFresh), niet alleen wekken
 document.addEventListener('touchend', () => {
   if (!voice.on || !voice.ac) return;
-  if (voice.stale) { voice.stale = false; voiceFresh(); } else if (voice.ac.state !== 'running') voiceWake();
+  // Tijdens een rit bij elke tik een verse (hooguit elke 30 seconden, niet midden in een zin): ook als iOS zegt dat
+  // het geluid werkt terwijl je niks hoort, is een tik dan genoeg om de stem terug te krijgen
+  const speaking = voice.playing.length && voice.ac.state === 'running' && voice.endAt > voice.ac.currentTime;
+  if (voice.stale || (state.nav && !speaking && Date.now() - (voice.freshAt || 0) > 30000)) {
+    voice.stale = false;
+    voiceFresh();
+    const d = voice.dead;
+    voice.dead = null;
+    if (d && Date.now() - d.t < 15000) voicePlay(d.keys);
+  } else if (voice.ac.state !== 'running') voiceWake();
 }, true);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { voice.stale = true; return; }
@@ -11150,10 +11326,11 @@ function vtestAdd() {
   vtest.log.push({
     time: new Date(now).toISOString(), app: VERSION, mode: n.mode, ...(n.mooi && { mooi: true }), muted: voice.muted,
     at: Math.round(n.along), total: Math.round(n.total),
-    said: vtest.said.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), at: x.at, say: x.say, ...(x.nav !== n && { oldRoute: true }) })),
+    audio: voice.ac ? voice.ac.state : 'geen',
+    said: vtest.said.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), at: x.at, say: x.say, ...(x.audio && { audio: x.audio }), ...(x.nav !== n && { oldRoute: true }) })),
     trail: vtest.trail.filter(x => now - x.t < 120e3).map(({ t, ...x }) => ({ s: ago({ t }), ...x })),
     turns: n.maneuvers.filter(m => near(m.begin_shape_index) && !(m.type >= 1 && m.type <= 3)).map(m => ({ at: Math.round(n.cum[m.begin_shape_index]), type: m.type, was: m.was,
-      ...(m.street_names && { road: m.street_names[0] }), ...['quiet', 'fork', 'pick', 'zig', 'curve', 'afterStop'].reduce((o, k) => (m[k] != null ? { ...o, [k]: m[k] } : o), {}) })),
+      ...(m.street_names && { road: m.street_names[0] }), ...['quiet', 'fork', 'pick', 'zig', 'curve', 'guide', 'afterStop'].reduce((o, k) => (m[k] != null ? { ...o, [k]: m[k] } : o), {}) })),
     line: n.shape.filter((_, i) => near(i)).map(c => [r5(c[1]), r5(c[0])]),
   });
   if (vtest.log.length > VTEST_MAX) vtest.log.shift();
@@ -11250,7 +11427,7 @@ function updateNav(p) {
   // Bij een tussenstop (binnen 30 m) door naar de volgende etappe
   while (n.legIdx < n.legs.length - 1 && n.along >= n.legs[n.legIdx].end - 30) {
     n.legIdx++;
-    if (voice.on && voice.bufs) voicePlay(stopLine(n, n.legIdx - 1));
+    if (voice.on && voice.bufs) voicePlay(stopLine(n, n.legIdx - 1), true);
   }
   if (endsFor !== n || endsLeg !== n.legIdx) drawRouteEnds();
   const leg = n.legs[n.legIdx];
