@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '463';
+const VERSION = '464';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9822,7 +9822,7 @@ const TURN_RIGHT = new Set([9, 10, 23]), TURN_LEFT = new Set([15, 16, 24]), GO_O
 // - een knikje mag wat langer zijn (45 m);
 // - een ruime bocht in een weg zonder afslag (de enige of doorgaande weg, 50 graden of meer): ook "houd rechts
 //   aan", en vanaf 70 graden "rechtsaf" (een hoek om is afslaan, ook zonder kruising).
-const JOG_BIKE = 45, SILLY_MAX = 25, KEEP_MAX = 55, CURVE_MIN = 50, CURVE_TURN = 70;
+const JOG_BIKE = 45, SILLY_MAX = 25, KEEP_MAX = 55, KEEP_ONLY = 65, CURVE_MIN = 50, CURVE_TURN = 70;
 function tidyTurns(maneuvers, shape, cum, bike = false) {
   // Het meeste van twee metingen: over 30 m (een ruime bocht) en over 12 m (een scherpe hoek)
   const turnOf = at => {
@@ -9852,6 +9852,8 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       const near = r => !maneuvers.some(o => o !== m && !o.quiet && !o.fork && !SKIP_TYPES.has(o.type) && Math.abs(cum[o.begin_shape_index] - at) < r);
       const wide = near(50) ? Math.max(Math.abs(bendSigned(shape, cum, at, 50, 50)), near(70) ? Math.abs(bendSigned(shape, cum, at, 70, 70)) : 0) : 0;
       if (d < SILLY_MAX) m.quiet = true;
+      // Is er geen andere weg vooruit (een park uit) en is de hoek zelf niet scherp, dan ook als het over 50 m tot 65 graden is
+      else if (m.pick === false && d >= 40 && Math.max(d, Math.abs(bendSigned(shape, cum, at, 12, 12))) < KEEP_MAX && wide < KEEP_ONLY) { m.type = m.type <= 10 ? 23 : 24; m.only = true; }
       else if (Math.max(d, wide) < KEEP_MAX) m.type = m.type <= 10 ? 23 : 24;
       // "Licht linksaf" waar je 55 graden of meer draait: gewoon linksaf (de stem zei "houd links aan" bij 70 graden)
       else if (m.type === 9 || m.type === 16) m.type = m.type === 9 ? 10 : 15;
@@ -9938,7 +9940,22 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
     const a = turns[i], b = turns[i + 1];
     if (!a.zig && !b.zig && cum[b.begin_shape_index] - cum[a.begin_shape_index] < 15 && TURN_RIGHT.has(a.type) === TURN_RIGHT.has(b.type)) { b.quiet = true; i++; }
   }
-  if (bike) guideBends(maneuvers, shape, cum);
+  if (bike) { jogAcross(maneuvers, shape, cum); guideBends(maneuvers, shape, cum); }
+}
+// Fietsen: schuin een brede weg over. De eerste knik (even rechts) is al stil, de tweede ("linksaf") blijft dan over
+// terwijl je aan de overkant gewoon dezelfde kant op rijdt. Die ook stil; je hoort "rechtdoor" (zie walkCrossings).
+function jogAcross(maneuvers, shape, cum) {
+  const side = m => ([9, 10, 11].includes(m.was) ? 1 : [14, 15, 16].includes(m.was) ? -1 : 0), at = m => cum[m.begin_shape_index];
+  const l = maneuvers.filter(m => !m.guide && !m.curve && side(m));
+  for (let i = 0; i + 1 < l.length; i++) {
+    const a = l[i], b = l[i + 1];
+    if (!a.quiet || b.quiet || b.zig || a.afterStop || b.afterStop || side(a) === side(b) || at(b) - at(a) > JOG_BIKE) continue;
+    let net = bearing(shapeAt(shape, cum, at(b) + 8), shapeAt(shape, cum, at(b) + 35)) - bearing(shapeAt(shape, cum, at(a) - 40), shapeAt(shape, cum, at(a) - 5));
+    while (net > 180) net -= 360;
+    while (net < -180) net += 360;
+    // Ook over 60 m gemeten niet echt een andere kant op
+    if (Math.abs(net) < SILLY_MAX && Math.abs(bendSigned(shape, cum, at(b), 60, 60)) < 30) { a.quiet = b.quiet = true; a.jog = b.jog = true; }
+  }
 }
 
 // Fietsen: elke duidelijke bocht krijgt een aanwijzing, ook als er geen andere weg is. Over 45 m ervoor en erna
@@ -10048,7 +10065,7 @@ function quietKeeps(maneuvers, shape, cum) {
     if (!keep(m)) continue;
     const bend = Math.max(Math.abs(bendSigned(shape, cum, at(m), 30, 30)), Math.abs(bendSigned(shape, cum, at(m), 60, 60)));
     // Buigt het binnen 60 m weer terug (schuin een weg over), dan is het een knikje
-    if (bend < (m.pick === false && !m.fork ? KEEP_ROAD : KEEP_PICK) || (!m.fork && Math.abs(bendSigned(shape, cum, at(m), 60, 60)) < 10)) m.quiet = true;
+    if (bend < (m.pick === false && !m.fork && !m.only ? KEEP_ROAD : KEEP_PICK) || (!m.fork && Math.abs(bendSigned(shape, cum, at(m), 60, 60)) < 10)) m.quiet = true;
   }
   l = list();
   l.forEach((m, i) => {
@@ -10780,27 +10797,74 @@ function voiceDuck(on) {
   const set = type => { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) { /* niet ondersteund */ } };
   if (on) set('transient'); else duckT = setTimeout(() => set('auto'), 1200);
 }
-// Loopt de klok van de klankkast een tel na het begin van een zin niet door, dan is het geluid dood (iOS zegt soms
-// gewoon "running"). Dan een verse klankkast en dezelfde zin nog een keer; lukt dat ook niet, dan kan het alleen
-// na een tik van jezelf: dat zeggen we, en bij die tik hoor je de zin alsnog (zie touchend)
-function voiceCheck(keys, queue) {
-  const ac = voice.ac, t0 = ac.currentTime, again = voice.retry, said = vtest.said.at(-1);
-  setTimeout(() => {
-    if (voice.ac !== ac || document.visibilityState !== 'visible') return;
-    const ok = ac.state === 'running' && ac.currentTime - t0 > 0.2;
-    if (said) said.audio = ok ? 'ok' : `dood (${ac.state})`;
-    if (ok) { voice.dead = null; return; }
-    if (!again) {
-      voice.retry = true;
-      voiceFresh();
-      voicePlay(keys, queue);
-      voice.retry = false;
-      return;
-    }
+// Komt er nog geluid uit de klankkast? iOS zegt soms "running" terwijl zijn klok stilstaat
+const pause = ms => new Promise(r => setTimeout(r, ms));
+async function voiceAlive(ac, ms = 250) {
+  const t0 = ac.currentTime;
+  await pause(ms);
+  return ac.state === 'running' && ac.currentTime - t0 > ms / 4000;
+}
+// Dezelfde klankkast wekken: even pauze en weer aan. Dat mag zonder tik, want hij is al met een tik begonnen. Een
+// nieuwe kast maken mag op de iPhone alleen bij een tik (die bleef anders op "suspended" staan)
+async function voiceRevive(ac) {
+  const max = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), pause(ms)]);
+  try {
+    if (ac.state === 'running') await max(ac.suspend(), 400);
+    await max(ac.resume(), 800);
+  } catch (e) { return false; }
+  return voiceAlive(ac);
+}
+// Los geluid, buiten de klankkast om, voor als die niet te wekken is: de zin als één geluidsbestandje
+function voiceWav(keys) {
+  const bufs = keys.map(k => voice.bufs && voice.bufs.get(k)).filter(Boolean);
+  if (!bufs.length) return null;
+  const rate = bufs[0].sampleRate, gap = Math.round(rate * 0.05), len = bufs.reduce((n, b) => n + b.length + gap, 0);
+  const v = new DataView(new ArrayBuffer(44 + len * 2)), str = (at, x) => [...x].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, len * 2, true);
+  let o = 44;
+  for (const b of bufs) { for (const x of b.getChannelData(0)) { v.setInt16(o, Math.max(-1, Math.min(1, x)) * 32767, true); o += 2; } o += gap * 2; }
+  return new Blob([v.buffer], { type: 'audio/wav' });
+}
+async function voiceLoose(keys) {
+  const wav = voiceWav(keys), el = voice.el;
+  if (!wav || !el) return false;
+  if (voice.elUrl) URL.revokeObjectURL(voice.elUrl);
+  el.src = voice.elUrl = URL.createObjectURL(wav);
+  try { return await Promise.race([el.play().then(() => true, () => false), pause(1500).then(() => false)]); } catch (e) { return false; }
+}
+// Kort na het begin van elke zin: hoor je hem echt? Zo niet: de klankkast wekken (de zin gaat dan vanzelf verder),
+// anders los geluid. Pas als dat ook niet lukt vragen we om een tik; daarna hoor je de zin alsnog (zie touchend)
+function voiceCheck(keys) {
+  const ac = voice.ac, t0 = ac.currentTime, said = vtest.said.at(-1), id = voice.checkId = (voice.checkId || 0) + 1;
+  const mine = () => voice.ac === ac && voice.checkId === id && document.visibilityState === 'visible' && !vtest.mic;
+  setTimeout(async () => {
+    if (!mine()) return;
+    const was = ac.state, log = x => { if (said) said.audio = x; };
+    if (was === 'running' && ac.currentTime - t0 > 0.15) { log('ok'); voice.dead = null; return; }
+    log(`dood (${was})`);
+    if (await voiceRevive(ac)) { log(`gewekt (${was})`); voice.dead = null; return; }
+    if (!mine()) return;
+    voiceStop();
+    voiceDuck(true);
+    const loose = await voiceLoose(keys);
+    voiceDuck(false);
+    voice.stale = true; // bij de eerstvolgende tik een verse klankkast
+    if (loose) { log(`los geluid (${was})`); return; }
     voice.dead = { keys, t: Date.now() };
-    voice.stale = true;
     if (state.nav) toast('Tik op het scherm voor de stem', 8000);
-  }, 1000);
+  }, 700);
+}
+// Tijdens een rit elke 10 seconden kijken of de klankkast nog loopt, zodat hij al gewekt is voor de volgende aanwijzing
+function voicePulse() {
+  const ac = voice.ac, now = Date.now();
+  if (!voice.on || !ac || vtest.mic || voice.waking || document.visibilityState !== 'visible' || now - (voice.pulseAt || 0) < 10000) return;
+  voice.pulseAt = now;
+  if (voice.playing.length) return;
+  voice.waking = true;
+  voiceAlive(ac).then(async ok => {
+    if (!ok && voice.ac === ac && !voice.playing.length && !vtest.mic) { const r = await voiceRevive(ac); (vtest.woke = vtest.woke || []).push({ t: Date.now(), ok: r }); if (vtest.woke.length > 20) vtest.woke.shift(); }
+  }).finally(() => { voice.waking = false; });
 }
 function voiceLoad() {
   if (voice.bufs || voice.loading || !voice.ac) return voice.loading;
@@ -10858,7 +10922,7 @@ function voicePlay(keys, queue = false) {
     voice.playing.push(s);
     last = s;
   }
-  if (last) { vtestSaid(keys); voiceCheck(keys, msg); }
+  if (last) { vtestSaid(keys); voiceCheck(keys); }
   if (last && keys.includes('rechtdoor')) { voice.straightNav = state.nav; voice.straightAt = state.nav ? state.nav.along : 0; }
   if (last) { voice.endAt = t; if (msg) voice.msgEnd = t; if (state.nav) { voice.spokeNav = state.nav; voice.spokeAt = state.nav.along; } }
   if (last) last.onended = () => {
@@ -10943,6 +11007,14 @@ function voiceNav(n, next, d, via) {
     const go = afterStop(n, next);
     if (go.turn) voice.said.set(go.turn, Math.max(voice.said.get(go.turn) || 0, 2));
     voicePlay([lead, clip, 'daarna', go.clip]);
+    return;
+  }
+  // De bocht meteen na een grote oversteek (zie walkCrossings): voor de oversteek, in één zin
+  if (next.over != null) {
+    if (said >= 3 || next.over - n.along > Math.max(40, v * 9)) return;
+    voice.said.set(next, 3);
+    (n.xSaid = n.xSaid || new Set()).add(next.over);
+    voicePlay(next.over > n.along + 3 ? ['rechtdoor', 'daarna', clip] : [clip]);
     return;
   }
   if (d <= nowAt) {
@@ -11045,7 +11117,12 @@ async function walkCrossings(n) {
         prev = { bridge: !!e.bridge, plein, use: e.use };
         const roads = ((e.end_node || {}).intersecting_edges || []).filter(x => x.use === 'road' && XING_CLASSES.has(x.road_class));
         const main = roads.some(x => XING_MAIN.has(x.road_class));
-        if ((main || (walk && roads.length >= 2)) && e.end_shape_index != null) push(at(e.end_shape_index), main);
+        // Een straat met twee losse rijbanen (vaak met een tram ertussen) is ook een grote kruising, al staat hij op de
+        // kaart als woonstraat: je rijdt dan een paar meter over een stukje met de naam van die andere straat
+        const name = (e.names || [])[0], next = edges[i + 1], back = edges[i - 1];
+        const has = (x, y) => !!x && (x.names || []).includes(y), road = x => ((x && x.end_node || {}).intersecting_edges || []).some(y => y.use === 'road' && XING_CLASSES.has(y.road_class));
+        const split = !walk && !main && name && next && back && (e.length || 0) <= 0.025 && !has(next, name) && !has(back, name) && roads.length && road(back);
+        if ((main || split || (walk && roads.length >= 2)) && e.end_shape_index != null) push(at(e.end_shape_index), main || split);
       });
     } catch (err) { /* zonder kruisingen */ }
     off += decodePolyline6(leg.shape).length - 1;
@@ -11053,14 +11130,21 @@ async function walkCrossings(n) {
   n.xing.sort((a, b) => a - b);
   // Twee punten vlak na elkaar (een straat met een fietspad ernaast, een brug net na de kruising) zijn één melding
   n.xing = n.xing.filter((a, i, l) => !i || a - l[i - 1] > 30);
-  // Fiets: een grote weg haaks oversteken en aan de overkant (binnen 30 m) meteen de bocht om: dat voelt als
-  // afslaan. Dan gewoon "linksaf" in plaats van "houd links aan", en geen "rechtdoor" voor de oversteek
+  // Fiets: een grote weg oversteken waar de lijn een bocht maakt (schuin over, of aan de overkant de bocht om). Er is
+  // daar niks af te slaan: "linksaf" stuurt je die grote weg op. Dus "rechtdoor", en buigt de weg aan de overkant echt
+  // een andere kant op, dan "rechtdoor, daarna links aanhouden" in één zin (m.over, zie voiceNav)
   if (!walk) for (const m of n.maneuvers) {
-    if (m.quiet || !m.guide || (m.type !== 23 && m.type !== 24)) continue;
-    const a = n.cum[m.begin_shape_index], x = wide.find(w => n.xing.includes(w) && a - w > -10 && a - w < 30);
+    if (m.quiet || !m.guide || ![10, 15, 23, 24].includes(m.type)) continue;
+    const a = n.cum[m.begin_shape_index], x = wide.find(w => n.xing.includes(w) && a - w > -15 && a - w < 30);
     if (x == null) continue;
-    m.type = m.type === 23 ? 10 : 15;
+    let d = bearing(shapeAt(n.shape, n.cum, a + 35), shapeAt(n.shape, n.cum, a + 70)) - bearing(shapeAt(n.shape, n.cum, x - 50), shapeAt(n.shape, n.cum, x - 12));
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    if (Math.abs(d) < 25) m.quiet = true;
+    else if (Math.abs(d) < CURVE_TURN) { m.type = d > 0 ? 23 : 24; m.over = x; }
   }
+  // Schuin over zo'n weg (even rechts, dan links: zie jogAcross) of de bocht hierboven: daar altijd "rechtdoor"
+  n.xMust = new Set(walk ? [] : n.xing.filter(x => n.maneuvers.some(m => m.quiet && (m.jog || m.guide) && Math.abs(n.cum[m.begin_shape_index] - x) < 35)));
 }
 // "Rechtdoor" vlak voor een kruising, brug of plein; true als er iets gezegd is
 function straightVoice(n, d, turns, turnAt, next) {
@@ -11073,8 +11157,9 @@ function straightVoice(n, d, turns, turnAt, next) {
   if (turns.some(m => Math.abs(turnAt(m) - x) < 30) || d < x - along + 40) return false;
   // Fiets: de volgende afslag is al aangekondigd ("Verderop rechtsaf"): geen "rechtdoor" ertussen, dat verwart
   if (n.mode === 'bicycle' && next && (voice.said.get(next) || 0) >= 2) return false;
-  // Fiets: net nog "rechtdoor" gezegd (binnen 80 m, kruisingen vlak achter elkaar): niet weer
-  if (n.mode === 'bicycle' && voice.straightNav === n && along - voice.straightAt < 80) return false;
+  // Fiets: net nog "rechtdoor" gezegd (binnen 130 m, kruisingen vlak achter elkaar): niet weer
+  const must = n.xMust && n.xMust.has(x);
+  if (n.mode === 'bicycle' && !must && voice.straightNav === n && along - voice.straightAt < 130) return false;
   // Net iets gezegd (een brug vlak na de kruising): niet meteen weer; lopen 30 m, fietsen 50 m
   if (voice.spokeNav === n && along - voice.spokeAt < (n.mode === 'pedestrian' ? 30 : 50)) return false;
   (n.xSaid = n.xSaid || new Set()).add(x);
@@ -11298,8 +11383,9 @@ document.addEventListener('pointerdown', () => { if (voice.on) syncVoice(); }, {
 // iOS zet het geluid stil na een oproep, Siri of de app op de achtergrond: bij elke tik en bij terugkomen weer wekken
 // Na het scherm op slot zegt iOS soms "running" terwijl er niks meer uit komt: dan bij de eerste tik daarna een
 // verse klankkast (zie voiceFresh), niet alleen wekken
-document.addEventListener('touchend', () => {
-  if (!voice.on || !voice.ac) return;
+document.addEventListener('touchend', e => {
+  // Niet terwijl je inspreekt: dan ging de microfoon dicht
+  if (!voice.on || !voice.ac || vtest.mic) return;
   // Tijdens een rit bij elke tik een verse (hooguit elke 30 seconden, niet midden in een zin): ook als iOS zegt dat
   // het geluid werkt terwijl je niks hoort, is een tik dan genoeg om de stem terug te krijgen
   const speaking = voice.playing.length && voice.ac.state === 'running' && voice.endAt > voice.ac.currentTime;
@@ -11308,7 +11394,8 @@ document.addEventListener('touchend', () => {
     voiceFresh();
     const d = voice.dead;
     voice.dead = null;
-    if (d && Date.now() - d.t < 15000) voicePlay(d.keys);
+    // Een tik op de duim: je gaat inspreken, dan de gemiste zin niet alsnog (die brak het inspreken af)
+    if (d && Date.now() - d.t < 15000 && !(e.target.closest && e.target.closest('#voicebad'))) voicePlay(d.keys);
   } else if (voice.ac.state !== 'running') voiceWake();
 }, true);
 document.addEventListener('visibilitychange', () => {
@@ -11349,6 +11436,7 @@ function vtestAdd() {
     time: new Date(now).toISOString(), app: VERSION, mode: n.mode, ...(n.mooi && { mooi: true }), muted: voice.muted,
     at: Math.round(n.along), total: Math.round(n.total),
     audio: voice.ac ? voice.ac.state : 'geen',
+    ...(vtest.woke && { woke: vtest.woke.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), ok: x.ok })) }),
     said: vtest.said.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), at: x.at, say: x.say, ...(x.audio && { audio: x.audio }), ...(x.nav !== n && { oldRoute: true }) })),
     trail: vtest.trail.filter(x => now - x.t < 120e3).map(({ t, ...x }) => ({ s: ago({ t }), ...x })),
     turns: n.maneuvers.filter(m => near(m.begin_shape_index) && !(m.type >= 1 && m.type <= 3)).map(m => ({ at: Math.round(n.cum[m.begin_shape_index]), type: m.type, was: m.was,
@@ -11405,29 +11493,42 @@ function vlisten(entry) {
   if (noText && !canRec) return;
   voiceStop();
   clearTimeout(duckT);
+  // Los geluid alvast vrijgeven binnen deze tik (zie voiceLoose)
+  if (!voice.el) {
+    voice.el = new Audio();
+    voice.el.setAttribute('playsinline', '');
+    voice.el.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==';
+    voice.el.play().catch(() => {});
+  }
   let over = false, timer = 0, maxT = 0, rec = null, sr = null, stream = null, text = '', after = null;
   const chunks = [];
   const wait = ms => { clearTimeout(timer); timer = setTimeout(() => mic.stop(), ms); };
   const ready = () => { mic.started = true; vmicButton(true); vbeep(880, 1175); toast('Vertel wat er fout was', 4000); };
-  // Alles dicht, en de stem weer zoals hij was
-  const finish = msg => {
+  // Alles dicht, en de stem weer zoals hij was. Na de microfoon staat de klankkast op de iPhone vaak stil terwijl hij
+  // "running" zegt: meteen wekken, niet pas bij de volgende aanwijzing. De lage piep is dan ook de proef.
+  const finish = async msg => {
     if (over) return;
     over = true;
     clearTimeout(timer);
     clearTimeout(maxT);
-    // De verse klankkast maken terwijl de microfoon nog open is: dan mag dat ook zonder tik (iOS)
-    if (stream) { voiceFresh(); stream.getTracks().forEach(x => x.stop()); }
-    vtest.mic = null;
+    if (stream) stream.getTracks().forEach(x => x.stop());
     vmicSession('auto');
     vmicButton(false);
-    voice.freshAt = 0; // bij de eerstvolgende tik sowieso een verse
-    vtestSave();
     if (msg) toast(msg, 4000);
+    voice.freshAt = 0; // bij de eerstvolgende tik sowieso een verse
+    const ac = voice.ac;
+    if (ac) {
+      await pause(300);
+      entry.na = (await voiceRevive(ac)) ? 'ok' : `dood (${ac.state})`;
+    }
+    vtest.mic = null;
+    vtestSave();
     if (after) voicePlay(...after); else vbeep(660);
   };
   const mic = vtest.mic = {
     stop(keys, queue) {
       if (keys) after = [keys, queue];
+      if (over) return;
       clearTimeout(timer);
       // Niet wachten op een antwoord dat misschien nooit komt; een aanwijzing heeft haast
       const ms = keys ? 250 : 1500;
@@ -11565,6 +11666,7 @@ syncVtest();
 function updateNav(p) {
   const n = state.nav;
   if (!n) return;
+  voicePulse();
   vtestTick(n, p);
 
   // Positie op de route bepalen; eerst rond de vorige plek zoeken, dan de hele route
