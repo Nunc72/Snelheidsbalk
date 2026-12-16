@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '465';
+const VERSION = '466';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10958,6 +10958,23 @@ function afterStop(n, stop) {
   const loud = m => !SKIP_TYPES.has(m.type) && !m.quiet && !(m.type >= 4 && m.type <= 6) && voiceClip(m);
   const turn = turnAfter(n, stop, n.mode === 'auto' ? Math.max(150, v * 10) : Math.max(100, v * 15));
   const gap = turn ? at(turn) - s : Infinity;
+  // Een echte hoek in de laatste 25 m voor de stop is stil (je komt zo aan), en die rijd je nog: deze zin hoor je al voor
+  // de stop. Dan is dat hoe je verder gaat, gemeten van vlak voor die hoek tot na de stop. Anders hing het van een paar
+  // meter af of je "linksaf" hoorde
+  if (n.mode === 'bicycle') {
+    const near = n.maneuvers.slice(0, i).filter(m => m.quiet && [10, 11, 14, 15].includes(m.was) && at(m) > s - 25 && at(m) <= s).at(-1);
+    if (near) {
+      const p = at(near), far = Math.max(s, p + 12);
+      let t = bearing(shapeAt(n.shape, n.cum, far), shapeAt(n.shape, n.cum, far + 20)) - bearing(shapeAt(n.shape, n.cum, p - 18), shapeAt(n.shape, n.cum, p - 2));
+      while (t > 180) t -= 360;
+      while (t < -180) t += 360;
+      const left = [14, 15].includes(near.was);
+      if (Math.abs(t) >= KEEP_MAX && Math.abs(t) < 150 && (t < 0) === left) {
+        const one = turn && gap < 60 && (left ? TURN_LEFT : TURN_RIGHT).has(turn.type);
+        return { clip: left ? 'linksaf' : 'rechtsaf', gap: 0, ...(one && { turn, one }) };
+      }
+    }
+  }
   if (turn && gap < 25) return { clip: voiceClip(turn), turn, gap };
   // Niet terugkijken over een afslag heen die al genoemd is
   const prev = n.maneuvers.slice(0, i).filter(m => loud(m) && at(m) > s - 42).at(-1);
@@ -11152,8 +11169,8 @@ function straightVoice(n, d, turns, turnAt, next) {
   if (x == null || n.xSaid && n.xSaid.has(x)) return false;
   // Lopen op zo'n 20 m, fietsen wat eerder: zo'n 40 m (10 seconden) ervoor
   if (x - along > (n.mode === 'pedestrian' ? Math.max(20, v * 5) : Math.max(40, v * 9))) return false;
-  // Schuin een grote weg over (xMust): altijd zeggen, ook als de stop aan de overkant al is aangekondigd
-  const must = n.mode === 'bicycle' && n.xMust && n.xMust.has(x), stop = must && next && next.type >= 4 && next.type <= 6;
+  // Schuin een grote weg over (xMust): altijd zeggen. En een stop die al is aangekondigd houdt "rechtdoor" niet tegen
+  const must = n.mode === 'bicycle' && n.xMust && n.xMust.has(x), stop = n.mode === 'bicycle' && next && next.type >= 4 && next.type <= 6;
   // Een afslag vlak bij dat punt: dan zeggen we die al; de volgende afslag moet er duidelijk na komen
   if (turns.some(m => Math.abs(turnAt(m) - x) < 30) || d < x - along + (stop ? 25 : 40)) return false;
   // Fiets: de volgende afslag is al aangekondigd ("Verderop rechtsaf"): geen "rechtdoor" ertussen, dat verwart
