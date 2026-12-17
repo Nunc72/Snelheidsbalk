@@ -405,6 +405,7 @@
  "Over {0}": "In {0}",
  "Geen route gevonden": "No route found",
  "Nieuwe route…": "New route…",
+ "Je volgt de route niet (zit je in de trein?). De stem wacht tot je weer op de route bent.": "You're not following the route (on a train?). Voice guidance waits until you're back on the route.",
  "geen route": "no route",
  "Navigatie stoppen": "End navigation",
  "Bestemming wijzigen": "Change destination",

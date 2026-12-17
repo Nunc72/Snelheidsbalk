@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '467';
+const VERSION = '468';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5409,6 +5409,9 @@ function goLive(nav, dest, same, join = null) {
   }
   // Nieuwe route: de spraak praat weer (uitzetten geldt voor één rit)
   if (!same) voice.muted = false;
+  // Een route die je zelf kiest: de stem praat weer (zie reroute)
+  state.lost = null;
+  state.reroutes = [];
   shownLeg = -1;
   state.lastRouteAt = Date.now();
   if (DEMO) demo.along = 0;
@@ -10157,8 +10160,18 @@ async function reroute() {
   let later = null;
   state.routing = true;
   state.lastRouteAt = Date.now();
-  toast('Nieuwe route…', 2000);
-  if (voice.on) voicePlay(['herberekenen']);
+  // Steeds weer van de route af (drie keer binnen anderhalve minuut): je volgt hem niet, bijvoorbeeld in de trein.
+  // Dan zwijgt de stem en zoeken we maar eens per minuut stil een nieuwe route, tot je er een een minuut volgt
+  const now = Date.now();
+  state.reroutes = [...(state.reroutes || []).filter(x => now - x < 90e3), now];
+  if (!state.lost && state.reroutes.length >= 3) {
+    state.lost = { at: now };
+    toast('Je volgt de route niet (zit je in de trein?). De stem wacht tot je weer op de route bent.', 6000);
+  }
+  if (!state.lost) {
+    toast('Nieuwe route…', 2000);
+    if (voice.on) voicePlay(['herberekenen']);
+  }
   try {
     // Langs de punten van de gekozen andere weg die nog voor je liggen
     const ahead = n.legIdx === 0 ? (n.via || []).filter(v => v.at > (n.along || 0) + 300) : [];
@@ -11301,7 +11314,8 @@ function voiceExtras(n, remaining, totalSec) {
     }).catch(() => {});
   }
   // Te hard: 8 seconden lang ruim boven de limiet; hooguit eens per 3 minuten
-  const over = state.limit && state.speedKmh > state.limit * 1.1 + 3;
+  // Niet als je de route niet volgt (in de trein rij je niet zelf, zie reroute)
+  const over = !state.lost && state.limit && state.speedKmh > state.limit * 1.1 + 3;
   if (!over) voice.overSince = 0;
   else if (!voice.overSince) voice.overSince = Date.now();
   else if (Date.now() - voice.overSince > 8000 && Date.now() - voice.fastAt > 180000) {
@@ -11766,7 +11780,7 @@ function updateNav(p) {
   const nearEnd = n.along > n.total / 2 && dist(p, n.shape[n.shape.length - 1]);
   if (best.d > tolerance) {
     n.off++;
-    if (n.off >= 3 && !(nearEnd && nearEnd < (n.mode === 'pedestrian' ? 50 : 150)) && Date.now() - state.lastRouteAt > 8000) { n.off = 0; reroute(); }
+    if (n.off >= 3 && !(nearEnd && nearEnd < (n.mode === 'pedestrian' ? 50 : 150)) && Date.now() - state.lastRouteAt > (state.lost ? 60000 : 8000)) { n.off = 0; reroute(); }
   } else {
     n.off = 0;
     n.idx = best.i;
@@ -11779,6 +11793,12 @@ function updateNav(p) {
     n.side = n.side == null ? side : n.side * 0.7 + side * 0.3;
     setRouteLine([best.pt, ...n.shape.slice(best.i + 1)]);
   }
+
+  // Weer een minuut op de route en 300 m verder: de stem praat weer
+  if (state.lost && n.off === 0 && best.d <= tolerance) {
+    if (!n.onSince) n.onSince = { t: Date.now(), at: n.along };
+    if (Date.now() - n.onSince.t > 60e3 && n.along - n.onSince.at > 300) { state.lost = null; state.reroutes = []; }
+  } else if (n.onSince) n.onSince = null;
 
   // Bij een tussenstop (binnen 30 m) door naar de volgende etappe
   while (n.legIdx < n.legs.length - 1 && n.along >= n.legs[n.legIdx].end - 30) {
@@ -11831,7 +11851,7 @@ function updateNav(p) {
   setInstrIcon(via ? 'ti-map-pin' : icon, !via && next.type === 26 ? rbtAngle(n, next) : null);
   const what = via ? 'Tussenstop' : 'Bestemming';
   const sub = via ? n.legStops[next.leg].name : isDest ? (state.dest ? state.dest.name : '') : maneuverSub(next);
-  if (!NAVDEMO && voiceGo(n, p, next, d, via)) {
+  if (!NAVDEMO && !state.lost && voiceGo(n, p, next, d, via)) {
     // Fiets: een "ga verder" heeft geen zin om te zeggen; de stem kijkt daar voorbij naar de volgende echte aanwijzing.
     // Anders hield zo'n punt "rechtdoor" tegen, en kwam de afslag erna pas laat
     const vn = n.mode === 'bicycle' ? voiceNext(n) || next : next, vd = n.cum[vn.begin_shape_index] - n.along;
