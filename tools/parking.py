@@ -33,7 +33,9 @@ from datetime import date, timedelta
 
 import parking_abroad
 
-BASE = 'https://opendata.rdw.nl/api/views/{}/rows.csv?accessType=DOWNLOAD'
+# De oude export (/api/views/<id>/rows.csv) stopt op 22 december 2026 en viel daarvoor al af en toe uit (410 Gone);
+# deze geeft dezelfde kolommen en datums
+BASE = 'https://opendata.rdw.nl/api/v3/views/{}/export.csv'
 SETS = {'geo': 'nsk3-v9n7', 'area': 'adw6-9hsg', 'name': 'mz4f-59fw', 'areg': 'qtex-qwd8', 'reg': 'yefi-qfiq',
         'tv': 'ixf8-gtwq', 'fare': '534e-5vdg', 'special': 'hpi4-mynq', 'mgr': '2uc2-nnv3'}
 GRID = 0.05
