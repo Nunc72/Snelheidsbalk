@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '466';
+const VERSION = '467';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2016,18 +2016,27 @@ function onFix(f) {
   $('gps').textContent = `GPS ±${Math.round(f.acc)} m`;
   renderBar();
   conceptJoin();
+  vtestTick(state.nav, p);
   updateNav(p);
   updateCamera(p, first ? 0 : 1000);
   maybeFetchLimit(p);
   if (!NAVDEMO) parkMoved(f);
 }
 
-let gpsOn = false;
+let gpsOn = false, gpsWatch = null;
+// Terug in de app na een donker scherm: de iPhone geeft dan soms geen nieuwe posities meer (de kaart bleef op de oude
+// plek staan). Komt er binnen 3 seconden niks nieuws, dan de GPS opnieuw starten
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !gpsOn || DEMO || NAVDEMO) return;
+  const at = state.fixAt || 0;
+  setTimeout(() => { if (document.visibilityState === 'visible' && (state.fixAt || 0) === at) startGps(); }, 3000);
+});
 function startGps() {
   if (DEMO || NAVDEMO) { startDemo(); return; }
   gpsOn = true;
   if (!navigator.geolocation) { toast('Dit toestel geeft geen GPS-positie door.'); return; }
-  navigator.geolocation.watchPosition(pos => {
+  if (gpsWatch != null) navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch = navigator.geolocation.watchPosition(pos => {
     const c = pos.coords;
     onFix({ lat: c.latitude, lon: c.longitude, speed: c.speed, heading: c.heading, acc: c.accuracy, t: pos.timestamp || Date.now() });
   }, err => {
@@ -9823,6 +9832,16 @@ const TURN_RIGHT = new Set([9, 10, 23]), TURN_LEFT = new Set([15, 16, 24]), GO_O
 // - een ruime bocht in een weg zonder afslag (de enige of doorgaande weg, 50 graden of meer): ook "houd rechts
 //   aan", en vanaf 70 graden "rechtsaf" (een hoek om is afslaan, ook zonder kruising).
 const JOG_BIKE = 45, SILLY_MAX = 25, KEEP_MAX = 55, KEEP_ONLY = 65, CURVE_MIN = 50, CURVE_TURN = 70;
+// Hoeveel graden je draait van a tot b, in stappen van 5 m opgeteld (meer dan 180 kan, en de kant klopt dan)
+function turnSum(shape, cum, a, b) {
+  let sum = 0, prev = null;
+  for (let x = a; x + 5 <= b; x += 5) {
+    const h = bearing(shapeAt(shape, cum, x), shapeAt(shape, cum, x + 5));
+    if (prev != null) { let d = h - prev; while (d > 180) d -= 360; while (d < -180) d += 360; sum += d; }
+    prev = h;
+  }
+  return sum;
+}
 function tidyTurns(maneuvers, shape, cum, bike = false) {
   // Het meeste van twee metingen: over 30 m (een ruime bocht) en over 12 m (een scherpe hoek)
   const turnOf = at => {
@@ -9874,9 +9893,10 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       // graden linksaf, terwijl "even rechts" op de brug zelf over 40 m maar 38 graden links mat.
       const group = maneuvers.filter(o => !o.quiet && !o.zig && ALL.has(o.type) && Math.abs(cum[o.begin_shape_index] - at) < JOG_BIKE);
       const x = Math.min(...group.map(o => cum[o.begin_shape_index])), y = Math.max(...group.map(o => cum[o.begin_shape_index]));
-      let net = bearing(shapeAt(shape, cum, y), shapeAt(shape, cum, y + 30)) - bearing(shapeAt(shape, cum, x - 30), shapeAt(shape, cum, x));
-      while (net > 180) net -= 360;
-      while (net < -180) net += 360;
+      // Stap voor stap opgeteld, niet het verschil tussen begin en eind: twee keer flink linksom (het perron op, meer
+      // dan 180 graden samen) leek anders "rechtsaf"
+      const net = turnSum(shape, cum, x - 30, Math.min(y + 30, cum[cum.length - 1]));
+      if (Math.abs(net) > 180) continue;
       if (Math.abs(net) < SILLY_MAX) { group.forEach(o => { o.quiet = true; }); continue; }
       const right = net > 0, big = Math.abs(net), first = group.find(o => cum[o.begin_shape_index] === x) || m;
       first.type = big < KEEP_MAX ? (right ? 23 : 24) : big > 150 ? (right ? 11 : 14) : (right ? 10 : 15);
@@ -9945,6 +9965,15 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
 // Fietsen: schuin een brede weg over. De eerste knik (even rechts) is al stil, de tweede ("linksaf") blijft dan over
 // terwijl je aan de overkant gewoon dezelfde kant op rijdt. Die ook stil; je hoort "rechtdoor" (zie walkCrossings).
 function jogAcross(maneuvers, shape, cum) {
+  // Ook als de routedienst de eerste knik niet noemt (de weg buigt even links, dan sla je rechtsaf, en je rijdt netto
+  // gewoon door: bij het station de stoep over): dan is die afslag ook niks
+  for (const m of maneuvers) {
+    if (m.quiet || m.zig || m.afterStop || m.guide || ![9, 10, 15, 16, 23, 24].includes(m.type)) continue;
+    const x = cum[m.begin_shape_index], right = [9, 10, 23].includes(m.type);
+    if (x < 60) continue;
+    const back = turnSum(shape, cum, x - 40, x - 3), net = turnSum(shape, cum, x - 50, x + 20);
+    if ((back > 0) !== right && Math.abs(back) >= 45 && Math.abs(net) < SILLY_MAX) { m.quiet = true; m.jog = true; }
+  }
   const side = m => ([9, 10, 11].includes(m.was) ? 1 : [14, 15, 16].includes(m.was) ? -1 : 0), at = m => cum[m.begin_shape_index];
   const l = maneuvers.filter(m => !m.guide && !m.curve && side(m));
   for (let i = 0; i + 1 < l.length; i++) {
@@ -9987,7 +10016,8 @@ function guideBends(maneuvers, shape, cum) {
   }
   for (const c of runs) {
     const right = c.d > 0;
-    if (loud.some(m => Math.abs(at(m) - c.x) < GUIDE_NEAR) || skip.some(([a, z]) => c.x > a && c.x < z)) continue;
+    // Ook niet vlak bij een slinger die we stil hebben gemaakt: de bocht hoort daarbij
+    if (loud.some(m => Math.abs(at(m) - c.x) < GUIDE_NEAR) || maneuvers.some(m => m.jog && Math.abs(at(m) - c.x) < GUIDE_NEAR) || skip.some(([a, z]) => c.x > a && c.x < z)) continue;
     if (loud.some(m => at(m) > c.x && at(m) - c.x < (Math.abs(bendSigned(shape, cum, c.x, 40, 40)) < GUIDE_SOFT ? 90 : GUIDE_BACK) && (right ? turnsLeft(m) : turnsRight(m)))) continue;
     let i = 1;
     while (i < cum.length - 1 && cum[i] < c.x) i++;
@@ -11011,6 +11041,23 @@ function voiceNav(n, next, d, via) {
   const real = bikeTurn && BIKE_REAL.has(next.type);
   const nowAt = bikeTurn ? (real ? Math.max(BIKE_NOW, v * 5) : Math.max(BIKE_KEEP, v * 5)) : Math.max(30, v * 6);
   const said = voice.said.get(next) || 0;
+  // Fiets: een zigzag naar de overkant van de weg (rechtsaf, meteen linksaf), terwijl je daar al rijdt: niks zeggen
+  if (bikeTurn && next.zig && said < 3 && n.side != null) {
+    const i = n.maneuvers.indexOf(next), pair = n.maneuvers.slice(i + 1).find(m => !m.quiet && !SKIP_TYPES.has(m.type));
+    if (pair && pair.zig) {
+      const x = n.cum[next.begin_shape_index], y = n.cum[pair.begin_shape_index];
+      const from = shapeAt(n.shape, n.cum, x - 30), to = shapeAt(n.shape, n.cum, x), q = shapeAt(n.shape, n.cum, y + 10);
+      const kx = Math.cos(rad(to[1])) * 111320, ky = 110540, ux = (to[0] - from[0]) * kx, uy = (to[1] - from[1]) * ky;
+      const shift = ((q[0] - to[0]) * kx * uy - (q[1] - to[1]) * ky * ux) / (Math.hypot(ux, uy) || 1);
+      // Pas als je er echt al rijdt: meer dan de helft van de verschuiving, en meer dan de GPS-onzekerheid
+      const acc = state.fix ? state.fix.acc || 10 : 10;
+      if (Math.abs(shift) >= 12 && Math.sign(shift) === Math.sign(n.side) && Math.abs(n.side) >= Math.max(Math.abs(shift) * 0.6, acc * 0.8)) {
+        voice.said.set(next, 3);
+        voice.said.set(pair, 3);
+        return;
+      }
+    }
+  }
   // Tussenstop: één keer vooraf ("Verderop tussenstop rechts", met de afslag erna als die vlak na de stop komt:
   // "daarna linksaf"); bij de stop zelf zie updateNav (stopLine)
   if (via) {
@@ -11436,32 +11483,33 @@ const vtest = { on: false, said: [], trail: [], log: [], doneT: 0 };
 try { vtest.on = localStorage.getItem('voiceTest') === '1'; vtest.log = JSON.parse(localStorage.getItem('voiceLog') || '[]'); } catch (e) { /* geen opslag */ }
 const r5 = x => Math.round(x * 1e5) / 1e5;
 function vtestSaid(keys) {
-  if (!vtest.on || !state.nav) return;
-  vtest.said.push({ t: Date.now(), at: Math.round(state.nav.along), say: keys.join(' '), nav: state.nav });
+  if (!vtest.on) return;
+  vtest.said.push({ t: Date.now(), at: state.nav ? Math.round(state.nav.along) : null, say: keys.join(' '), nav: state.nav });
   if (vtest.said.length > 30) vtest.said.shift();
 }
+// Ook zonder route: de knop staat er zodra "Stem testen" aan staat, en het spoor loopt mee
 function vtestTick(n, p) {
-  const show = vtest.on && voice.on && !n.trail;
+  const show = vtest.on && voice.on && !(n && n.trail);
   if ($('voicebad').hidden === show) $('voicebad').hidden = !show;
   if (!show) return;
   const f = state.fix || {};
-  vtest.trail.push({ t: Date.now(), p: [r5(p[1]), r5(p[0])], at: Math.round(n.along), off: n.off, v: Math.round((f.speed || 0) * 3.6), acc: Math.round(f.acc || 0) });
+  vtest.trail.push({ t: Date.now(), p: [r5(p[1]), r5(p[0])], ...(n && { at: Math.round(n.along), off: n.off, side: Math.round(n.side || 0) }), v: Math.round((f.speed || 0) * 3.6), acc: Math.round(f.acc || 0) });
   if (vtest.trail.length > 60) vtest.trail.shift();
 }
 function vtestAdd() {
-  const n = state.nav;
-  if (!n) return null;
+  // Zonder route: alleen je plek, het spoor en wat je inspreekt
+  const n = state.nav, f = state.fix;
   const now = Date.now(), near = i => Math.abs(n.cum[i] - n.along) <= VTEST_REACH, ago = x => Math.round((x.t - now) / 1000);
   vtest.log.push({
-    time: new Date(now).toISOString(), app: VERSION, mode: n.mode, ...(n.mooi && { mooi: true }), muted: voice.muted,
-    at: Math.round(n.along), total: Math.round(n.total),
+    time: new Date(now).toISOString(), app: VERSION, muted: voice.muted, ...(f && { p: [r5(f.lat), r5(f.lon)] }),
+    ...(n && { mode: n.mode, ...(n.mooi && { mooi: true }), at: Math.round(n.along), total: Math.round(n.total) }),
     audio: voice.ac ? voice.ac.state : 'geen',
     ...(vtest.woke && { woke: vtest.woke.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), ok: x.ok })) }),
-    said: vtest.said.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), at: x.at, say: x.say, ...(x.audio && { audio: x.audio }), ...(x.nav !== n && { oldRoute: true }) })),
+    said: vtest.said.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), at: x.at, say: x.say, ...(x.audio && { audio: x.audio }), ...(x.nav && x.nav !== n && { oldRoute: true }) })),
     trail: vtest.trail.filter(x => now - x.t < 120e3).map(({ t, ...x }) => ({ s: ago({ t }), ...x })),
-    turns: n.maneuvers.filter(m => near(m.begin_shape_index) && !(m.type >= 1 && m.type <= 3)).map(m => ({ at: Math.round(n.cum[m.begin_shape_index]), type: m.type, was: m.was,
-      ...(m.street_names && { road: m.street_names[0] }), ...['quiet', 'fork', 'pick', 'zig', 'curve', 'guide', 'afterStop'].reduce((o, k) => (m[k] != null ? { ...o, [k]: m[k] } : o), {}) })),
-    line: n.shape.filter((_, i) => near(i)).map(c => [r5(c[1]), r5(c[0])]),
+    ...(n && { turns: n.maneuvers.filter(m => near(m.begin_shape_index) && !(m.type >= 1 && m.type <= 3)).map(m => ({ at: Math.round(n.cum[m.begin_shape_index]), type: m.type, was: m.was,
+      ...(m.street_names && { road: m.street_names[0] }), ...['quiet', 'fork', 'pick', 'zig', 'curve', 'guide', 'afterStop', 'jog'].reduce((o, k) => (m[k] != null ? { ...o, [k]: m[k] } : o), {}) })),
+    line: n.shape.filter((_, i) => near(i)).map(c => [r5(c[1]), r5(c[0])]) }),
   });
   if (vtest.log.length > VTEST_MAX) vtest.log.shift();
   vtestSave();
@@ -11538,8 +11586,10 @@ function vlisten(entry) {
     voice.freshAt = 0; // bij de eerstvolgende tik sowieso een verse
     const ac = voice.ac;
     if (ac) {
-      await pause(300);
-      entry.na = (await voiceRevive(ac)) ? 'ok' : `dood (${ac.state})`;
+      // Een paar keer proberen: vlak na de microfoon schakelen de oortjes nog om
+      let ok = false;
+      for (let k = 0; k < 4 && !ok; k++) { await pause(k ? 700 : 300); ok = await voiceRevive(ac); }
+      entry.na = ok ? 'ok' : `dood (${ac.state})`;
     }
     vtest.mic = null;
     vtestSave();
@@ -11649,7 +11699,8 @@ function syncVtest() {
   $('vlogmenu').hidden = !vtest.log.length;
   $('vlogcnt').textContent = vtest.log.length;
   document.body.classList.toggle('voicetest', on);
-  if (!on || !state.nav) $('voicebad').hidden = true;
+  // Ook zonder route (zie vtestTick)
+  $('voicebad').hidden = !on || !!(state.nav && state.nav.trail);
 }
 $('voicebad').addEventListener('click', () => {
   if (vtest.mic) { vtest.mic.stop(); return; }
@@ -11687,7 +11738,6 @@ function updateNav(p) {
   const n = state.nav;
   if (!n) return;
   voicePulse();
-  vtestTick(n, p);
 
   // Positie op de route bepalen; eerst rond de vorige plek zoeken, dan de hele route
   let best = { d: Infinity, i: n.idx, pt: p };
@@ -11721,6 +11771,12 @@ function updateNav(p) {
     n.off = 0;
     n.idx = best.i;
     n.along = n.cum[best.i] + dist(n.shape[best.i], best.pt);
+    // Aan welke kant van de lijn je rijdt (rechts positief), gemiddeld over de laatste posities: rijd je aan de
+    // overkant van de weg, dan hoef je daar niet heen (zie voiceNav)
+    const a = n.shape[best.i], b = n.shape[best.i + 1] || a, kx = Math.cos(rad(a[1])) * 111320, ky = 110540;
+    const ux = (b[0] - a[0]) * kx, uy = (b[1] - a[1]) * ky, len = Math.hypot(ux, uy) || 1;
+    const side = ((p[0] - best.pt[0]) * kx * uy - (p[1] - best.pt[1]) * ky * ux) / len;
+    n.side = n.side == null ? side : n.side * 0.7 + side * 0.3;
     setRouteLine([best.pt, ...n.shape.slice(best.i + 1)]);
   }
 
@@ -11758,7 +11814,8 @@ function updateNav(p) {
       wakeAfterArrival();
       // Aan welke kant, als de route dat weet
       const lastT = (n.maneuvers[n.maneuvers.length - 1] || {}).type;
-      if (voice.on) voicePlay([lastT === 5 ? 'bestemming-rechts' : lastT === 6 ? 'bestemming-links' : 'bestemming']);
+      // "Je bent op je bestemming", en aan welke kant hij ligt
+      if (voice.on) voicePlay(['bestemming', ...(lastT === 5 ? ['bestemming-rechts'] : lastT === 6 ? ['bestemming-links'] : [])]);
       if (n.mode === 'auto') parkArrive(state.fix || state.dest);
     } else if (Date.now() - n.arrivedAt > 15000) stopRoute();
     return;
