@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '475';
+const VERSION = '476';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10085,8 +10085,15 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       // Is er geen andere weg vooruit (een park uit) en is de hoek zelf niet scherp, dan ook als het over 50 m tot 65 graden is
       else if (m.pick === false && d >= 40 && Math.max(d, Math.abs(bendSigned(shape, cum, at, 12, 12))) < KEEP_MAX && wide < KEEP_ONLY) { m.type = m.type <= 10 ? 23 : 24; m.only = true; }
       else if (Math.max(d, wide) < KEEP_MAX) m.type = m.type <= 10 ? 23 : 24;
-      // "Licht linksaf" waar je 55 graden of meer draait: gewoon linksaf (de stem zei "houd links aan" bij 70 graden)
-      else if (m.type === 9 || m.type === 16) m.type = m.type === 9 ? 10 : 15;
+      // "Licht linksaf" waar je 55 graden of meer draait: gewoon linksaf (de stem zei "houd links aan" bij 70 graden).
+      // Maar draai je dan juist de andere kant op, dan is het geen afslag: een knikje vlak voor de echte afslag (even
+      // schuin naar links een plein op en meteen rechtsaf: wat we meten is die rechtsaf; 18 dec: "sla linksaf, was hier
+      // echt totaal onnodig"). Dan "houd links aan", en dat zeggen we niet als de weg netto de andere kant op gaat
+      // (zie hieronder)
+      else if (m.type === 9 || m.type === 16) {
+        const s = Math.abs(b30) >= Math.abs(b15) ? b30 : b15, right = m.type === 9;
+        m.type = (s > 0) === right ? (right ? 10 : 15) : (right ? 23 : 24);
+      }
     }
     curveTurns(maneuvers, shape, cum, turnOf);
     // Even rechts en meteen scherp links (een brug over, naar de andere kant van de gracht): over 40 m gemeten
