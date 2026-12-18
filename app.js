@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '470';
+const VERSION = '471';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9137,20 +9137,26 @@ function osrmTrip(route) {
 // fietsplanners doen het zo voorzichtig, ook BRouter. Alleen stukken van 20 m of meer (kortere: een oversteek, een
 // afslag, waar het wachten in zit).
 const SHARED_KMH = 12, SHARED_MIN = 20;
+// Hoeveel meter van een etappe over zulke paden gaat: leg.shared (zie ALONG_GREEN)
 function sharedSpeed(route) {
-  route.legs.forEach(leg => leg.steps.forEach(s => {
-    if (s.mode !== 'cycling' || s.distance < SHARED_MIN || s.distance / s.duration * 3.6 >= SHARED_KMH) return;
-    const d = s.duration - s.distance / (SHARED_KMH / 3.6);
-    s.duration -= d; leg.duration -= d; route.duration -= d;
-  }));
+  route.legs.forEach(leg => {
+    leg.shared = 0;
+    leg.steps.forEach(s => {
+      if (s.mode !== 'cycling' || s.distance < SHARED_MIN || s.distance / s.duration * 3.6 >= SHARED_KMH) return;
+      const d = s.duration - s.distance / (SHARED_KMH / 3.6);
+      s.duration -= d; leg.duration -= d; route.duration -= d; leg.shared += s.distance;
+    });
+  });
   return route;
 }
-// Is de looproute niet langer, dan nog één fietsroute langs de looproute: alleen waar die
+// Is de looproute van een etappe niet langer, dan nog één fietsroute langs de looproute: alleen waar die
 // echt van de fietsroute afwijkt (zie hieronder) (over de brug, door het park) een punt van de looproute, in de looprichting,
 // en bij een lang stuk elke 250 m. Verder kiest OSRM zelf: het fietspad aan jouw kant van de weg, niet de stoep
-// tegen de richting in. Is die korter en hooguit 15% langzamer (met 12 km/u over de paden waar fietsen mag, zie
-// sharedSpeed), dan die voorop: door het park, over de brug.
-const ALONG_STEP = 250, ALONG_OFF = 25, ALONG_FAR = 50, ALONG_MORE = 1.2, ALONG_SLOWER = 1.15;
+// tegen de richting in. Per etappe gekozen (zie osrmRoutes): door het park, over de brug, ook als dat iets langer
+// is. Elke meter over een pad waar fietsen mag (park, voetgangersbrug, plein) telt als een kwart meter korter;
+// hooguit 20% langzamer (met 12 km/u over die paden, zie sharedSpeed); hooguit 60 m meer lopen met de fiets aan
+// de hand (een trapje bij een brug: "even lopen, dat is het echt waard").
+const ALONG_STEP = 250, ALONG_OFF = 25, ALONG_FAR = 50, ALONG_MORE = 1.2, ALONG_SLOWER = 1.2, ALONG_GREEN = 0.25, ALONG_PUSH = 60, ALONG_TRIES = 5;
 // Afstand in meters van punt p tot de lijn (lon/lat), plat gerekend
 function offLine(p, line) {
   const k = Math.cos(rad(p[1])) * 111320, m = 110540;
@@ -9163,8 +9169,8 @@ function offLine(p, line) {
   }
   return best;
 }
-// line: de fietsroute als [lon, lat]-punten
-function alongWalk(walk, pts, line, step = ALONG_STEP) {
+// line: de fietsroute als [lon, lat]-punten; use(k): alleen deze etappes
+function alongWalk(walk, pts, line, step = ALONG_STEP, use = () => true) {
   const out = [], bear = [];
   const add = at => {
     const [lon, lat] = shapeAt(walk.shape, walk.cum, at);
@@ -9173,6 +9179,7 @@ function alongWalk(walk, pts, line, step = ALONG_STEP) {
   };
   walk.legs.forEach((l, k) => {
     out.push(pts[k]); bear.push('');
+    if (!use(k)) return;
     // Stukken die meer dan 25 m van de fietsroute liggen, per 20 m bekeken; alleen een stuk dat ergens 50 m of
     // meer afwijkt telt (de stoep aan de overkant van een brede straat niet). Een punt waar het het verst afwijkt,
     // bij een lang stuk elke 250 m.
@@ -9192,6 +9199,36 @@ function alongWalk(walk, pts, line, step = ALONG_STEP) {
   });
   out.push(pts.at(-1)); bear.push('');
   return { out, bear };
+}
+// OSRM langs de punten van de looproute (seg; stops: welke echte stops zijn). Moet hij daarvoor keren of een pad
+// op en weer af (een punt aan de verkeerde kant van een plein, een stoep), dan zonder dat punt en nog eens. Kan hij
+// er helemaal niet langs ("Impossible route"), dan nog eens zonder rijrichting bij de punten. Elke vraag kost één
+// uit budget (zie osrmRoutes), en tussen twee vragen een seconde.
+async function alongAsk(seg, bear, stops, line, budget) {
+  let keep = seg.map((_, i) => i), r = null, bs = bear;
+  const at = seg.map(p => atLine(ll(p), line).at), isStop = i => stops.includes(i);
+  while (budget.left > 0) {
+    if (budget.used++) await new Promise(ok => setTimeout(ok, 1000));
+    budget.left--;
+    const ends = keep.map((i, k) => (isStop(i) ? k : -1)).filter(k => k >= 0);
+    try { [r] = await osrmAsk(keep.map(i => seg[i]), ends, 0, keep.map(i => bs[i])); }
+    catch (e) {
+      r = null;
+      if (bs.every((b, i) => !b || i === 0)) break;
+      bs = bs.map((b, i) => (i === 0 ? b : ''));
+      continue;
+    }
+    const ds = detours(r, line);
+    // Keren: het eerstvolgende punt na die plek is meestal de oorzaak
+    const turns = r.legs.flatMap(l => l.steps.filter(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'))
+      .map(s => atLine(s.maneuver.location, line).at);
+    const next1 = u => keep.filter(i => !isStop(i) && at[i] >= u - 20).sort((x, y) => at[x] - at[y])[0];
+    const drop = new Set(turns.map(next1));
+    const next = keep.filter(i => isStop(i) || (!drop.has(i) && !ds.some(([a, z]) => at[i] >= a - 60 && at[i] <= z + 60)));
+    if (next.length === keep.length) break;
+    keep = next;
+  }
+  return r;
 }
 async function osrmAsk(pts, stops, alternates, bearings) {
   const coords = pts.map(p => `${(+p.lon).toFixed(6)},${(+p.lat).toFixed(6)}`).join(';');
@@ -9213,24 +9250,41 @@ async function osrmRoutes(pts, alternates = 0) {
   const plain = stops.length === pts.length;
   const [routes, walk] = await Promise.all([osrmAsk(pts, stops, alternates, head && [head, ...pts.slice(1).map(() => '')]),
     plain ? fetchRoutes(pts, 0, 'pedestrian').then(r => r[0]).catch(() => null) : null]);
-  if (walk && walk.total <= routes[0].distance) {
-    const { out, bear } = alongWalk(walk, pts, routes[0].legs.flatMap(l => l.steps.flatMap(s => s.geometry.coordinates)));
+  const walkLen = k => walk.legs[k].end - walk.legs[k].begin;
+  if (walk && walk.legs.length === routes[0].legs.length && routes[0].legs.some((l, k) => walkLen(k) <= l.distance)) {
+    const { out, bear } = alongWalk(walk, pts, routes[0].legs.flatMap(l => l.steps.flatMap(s => s.geometry.coordinates)),
+      ALONG_STEP, k => walkLen(k) <= routes[0].legs[k].distance);
     if (head) bear[0] = head;
     const ends = [0];
     for (let i = 1; i < out.length; i++) if (pts.includes(out[i])) ends.push(i);
-    const [r] = out.length > pts.length ? await osrmAsk(out, ends, 0, bear).catch(() => []) : [];
-    // Per etappe kiezen (met tussenstops: door het park naar de eerste stop, ook als een latere etappe langs de
-    // looproute slechter is). Niet als je moet keren, of meer met de fiets aan de hand moet (een voetpad zonder
-    // fietsen, de stoep tegen de richting in); niet langer dan de fietsroute en hooguit 15% langzamer.
-    const push = l => l.steps.reduce((u, s) => u + (s.mode === 'pushing bike' ? s.distance : 0), 0);
-    const better = (x, y, k) => !x.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart')
-      && push(x) <= push(y) + 40 && x.distance <= (walk.legs[k].end - walk.legs[k].begin) * ALONG_MORE
-      && x.distance < y.distance - 5 && x.duration <= y.duration * ALONG_SLOWER;
-    if (r && r.legs.length === routes[0].legs.length) {
-      const legs = routes[0].legs.map((y, k) => (better(r.legs[k], y, k) ? r.legs[k] : y));
-      if (legs.some((l, k) => l !== routes[0].legs[k]))
-        routes.unshift({ legs, distance: legs.reduce((t, l) => t + l.distance, 0), duration: legs.reduce((t, l) => t + l.duration, 0), along: true });
+    let along = [];
+    if (out.length > pts.length) {
+      // Hooguit 5 vragen aan OSRM, één per seconde (de eerste meteen: de vorige vraag ging naar een andere dienst)
+      const budget = { left: ALONG_TRIES, used: 0 }, line = { shape: walk.shape, cum: walk.cum };
+      const r = await alongAsk(out, bear, ends, line, budget);
+      if (r && r.legs.length === routes[0].legs.length) along = r.legs;
+      else {
+        // Eén punt waar OSRM niet kan komen ("Impossible route": een stoep, een pad tegen de richting in) liet de
+        // hele vraag mislukken, en met tussenstops (meer punten) gebeurde dat steeds: dan nooit meer door het park.
+        // Dan per etappe, zodat een slechte etappe de andere niet meeneemt.
+        for (let k = 0; k < ends.length - 1 && budget.left > 0; k++) {
+          if (ends[k + 1] - ends[k] < 2) continue;
+          const seg = out.slice(ends[k], ends[k + 1] + 1), x = await alongAsk(seg, bear.slice(ends[k], ends[k + 1] + 1), [0, seg.length - 1], line, budget);
+          along[k] = x && x.legs[0];
+        }
+      }
     }
+    // Per etappe kiezen (met tussenstops: door het park naar de eerste stop, ook als een latere etappe langs de
+    // looproute slechter is). Niet als je moet keren, of veel meer met de fiets aan de hand moet (een voetpad
+    // zonder fietsen, de stoep tegen de richting in); paden waar fietsen mag tellen korter (zie ALONG_GREEN).
+    const push = l => l.steps.reduce((u, s) => u + (s.mode === 'pushing bike' ? s.distance : 0), 0);
+    const eff = l => l.distance - ALONG_GREEN * (l.shared || 0);
+    const better = (x, y, k) => !!x && !x.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart')
+      && push(x) <= push(y) + ALONG_PUSH && x.distance <= walkLen(k) * ALONG_MORE
+      && eff(x) < eff(y) - 5 && x.duration <= y.duration * ALONG_SLOWER;
+    const legs = routes[0].legs.map((y, k) => (better(along[k], y, k) ? along[k] : y));
+    if (legs.some((l, k) => l !== routes[0].legs[k]))
+      routes.unshift({ legs, distance: legs.reduce((t, l) => t + l.distance, 0), duration: legs.reduce((t, l) => t + l.duration, 0), along: true });
   }
   const navs = await osrmNavs(routes, stops.slice(1).map(i => pts[i]));
   // Langs de looproute (door het park, over de brug): voorop, zie shownRoutes
