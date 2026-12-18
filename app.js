@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '474';
+const VERSION = '475';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11177,7 +11177,8 @@ function voicePlay(keys, queue = false) {
   }
   if (last) { vtestSaid(keys); voiceCheck(keys); }
   if (last && keys.includes('rechtdoor')) { voice.straightNav = state.nav; voice.straightAt = state.nav ? state.nav.along : 0; }
-  if (last) { voice.endAt = t; voice.spokeT = Date.now(); if (msg) voice.msgEnd = t; if (state.nav) { voice.spokeNav = state.nav; voice.spokeAt = state.nav.along; } }
+  if (last) { voice.endAt = t; voice.spokeT = navClock(); if (msg) voice.msgEnd = t; if (state.nav) { voice.spokeNav = state.nav; voice.spokeAt = state.nav.along; } }
+  if (last && sim.on) simHeard(keys);
   if (last) last.onended = () => {
     if (voice.playing.at(-1) !== last) return;
     voice.playing = [];
@@ -11622,7 +11623,7 @@ function straightVoice(n, d, turns, turnAt, next) {
 const CALM_BIKE = 200, CALM_SEC = 25, CALM_FAR = 200, CALM_ANY = 300, CALM_XING = 150;
 function bikeCalm(n, d) {
   const along = n.along, last = Math.max(voice.spokeNav === n ? voice.spokeAt : 0, n.confirmAt || 0);
-  if (d < Math.max(CALM_FAR, navV(1.4) * 30) || along - last < CALM_BIKE || Date.now() - (voice.spokeT || 0) < CALM_SEC * 1000) return;
+  if (d < Math.max(CALM_FAR, navV(1.4) * 30) || along - last < CALM_BIKE || navClock() - (voice.spokeT || 0) < CALM_SEC * 1000) return;
   if ((n.xing || []).some(x => x > along && x - along < CALM_XING && !(n.xSaid && n.xSaid.has(x)))) return;
   const v = navV(1.4), lead = Math.min(90, Math.max(40, v * 9)), norm = h => { while (h > 180) h -= 360; while (h < -180) h += 360; return h; };
   // Een kruispunt met een zijweg die echt opzij gaat (45 tot 135 graden), niet te dicht bij de volgende afslag
@@ -12349,11 +12350,34 @@ function pointAlong(n, s) {
 }
 
 // ---------- Stem testen zonder te fietsen: de route afspelen ----------
-// Met "Stem testen" aan staat in het overzicht een afspeelknop: de route wordt live gereden, twee keer zo snel, met de
-// stem erbij (18 dec: "dan hoef ik niet steeds op de fiets te stappen"). Elke halve seconde een stap van een hele
-// seconde: de app denkt dat je 18 km/u fietst (lopen 5, auto 50), alleen de klok gaat twee keer zo snel. De echte GPS
-// telt dan niet mee. Stoppen met de knop van de route; na aankomst weer de echte positie.
-const sim = { on: false, timer: 0, nav: null, along: 0, end: 0 };
+// Met "Stem testen" aan staat in het overzicht een afspeelknop: de route wordt live gereden, met de stem erbij (18
+// dec: "dan hoef ik niet steeds op de fiets te stappen"). Elke halve seconde een stap: de app denkt dat je 18 km/u
+// fietst (lopen 5, auto 50), alleen de klok gaat sneller. Twee keer zo snel zodra de stem iets zegt, tot en met de
+// afslag, kruising of stop waar het over gaat (zie simHeard); daartussen vier keer (19 dec). De klok van de stem
+// loopt mee (navClock): "25 seconden niks gehoord" is dan ook 25 seconden fietsen. De echte GPS telt dan niet mee.
+// Stoppen met de knop van de route; na aankomst weer de echte positie.
+const sim = { on: false, timer: 0, nav: null, along: 0, end: 0, slowTo: 0, clock: 0, v: 0, x: 0 };
+function navClock() { return sim.on ? sim.clock : Date.now(); }
+// Een woord in een zin dat een actie is (een afslag, een stop), niet "over 100 meter", "daarna" of "rechtdoor"
+const SIM_ACT = /aanhouden$|af$|^rotonde|^bestemming$|^tussenstop|^veerpont|^afrit|^oprit|^invoegen$|^keer-om$/;
+function simHeard(keys) {
+  const n = state.nav;
+  if (!n) return;
+  const along = n.along || 0, count = keys.filter(k => SIM_ACT.test(k)).length;
+  let to = along;
+  if (count) {
+    // De laatste actie uit de zin ("rechtsaf, daarna linksaf": tot en met linksaf); te ver weg (een vroege
+    // aankondiging met de auto): alleen tijdens de zin zelf
+    const acts = n.maneuvers.filter(m => !m.quiet && !SKIP_TYPES.has(m.type) && !GO_ON.has(m.type) && n.cum[m.begin_shape_index] > along + 1);
+    const m = acts[Math.min(count, acts.length) - 1], at = m ? n.cum[m.begin_shape_index] : Infinity;
+    if (at - along < Math.max(400, sim.v * 45)) to = at + 15;
+  } else if (keys[0] === 'rechtdoor') {
+    // De kruising of brug vlak voor je (of het kruispunt waar de fiets "rechtdoor" hoort, zie bikeCalm)
+    const x = (n.xing || []).find(a => a > along);
+    to = along + (x != null && x - along < 150 ? x - along : 90) + 15;
+  }
+  sim.slowTo = Math.max(sim.slowTo, to);
+}
 function simFix(n, along, v) {
   const { pt, heading } = pointAlong(n, along);
   onFix({ lat: pt[1], lon: pt[0], speed: v, heading: v ? heading : null, acc: 5, t: Date.now() });
@@ -12362,15 +12386,26 @@ function simStop() {
   clearInterval(sim.timer);
   sim.on = false;
   sim.nav = null;
+  // De klok van de stem liep vooruit: weer gewoon
+  voice.spokeT = 0;
   window.simNoDim = false;
   $('demo-badge').hidden = !DEMO;
+}
+function simBadge(x) {
+  if (sim.x === x) return;
+  sim.x = x;
+  $('demo-badge').textContent = `AFSPELEN ${x}×`;
 }
 function simPlay() {
   if (!previewNav) return;
   const n0 = previewNav, v = (n0.mode === 'bicycle' ? 18 : n0.mode === 'pedestrian' ? 5 : 50) / 3.6;
   sim.on = true;
+  sim.v = v;
+  sim.clock = Date.now();
+  sim.slowTo = 0;
+  sim.x = 0;
   window.simNoDim = true;
-  $('demo-badge').textContent = 'AFSPELEN 2×';
+  simBadge(2);
   $('demo-badge').hidden = false;
   // Eerst op het begin van de route staan, dan gewoon starten zoals met de groene knop
   simFix(n0, 0, 0);
@@ -12382,13 +12417,19 @@ function simPlay() {
     const n = state.nav;
     if (!n || !sim.on) { simStop(); return; }
     // Een nieuwe route (herberekend): verder vanaf waar je op die route bent
-    if (n !== sim.nav) { sim.nav = n; sim.along = n.along || 0; }
+    if (n !== sim.nav) { sim.nav = n; sim.along = n.along || 0; sim.slowTo = Math.min(sim.slowTo, sim.along); }
+    // Twee keer zo snel: de stem praat nog, of de actie waar hij over ging komt nog
+    const talking = voice.ac && voice.playing.length && voice.endAt > voice.ac.currentTime;
+    const x = talking || sim.along < sim.slowTo ? 2 : 4;
+    simBadge(x);
+    sim.clock += x * 500;
     if (sim.along >= n.total - 1) {
       simFix(n, n.total, 0);
       if (++sim.end > 8) simStop();
       return;
     }
-    sim.along = Math.min(n.total, sim.along + v);
+    // Per halve seconde een seconde (2×) of twee seconden (4×) fietsen
+    sim.along = Math.min(n.total, sim.along + v * x / 2);
     simFix(n, sim.along, v);
   }, 500);
 }
