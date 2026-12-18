@@ -213,6 +213,9 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .lookpin circle { fill: #fff; }
 .viewbig { background: #1F6FE0; }
 .addbig { background: #F1F0EC; color: #3a3a3c; }
+/* Stem testen: de route afspelen (zie simPlay) */
+.playbig { display: none; }
+body.voicetest .playbig { display: flex; }
 .yellowbig { background: #F5A524; }
 
 /* Adresregels in het overzicht: greep, stip, adres, kaartpin en kruisje */

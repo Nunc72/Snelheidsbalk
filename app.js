@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '472';
+const VERSION = '473';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1995,6 +1995,7 @@ async function maybeFetchLimit(p) {
 // ---------- GPS ----------
 function onFix(f) {
   const p = [f.lon, f.lat];
+  if (!still.at || dist(still.at, p) > PARK_R) stillReset(p);
   const prev = state.fix;
   let sp = f.speed;
   if ((sp == null || sp < 0 || Number.isNaN(sp)) && prev) {
@@ -2040,6 +2041,8 @@ function startGps() {
   if (!navigator.geolocation) { toast('Dit toestel geeft geen GPS-positie door.'); return; }
   if (gpsWatch != null) navigator.geolocation.clearWatch(gpsWatch);
   gpsWatch = navigator.geolocation.watchPosition(pos => {
+    // Een route afspelen (zie simPlay): de echte positie telt dan niet
+    if (sim.on) return;
     const c = pos.coords;
     onFix({ lat: c.latitude, lon: c.longitude, speed: c.speed, heading: c.heading, acc: c.accuracy, t: pos.timestamp || Date.now() });
   }, err => {
@@ -2051,9 +2054,15 @@ function startGps() {
 // Scherm alleen aan houden tijdens navigeren op het live scherm, tot je er bent; daarna volgt de telefoon
 // meteen weer zijn eigen instelling
 let wakeLock = null, wakeBusy = false, wakeErr = null;
+// Fietsen en lopen: sta je meer dan 5 minuten binnen 50 m (een winkel in terwijl je er nog niet was, 18 dec), dan
+// houden we het scherm niet meer aan: de telefoon gaat zelf uit, zoals hij is ingesteld. Met de auto niet (file,
+// wachten bij een brug). Verder dan 50 m, de app weer openen of het scherm aanraken: weer aan
+const PARK_STILL = 5 * 60e3, PARK_R = 50, still = { at: null, t: 0 };
+function stillReset(p) { still.at = p || (state.fix ? [state.fix.lon, state.fix.lat] : null); still.t = Date.now(); }
+const standsStill = () => !!(state.nav && state.nav.mode !== 'auto' && still.at && Date.now() - still.t > PARK_STILL);
 function wakeAfterArrival() { syncWake(); }
 async function syncWake() {
-  const want = !!state.nav && !state.nav.arrivedAt && document.visibilityState === 'visible';
+  const want = !!state.nav && !state.nav.arrivedAt && document.visibilityState === 'visible' && !standsStill();
   if (want === !!wakeLock || wakeBusy || !('wakeLock' in navigator)) return;
   wakeBusy = true;
   try {
@@ -2068,6 +2077,7 @@ async function syncWake() {
   } catch (e) { wakeErr = e; }
   wakeBusy = false;
 }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') stillReset(); });
 document.addEventListener('visibilitychange', syncWake);
 
 // Lopen en fietsen: na 30 seconden zonder aanraken gaat het scherm op zwart. De app loopt door (positie, stem)
@@ -2098,10 +2108,15 @@ function dimTick(soon) {
   if (soon && !dim.near) { dim.near = true; clearTimeout(dim.t); dimShow(false); }
   else if (!soon && dim.near) { dim.near = false; dimKick(); }
 }
-document.addEventListener('pointerdown', e => { if (e.target !== $('dimmer') && dim.armed) dimKick(); }, true);
+document.addEventListener('pointerdown', e => {
+  // Aanraken telt als bezig zijn: het scherm blijft (weer) aan
+  stillReset();
+  syncWake();
+  if (e.target !== $('dimmer') && dim.armed) dimKick();
+}, true);
 $('dimmer').addEventListener('pointerdown', e => e.preventDefault());
 $('dimmer').addEventListener('click', e => { e.stopPropagation(); dimKick(); });
-setInterval(() => dimTick(dim.near), 2000);
+setInterval(() => { dimTick(dim.near); if (wakeLock && standsStill()) syncWake(); }, 2000);
 
 // Geen startscherm meer: de app opent meteen op het beginscherm en vraagt om je locatie.
 // started: je hebt de app al aangeraakt (dan niet meer herladen voor een nieuwere back-up).
@@ -6417,6 +6432,11 @@ function toggleMapMenu(open) {
   const el = $('mapmenu');
   el.style.width = '';
   el.style.height = '';
+  // Zolang het menu open is, blijft het staan waar het stond. De knop zakt anders mee als de instructiebalk of de
+  // planner verschijnt of verdwijnt, en dan verspringt het menu net als je wilt tikken ("Meldingen delen", 17 en 18 dec)
+  const ctl = $('mapctl');
+  ctl.style.top = '';
+  if (open && ctl.contains(el)) ctl.style.top = ctl.offsetTop + 'px';
   if (open) {
     fitMapMenu();
     const r = el.getBoundingClientRect();
@@ -6534,7 +6554,8 @@ function syncDriving() {
     return;
   }
   if (was || driveTimer) return;
-  driveTimer = setTimeout(() => { driveTimer = 0; document.body.classList.add('driving'); toggleMapMenu(false); }, 5000);
+  // Een open menu blijft open (zie body.menuopen): het ging vanzelf dicht als je weer ging rijden, net als je wilde tikken
+  driveTimer = setTimeout(() => { driveTimer = 0; document.body.classList.add('driving'); }, 5000);
 }
 
 // ---------- Weer (Open-Meteo, wereldwijd, zonder sleutel) ----------
@@ -9162,7 +9183,9 @@ function sharedSpeed(route) {
 // tegen de richting in. Per etappe gekozen (zie osrmRoutes): door het park, over de brug, ook als dat iets langer
 // is. Elke meter over een pad waar fietsen mag (park, voetgangersbrug, plein) telt als een kwart meter korter;
 // hooguit 20% langzamer (met 12 km/u over die paden, zie sharedSpeed); hooguit 60 m meer lopen met de fiets aan
-// de hand (een trapje bij een brug: "even lopen, dat is het echt waard").
+// de hand (een trapje bij een brug: "even lopen, dat is het echt waard"), plus een derde van wat je korter rijdt
+// (Amstelstation naar het Oosterpark: 360 m korter door het park, met 70 m extra lopen bij het station en de
+// overkant van de Linnaeusstraat; "even met de fiets aan de hand de straat oversteken" mag, 13 dec).
 const ALONG_STEP = 250, ALONG_OFF = 25, ALONG_FAR = 50, ALONG_MORE = 1.2, ALONG_SLOWER = 1.2, ALONG_GREEN = 0.25, ALONG_PUSH = 60, ALONG_TRIES = 5;
 // Afstand in meters van punt p tot de lijn (lon/lat), plat gerekend
 function offLine(p, line) {
@@ -9211,7 +9234,10 @@ function alongWalk(walk, pts, line, step = ALONG_STEP, use = () => true) {
 // op en weer af (een punt aan de verkeerde kant van een plein, een stoep), dan zonder dat punt en nog eens. Kan hij
 // er helemaal niet langs ("Impossible route"), dan nog eens zonder rijrichting bij de punten. Elke vraag kost één
 // uit budget (zie osrmRoutes), en tussen twee vragen een seconde.
-async function alongAsk(seg, bear, stops, line, budget) {
+// limits: per etappe hoeveel meter met de fiets aan de hand nog mag (anders valt die etappe toch af, zie better in
+// osrmRoutes)
+const pushOf = l => l.steps.reduce((u, s) => u + (s.mode === 'pushing bike' ? s.distance : 0), 0);
+async function alongAsk(seg, bear, stops, line, budget, limits = []) {
   let keep = seg.map((_, i) => i), r = null, bs = bear;
   const at = seg.map(p => atLine(ll(p), line).at), isStop = i => stops.includes(i);
   while (budget.left > 0) {
@@ -9231,6 +9257,22 @@ async function alongAsk(seg, bear, stops, line, budget) {
       .map(s => atLine(s.maneuver.location, line).at);
     const next1 = u => keep.filter(i => !isStop(i) && at[i] >= u - 20).sort((x, y) => at[x] - at[y])[0];
     const drop = new Set(turns.map(next1));
+    // Te veel met de fiets aan de hand: de looproute gaat vaak over de stoep naast de straat, en een punt daar trekt
+    // de fiets de stoep op (Ceintuurbaan, Ruyschstraat: 300 m lopen, en dan viel de route door het Oosterpark af).
+    // Dan de punten bij die stukken weghalen; de fiets neemt daar de straat ernaast. Een stuk lopen dat binnen de
+    // grens blijft (een voetgangersbrug) blijft staan
+    // Per etappe: een brug in de ene etappe telt niet mee met de stoep in de andere
+    const stopK = keep.filter(isStop);
+    r.legs.forEach((l, k) => {
+      if (!(pushOf(l) > (limits[k] == null ? Infinity : limits[k])) || stopK[k + 1] == null) return;
+      const walks = l.steps.filter(s => s.mode === 'pushing bike' && s.distance >= 5).map(s => {
+        const c = s.geometry.coordinates, a = atLine(c[0], line).at, z = atLine(c[c.length - 1], line).at;
+        return [Math.min(a, z), Math.max(a, z)];
+      });
+      keep.forEach(i => {
+        if (!isStop(i) && i > stopK[k] && i < stopK[k + 1] && walks.some(([a, z]) => at[i] >= a - 60 && at[i] <= z + 60)) drop.add(i);
+      });
+    });
     const next = keep.filter(i => isStop(i) || (!drop.has(i) && !ds.some(([a, z]) => at[i] >= a - 60 && at[i] <= z + 60)));
     if (next.length === keep.length) break;
     keep = next;
@@ -9249,14 +9291,40 @@ async function osrmAsk(pts, stops, alternates, bearings) {
   if (!data.routes || !data.routes.length) throw new Error(data.message || 'Geen route gevonden');
   return data.routes.map(sharedSpeed);
 }
+// Keert de route in de eerste 600 m: een U-bocht, of hij komt terug bij een punt waar hij al langs kwam (een rondje
+// door een parkeergarage was 330 m)
+function turnsBack(route, upto = 600) {
+  const pts = [];
+  let along = 0;
+  for (const s of route.legs[0].steps) {
+    if (along > upto) break;
+    if (s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart' && s.maneuver.type !== 'arrive') return true;
+    const c = s.geometry.coordinates;
+    for (let i = 0; i < c.length; i++) {
+      if (pts.length) along += dist(pts[pts.length - 1][0], c[i]);
+      pts.push([c[i], along]);
+    }
+    along = pts.length ? pts[pts.length - 1][1] : 0;
+  }
+  // Een rondje: een punt minstens 60 m verderop ligt binnen 25 m van een eerder punt
+  return pts.some(([p, a]) => a <= upto && pts.some(([q, b]) => a - b >= 60 && dist(p, q) < 25));
+}
 async function osrmRoutes(pts, alternates = 0) {
   // Doorrijpunten (een punt uit een eigen route) zijn geen stop: alleen de echte stops worden etappes
   const stops = pts.map((p, i) => (i === 0 || i === pts.length - 1 || !(p.through || p.via) ? i : -1)).filter(i => i >= 0);
   // Onderweg herberekenen: in je rijrichting vertrekken
   const head = pts[0].here && state.heading != null && state.speedKmh > 5 ? `${Math.round(state.heading)},60` : '';
   const plain = stops.length === pts.length;
-  const [routes, walk] = await Promise.all([osrmAsk(pts, stops, alternates, head && [head, ...pts.slice(1).map(() => '')]),
+  let [routes, walk] = await Promise.all([osrmAsk(pts, stops, alternates, head && [head, ...pts.slice(1).map(() => '')]),
     plain ? fetchRoutes(pts, 0, 'pedestrian').then(r => r[0]).catch(() => null) : null]);
+  // In je rijrichting vertrekken kan een onzinroute geven: 26 m door en dan keren, of een rondje door een
+  // parkeergarage om te kunnen keren (Oostpoort, 18 dec: "linksaf, daarna linksaf" terwijl je rechtsaf moest). Keert
+  // de route in het begin (zie turnsBack), dan zonder rijrichting vragen, en die nemen als hij korter is
+  if (head && turnsBack(routes[0])) {
+    await new Promise(ok => setTimeout(ok, 1000));
+    const free = await osrmAsk(pts, stops, alternates, null).catch(() => null);
+    if (free && free[0].distance < routes[0].distance - 20) routes = free;
+  }
   const walkLen = k => walk.legs[k].end - walk.legs[k].begin;
   if (walk && walk.legs.length === routes[0].legs.length && routes[0].legs.some((l, k) => walkLen(k) <= l.distance)) {
     const { out, bear } = alongWalk(walk, pts, routes[0].legs.flatMap(l => l.steps.flatMap(s => s.geometry.coordinates)),
@@ -9268,7 +9336,7 @@ async function osrmRoutes(pts, alternates = 0) {
     if (out.length > pts.length) {
       // Hooguit 5 vragen aan OSRM, één per seconde (de eerste meteen: de vorige vraag ging naar een andere dienst)
       const budget = { left: ALONG_TRIES, used: 0 }, line = { shape: walk.shape, cum: walk.cum };
-      const r = await alongAsk(out, bear, ends, line, budget);
+      const r = await alongAsk(out, bear, ends, line, budget, routes[0].legs.map(l => pushOf(l) + ALONG_PUSH));
       if (r && r.legs.length === routes[0].legs.length) along = r.legs;
       else {
         // Eén punt waar OSRM niet kan komen ("Impossible route": een stoep, een pad tegen de richting in) liet de
@@ -9276,7 +9344,8 @@ async function osrmRoutes(pts, alternates = 0) {
         // Dan per etappe, zodat een slechte etappe de andere niet meeneemt.
         for (let k = 0; k < ends.length - 1 && budget.left > 0; k++) {
           if (ends[k + 1] - ends[k] < 2) continue;
-          const seg = out.slice(ends[k], ends[k + 1] + 1), x = await alongAsk(seg, bear.slice(ends[k], ends[k + 1] + 1), [0, seg.length - 1], line, budget);
+          const seg = out.slice(ends[k], ends[k + 1] + 1), x = await alongAsk(seg, bear.slice(ends[k], ends[k + 1] + 1), [0, seg.length - 1], line, budget,
+            [pushOf(routes[0].legs[k]) + ALONG_PUSH]);
           along[k] = x && x.legs[0];
         }
       }
@@ -9284,10 +9353,10 @@ async function osrmRoutes(pts, alternates = 0) {
     // Per etappe kiezen (met tussenstops: door het park naar de eerste stop, ook als een latere etappe langs de
     // looproute slechter is). Niet als je moet keren, of veel meer met de fiets aan de hand moet (een voetpad
     // zonder fietsen, de stoep tegen de richting in); paden waar fietsen mag tellen korter (zie ALONG_GREEN).
-    const push = l => l.steps.reduce((u, s) => u + (s.mode === 'pushing bike' ? s.distance : 0), 0);
+    const push = pushOf;
     const eff = l => l.distance - ALONG_GREEN * (l.shared || 0);
     const better = (x, y, k) => !!x && !x.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart')
-      && push(x) <= push(y) + ALONG_PUSH && x.distance <= walkLen(k) * ALONG_MORE
+      && push(x) <= push(y) + ALONG_PUSH + Math.max(0, y.distance - x.distance) / 3 && x.distance <= walkLen(k) * ALONG_MORE
       && eff(x) < eff(y) - 5 && x.duration <= y.duration * ALONG_SLOWER;
     const legs = routes[0].legs.map((y, k) => (better(along[k], y, k) ? along[k] : y));
     if (legs.some((l, k) => l !== routes[0].legs[k]))
@@ -9926,6 +9995,26 @@ function turnSum(shape, cum, a, b) {
 }
 const WALK_SOFT = 35;
 function tidyTurns(maneuvers, shape, cum, bike = false) {
+  // "Keer om" midden in de route terwijl je netto gewoon doorrijdt: de routedienst gaat een fietspad langs een brede
+  // weg op, keert na 11 m en steekt dan over (Zeeburgerdijk, 18 dec: "keer om" terwijl je rechtdoor moest). Alle
+  // afslagen op die plek samen (binnen 45 m), van 30 m ervoor tot 30 m erna gemeten: nauwelijks een andere kant op
+  // is niks (bij een grote weg hoor je "rechtdoor", zie walkCrossings), anders de afslag die het netto is. Echt keren
+  // (netto 150 graden of meer) blijft keren.
+  const norm = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+  for (const m of maneuvers) {
+    if (m.quiet || (m.type !== 12 && m.type !== 13)) continue;
+    const at = cum[m.begin_shape_index];
+    if (at < 5 || at > cum[cum.length - 1] - 5) continue;
+    const group = maneuvers.filter(o => !o.quiet && !SKIP_TYPES.has(o.type) && !(o.type >= 4 && o.type <= 6) && o.type !== 26
+      && Math.abs(cum[o.begin_shape_index] - at) < JOG_BIKE).sort((a, b) => a.begin_shape_index - b.begin_shape_index);
+    const x = cum[group[0].begin_shape_index], y = cum[group.at(-1).begin_shape_index];
+    const net = norm(bearing(shapeAt(shape, cum, y + 5), shapeAt(shape, cum, y + 30)) - bearing(shapeAt(shape, cum, x - 30), shapeAt(shape, cum, x - 5)));
+    if (Math.abs(net) >= 150) continue;
+    if (Math.abs(net) < SILLY_MAX) { group.forEach(o => { o.quiet = true; o.jog = true; }); continue; }
+    const big = Math.abs(net), right = net > 0;
+    group[0].type = big < KEEP_MAX ? (right ? 23 : 24) : big > 120 ? (right ? 11 : 14) : (right ? 10 : 15);
+    group.slice(1).forEach(o => { o.quiet = true; });
+  }
   // Het meeste van twee metingen: over 30 m (een ruime bocht) en over 12 m (een scherpe hoek)
   const turnOf = at => {
     const a = bendSigned(shape, cum, at, 30, 30), b = bendSigned(shape, cum, at, 12, 12);
@@ -11055,7 +11144,7 @@ function voicePlay(keys, queue = false) {
   }
   if (last) { vtestSaid(keys); voiceCheck(keys); }
   if (last && keys.includes('rechtdoor')) { voice.straightNav = state.nav; voice.straightAt = state.nav ? state.nav.along : 0; }
-  if (last) { voice.endAt = t; if (msg) voice.msgEnd = t; if (state.nav) { voice.spokeNav = state.nav; voice.spokeAt = state.nav.along; } }
+  if (last) { voice.endAt = t; voice.spokeT = Date.now(); if (msg) voice.msgEnd = t; if (state.nav) { voice.spokeNav = state.nav; voice.spokeAt = state.nav.along; } }
   if (last) last.onended = () => {
     if (voice.playing.at(-1) !== last) return;
     voice.playing = [];
@@ -11491,6 +11580,25 @@ function straightVoice(n, d, turns, turnAt, next) {
   voicePlay(keys);
   return true;
 }
+// Fiets: lang niks horen is onzeker ("ik wil horen: ga rechtdoor, dit duurt nu te lang", 18 dec; ook al gevraagd op 13
+// dec). Na 200 m en 25 seconden zonder iets te horen, en de volgende aanwijzing is nog ver (200 m, hard fietsen 30
+// seconden; anders komt die aankondiging zo): "rechtdoor" vlak voor het volgende kruispunt waar je ook een andere kant
+// op kunt (een zijweg links of rechts). Komt er geen kruispunt, dan na 300 m stilte gewoon "rechtdoor". Daarna telt
+// het opnieuw, dus op een lang stuk regelmatig. Komt er zo een grote kruising of brug (die zegt zelf "rechtdoor"),
+// dan wachten we daarop.
+const CALM_BIKE = 200, CALM_SEC = 25, CALM_FAR = 200, CALM_ANY = 300, CALM_XING = 150;
+function bikeCalm(n, d) {
+  const along = n.along, last = Math.max(voice.spokeNav === n ? voice.spokeAt : 0, n.confirmAt || 0);
+  if (d < Math.max(CALM_FAR, navV(1.4) * 30) || along - last < CALM_BIKE || Date.now() - (voice.spokeT || 0) < CALM_SEC * 1000) return;
+  if ((n.xing || []).some(x => x > along && x - along < CALM_XING && !(n.xSaid && n.xSaid.has(x)))) return;
+  const v = navV(1.4), lead = Math.min(90, Math.max(40, v * 9)), norm = h => { while (h > 180) h -= 360; while (h < -180) h += 360; return h; };
+  // Een kruispunt met een zijweg die echt opzij gaat (45 tot 135 graden), niet te dicht bij de volgende afslag
+  const j = (n.nodes || []).find(o => o.at > along + 3 && o.at <= along + lead && o.at < along + d - 60
+    && o.alts.some(h => Math.abs(norm(h - o.inH)) >= 45 && Math.abs(norm(h - o.inH)) <= 135));
+  if (!j && along - last < CALM_ANY) return;
+  n.confirmAt = along;
+  voicePlay(['rechtdoor']);
+}
 // De volgende aanwijzing die de stem kan zeggen
 const voiceNext = n => n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && !m.quiet && !GO_ON.has(m.type) && n.cum[m.begin_shape_index] > n.along + 1);
 function walkVoice(n, next, d) {
@@ -11511,7 +11619,9 @@ function walkVoice(n, next, d) {
       && along - turnAt(z) >= 12 && along - turnAt(z) < 45 && !(voice.spokeNav === n && voice.spokeAt > turnAt(z) - 5)) {
       voice.said.set(z, 4);
       voicePlay(['rechtdoor']);
+      return;
     }
+    bikeCalm(n, d);
     return;
   }
   if (n.mode !== 'pedestrian') return;
@@ -12204,6 +12314,52 @@ function pointAlong(n, s) {
   const f = seg ? Math.min(1, Math.max(0, (s - n.cum[i]) / seg)) : 0;
   return { pt: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], heading: bearing(a, b) };
 }
+
+// ---------- Stem testen zonder te fietsen: de route afspelen ----------
+// Met "Stem testen" aan staat in het overzicht een afspeelknop: de route wordt live gereden, twee keer zo snel, met de
+// stem erbij (18 dec: "dan hoef ik niet steeds op de fiets te stappen"). Elke halve seconde een stap van een hele
+// seconde: de app denkt dat je 18 km/u fietst (lopen 5, auto 50), alleen de klok gaat twee keer zo snel. De echte GPS
+// telt dan niet mee. Stoppen met de knop van de route; na aankomst weer de echte positie.
+const sim = { on: false, timer: 0, nav: null, along: 0, end: 0 };
+function simFix(n, along, v) {
+  const { pt, heading } = pointAlong(n, along);
+  onFix({ lat: pt[1], lon: pt[0], speed: v, heading: v ? heading : null, acc: 5, t: Date.now() });
+}
+function simStop() {
+  clearInterval(sim.timer);
+  sim.on = false;
+  sim.nav = null;
+  window.simNoDim = false;
+  $('demo-badge').hidden = !DEMO;
+}
+function simPlay() {
+  if (!previewNav) return;
+  const n0 = previewNav, v = (n0.mode === 'bicycle' ? 18 : n0.mode === 'pedestrian' ? 5 : 50) / 3.6;
+  sim.on = true;
+  window.simNoDim = true;
+  $('demo-badge').textContent = 'AFSPELEN 2×';
+  $('demo-badge').hidden = false;
+  // Eerst op het begin van de route staan, dan gewoon starten zoals met de groene knop
+  simFix(n0, 0, 0);
+  confirmPreview();
+  sim.nav = null;
+  sim.end = 0;
+  clearInterval(sim.timer);
+  sim.timer = setInterval(() => {
+    const n = state.nav;
+    if (!n || !sim.on) { simStop(); return; }
+    // Een nieuwe route (herberekend): verder vanaf waar je op die route bent
+    if (n !== sim.nav) { sim.nav = n; sim.along = n.along || 0; }
+    if (sim.along >= n.total - 1) {
+      simFix(n, n.total, 0);
+      if (++sim.end > 8) simStop();
+      return;
+    }
+    sim.along = Math.min(n.total, sim.along + v);
+    simFix(n, sim.along, v);
+  }, 500);
+}
+$('qplay').addEventListener('click', e => { e.stopPropagation(); simPlay(); });
 
 function startDemo() {
   $('demo-badge').hidden = false;
