@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '473';
+const VERSION = '474';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5018,7 +5018,7 @@ function drawAltTags() {
       leaf = d >= 0 ? `<span class="ecopct">${t}%</span><i class="ti ti-leaf" aria-label="${t}% zuiniger dan de snelste"></i>`
         : `<span class="ecopct worse">−${t}%</span><i class="ti ti-leaf worse" aria-label="${t}% minder zuinig dan de snelste"></i>`;
     }
-    // Fiets: een vogeltje bij de mooie route (zie mooiRoute)
+    // Fiets en lopen: een vogeltje bij de mooie route (zie mooiRoute)
     if (r.mooi) leaf = iconHtml('mi-bird').replace('aria-hidden="true"', 'aria-label="Mooie route" role="img"');
     el.innerHTML = leaf + fmtDuration(r.time + jamSec(jamsOf(r), 0, Infinity));
     el.addEventListener('click', e => { e.stopPropagation(); selectAlt(i); });
@@ -5286,7 +5286,7 @@ async function computePreview(note) {
     savedPick = null;
   }
   noRoute('Route berekenen…', true);
-  // Fiets: de lijn van de mooie route meteen vragen, tegelijk met de gewone routes; die tonen we niet later
+  // Fiets en lopen: de lijn van de mooie route meteen vragen, tegelijk met de gewone routes; die tonen we niet later
   // dan nodig, de mooie route komt erbij als hij klaar is (zie laterMooi)
   const line = navigator.onLine && mooiOk(pts) ? mooiLine(pts).catch(() => null) : null;
   if (line) mooiBusy('zoek');
@@ -5322,7 +5322,7 @@ function mooiBusy(s) {
   const el = $('pmooi');
   el.hidden = !s;
   el.classList.toggle('busy', s === 'zoek');
-  if (s) el.innerHTML = iconHtml('mi-bird') + `<span>${{ zoek: 'Mooie route zoeken…', niks: 'Geen mooiere route gevonden', ver: 'Alleen tot 60 km' }[s]}</span>`;
+  if (s) el.innerHTML = iconHtml('mi-bird') + `<span>${{ zoek: 'Mooie route zoeken…', niks: 'Geen mooiere route gevonden', ver: travelMode === 'pedestrian' ? 'Alleen tot 20 km' : 'Alleen tot 60 km' }[s]}</span>`;
   if (s && s !== 'zoek') mooiBusyT = setTimeout(() => { el.hidden = true; }, 4000);
 }
 // De mooie route erbij zodra hij klaar is, zolang je nog naar dezelfde routes kijkt (niet na Start of
@@ -9384,32 +9384,35 @@ async function osrmNavs(routes, legStops) {
     return n;
   });
 }
-// De mooie route (fiets): groen, langs het water, rustig, weinig verkeerslichten. BRouter (brouter.de) rekent
-// hem uit met ons eigen profiel (mooi.brf: dat sturen we één keer naar BRouter en krijgen er een naam voor
-// terug). Rijden doen we met OSRM, net als langs de looproute: tussenpunten waar de lijn van BRouter van de
-// snelste route afwijkt. Zo komen de afslagen en de stem op dezelfde manier als altijd. Alleen tussen gewone
-// stops, tot 60 km in rechte lijn; hooguit 20% langer dan de snelste, bij een tocht van meer dan 25 km 30%. Gaat een route al dezelfde weg: zie twinOf.
+// De mooie route (fiets en lopen): groen, langs het water, rustig, weinig verkeerslichten. BRouter (brouter.de)
+// rekent hem uit met ons eigen profiel (mooi.brf voor de fiets, mooi-lopen.brf te voet: dat sturen we één keer
+// naar BRouter en krijgen er een naam voor terug). Rijden doen we met OSRM, net als langs de looproute:
+// tussenpunten waar de lijn van BRouter van de snelste route afwijkt. Lopen: de lijn zelf, door de routedienst op
+// de kaart gelegd (zie walkTrace). Zo komen de afslagen en de stem op dezelfde manier als altijd. Alleen tussen
+// gewone stops, fiets tot 60 km in rechte lijn, lopen tot 20 km; hooguit 20% langer dan de snelste, bij een tocht
+// van meer dan 25 km 30%. Gaat een route al dezelfde weg: zie twinOf.
 // Lukt BRouter niet (druk, geen verbinding), dan is er gewoon geen mooie route.
-const BROUTER = 'https://brouter.de/brouter', MOOI_FAR = 60000, MOOI_TOUR = 25000, MOOI_SAME = 0.7;
-let mooiProfile = null;
-function mooiId(fresh) {
-  if (!mooiProfile || fresh) {
-    mooiProfile = fetch('mooi.brf?v=' + VERSION).then(r => r.text())
+const BROUTER = 'https://brouter.de/brouter', MOOI_FAR = 60000, MOOI_FAR_WALK = 20000, MOOI_TOUR = 25000, MOOI_SAME = 0.7;
+const MOOI_BRF = { bicycle: 'mooi.brf', pedestrian: 'mooi-lopen.brf' }, mooiProfile = {};
+function mooiId(fresh, mode) {
+  if (!mooiProfile[mode] || fresh) {
+    const p = mooiProfile[mode] = fetch(MOOI_BRF[mode] + '?v=' + VERSION).then(r => r.text())
       .then(t => fetch(`${BROUTER}/profile`, { method: 'POST', body: t })).then(r => r.json())
       .then(j => j.profileid || Promise.reject(new Error(j.error || 'profiel')));
-    mooiProfile.catch(() => { mooiProfile = null; });
+    p.catch(() => { if (mooiProfile[mode] === p) mooiProfile[mode] = null; });
   }
-  return mooiProfile;
+  return mooiProfile[mode];
 }
 const crowDist = pts => pts.slice(1).reduce((t, p, i) => t + dist(ll(pts[i]), ll(p)), 0);
 const mooiMore = pts => (crowDist(pts) > MOOI_TOUR ? 1.3 : 1.2);
-const mooiFit = pts => travelMode === 'bicycle' && !pts.some(p => p.through || p.via);
-const mooiOk = pts => mooiFit(pts) && crowDist(pts) <= MOOI_FAR; // 60 km: staat ook in de melding in mooiBusy
+const mooiFit = (pts, mode = travelMode) => !!MOOI_BRF[mode] && !pts.some(p => p.through || p.via);
+// 60 en 20 km: staat ook in de melding in mooiBusy
+const mooiOk = (pts, mode = travelMode) => mooiFit(pts, mode) && crowDist(pts) <= (mode === 'pedestrian' ? MOOI_FAR_WALK : MOOI_FAR);
 // De lijn van BRouter. Lukt het niet (de server is soms bezet, of kent het profiel niet meer): na 2 seconden
 // nog een keer, en na 4 seconden de laatste keer, met het profiel opnieuw gestuurd
-function mooiLine(pts) {
+function mooiLine(pts, mode = travelMode) {
   const ask = async fresh => {
-    const id = await mooiId(fresh);
+    const id = await mooiId(fresh, mode);
     const lonlats = pts.map(p => `${(+p.lon).toFixed(6)},${(+p.lat).toFixed(6)}`).join('|');
     const r = await fetch(`${BROUTER}?lonlats=${lonlats}&profile=${id}&alternativeidx=0&format=geojson`,
       { signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined });
@@ -9497,7 +9500,7 @@ async function osrmFit(out, bear, pts, line) {
   }
   return best;
 }
-async function mooiRoute(pts, line, all) {
+async function mooiRoute(pts, line, all, mode = travelMode) {
   const shape = await line;
   const fast = all.reduce((a, b) => (b.time < a.time ? b : a), all[0]);
   if (!shape || shape.length < 2 || !fast) return [];
@@ -9505,6 +9508,14 @@ async function mooiRoute(pts, line, all) {
   for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
   const same = twinOf({ shape, cum, total: cum.at(-1) }, all);
   if (same) { same.mooi = true; return []; }
+  if (mode === 'pedestrian') {
+    const n = await walkTrace(shape, pts);
+    if (!n || n.total > fast.total * mooiMore(pts)) return [];
+    const twin = twinOf(n, all);
+    if (twin) { twin.mooi = true; return []; }
+    n.mooi = true;
+    return [n];
+  }
   // Hooguit zo'n 100 tussenpunten (bij een lange tocht dus verder uit elkaar), dan blijft de vraag aan OSRM klein.
   // Etappes: tot het punt van de lijn het dichtst bij elke tussenstop
   const legs = [];
@@ -9530,6 +9541,28 @@ async function mooiRoute(pts, line, all) {
   if (twin) { twin.mooi = true; return []; }
   n.mooi = true;
   return [n];
+}
+// De mooie wandelroute: de lijn van BRouter, door de routedienst op de kaart gelegd (trace_route). Dan krijgt hij
+// afslagen zoals elke looproute. Bij elke tussenstop een nieuwe etappe, op het punt van de lijn het dichtst bij de
+// stop. Komen er niet zoveel etappes uit als er stops zijn: geen mooie route.
+async function walkTrace(shape, pts) {
+  const cut = new Set([0, shape.length - 1]);
+  let j = 0;
+  for (const p of pts.slice(1, -1)) {
+    let bd = Infinity, bi = j;
+    for (let i = j; i < shape.length; i++) { const d = dist(shape[i], ll(p)); if (d < bd) { bd = d; bi = i; } }
+    cut.add(j = bi);
+  }
+  const body = {
+    shape: shape.map(([lon, lat], i) => ({ lon, lat, ...(cut.has(i) && { type: 'break' }) })),
+    costing: 'pedestrian', shape_match: 'map_snap',
+    costing_options: { pedestrian: { ferry_cost: 0, ...OPEN_GATES } },
+    language: VALHALLA_LANG, directions_options: { units: 'kilometers', language: VALHALLA_LANG },
+  };
+  const r = await fetch(`${VALHALLA}/trace_route`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined }).then(x => x.json());
+  if (!r.trip || r.trip.legs.length !== pts.length - 1) return null;
+  return navFromTrip(r.trip, 'pedestrian', pts.slice(1));
 }
 
 // De loopstukken als afstanden langs de route; korter dan 10 m (een stoeprand, een stukje plein) telt niet
@@ -10367,10 +10400,10 @@ async function reroute() {
       // tegelijk een nieuwe mooie route vanaf hier vragen (zie mooiRoute). Die neemt het over als hij binnen
       // 15 seconden komt en je nog op deze route rijdt (zie swapMooi); de volgende keer weer mooi
       const plain = [hereNow(), ...n.legStops.slice(n.legIdx)];
-      const line = mooiOk(plain) ? mooiLine(plain).catch(() => null) : null;
-      const all = await fetchRoutes(pts, 0, 'bicycle');
+      const line = mooiOk(plain, n.mode) ? mooiLine(plain, n.mode).catch(() => null) : null;
+      const all = await fetchRoutes(pts, 0, n.mode, n.mode === 'bicycle' ? null : n.opts);
       [nav] = all;
-      if (line) later = mooiRoute(plain, line, all).catch(() => []);
+      if (line) later = mooiRoute(plain, line, all, n.mode).catch(() => []);
     } else [nav] = await fetchRoutes(pts, 0, n.mode, n.mode === 'bicycle' ? null : n.opts);
     if (state.nav !== n) return;
     if (ahead.length) withVia(nav, ahead);
