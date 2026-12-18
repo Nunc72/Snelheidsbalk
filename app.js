@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '469';
+const VERSION = '470';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11290,17 +11290,27 @@ async function walkCrossings(n) {
   }
   // Schuin over zo'n weg (even rechts, dan links: zie jogAcross) of de bocht hierboven: daar altijd "rechtdoor"
   n.xMust = new Set(walk ? [] : n.xing.filter(x => n.maneuvers.some(m => m.quiet && (m.jog || m.guide) && Math.abs(n.cum[m.begin_shape_index] - x) < 35)));
+  // De weg buigt maar je gaat "rechtdoor" (zie junctionTurns): daar ook altijd zeggen
+  for (const p of n.xRoad || []) {
+    let x = n.xing.find(w => Math.abs(w - p) <= 30);
+    if (x == null) { n.xing.push(x = p); n.xing.sort((a, b) => a - b); }
+    n.xMust.add(x);
+  }
 }
-// Fiets: met de kruispunten van de routedienst (welke wegen er nog meer zijn, en welke kant op) nagaan of een
-// "houd aan" of "afslaan" klopt. Alles gemeten tegen de richting waarin je aankomt (25 tot 5 m ervoor):
-// - je volgt gewoon de weg (je draait minder dan 38 graden, en elke andere weg draait 20 graden meer): niks zeggen.
-//   Een kruising met zijstraten waar de weg een beetje buigt.
-// - een andere weg gaat rechtdoor: tot 55 graden "houd rechts aan", daarboven "rechtsaf";
-// - niemand gaat rechtdoor (de weg houdt op, een T-splitsing): een Y (een andere weg schuin de andere kant op) is
-//   "houd aan" tot 60 graden; anders is het vanaf 38 graden gewoon "rechtsaf", ook als de lijn de hoek ruim afrondt.
-// Geen kruispunt in de buurt (een bocht in de enige weg): zoals het was, elke duidelijke bocht krijgt een aanwijzing.
+// Fiets: met de kruispunten van de routedienst (welke wegen er nog meer zijn, en welke kant op) bepalen wat je hoort.
+// "Houd aan" alleen in een ruime bocht zonder zijweg erin (ter bevestiging), of bij een duidelijke Y- of 3-splitsing.
+// Verder nooit. Een weg die schuin terug gaat telt niet mee.
+// - je volgt gewoon de weg (op elk kruispunt is de route de rechtste weg, elke andere weg draait 20 graden meer) en
+//   je draait minder dan 38 graden: niks zeggen;
+// - zo de weg volgen terwijl die flink buigt (tot 60 graden: "je gaat toch nagenoeg rechtdoor"): "rechtdoor" bij het kruispunt. "Houd rechts aan" of "rechtsaf" stuurt
+//   je de scherpe zijweg in (Plantage Parklaan, waar de weg bij het water rechts buigt en Hortusplantsoen scherper
+//   rechts gaat);
+// - een Y (de andere weg schuin de andere kant op) of een 3-splitsing waar je de buitenste neemt: "houd aan";
+// - anders afslaan.
+// Een bocht in de enige weg (geen zijweg tijdens de bocht): zoals het was, elke duidelijke bocht krijgt een aanwijzing.
 // Zigzags, schuine oversteken en de afslag na een stop hebben hun eigen regels.
-const ZIG_SMALL = 18, JN_BEFORE = 25, JN_AFTER = 12, JN_FOLLOW = 38, JN_MARGIN = 20, JN_STRAIGHT = 30, JN_Y = 90, JN_YKEEP = 60, JN_T = 38;
+const ZIG_SMALL = 18, JN_BEFORE = 25, JN_AFTER = 12, JN_FOLLOW = 38, JN_MARGIN = 20, JN_STRAIGHT = 30, JN_BACK = 140, JN_ROAD = 60,
+  JN_Y = 60, JN_FORK = 75, JN_YMIN = 15;
 function junctionTurns(n) {
   if (!n.nodes || !n.nodes.length) return;
   const { shape, cum } = n, norm = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
@@ -11320,25 +11330,71 @@ function junctionTurns(n) {
     a.zig = b.zig = false;
     i++;
   }
+  // Waar een uitgesmeerde bocht (een bocht in de weg, guideBends) echt draait: van de eerste 8 graden tot 8 graden
+  // voor het eind. Een kruising net voor de bocht hoort er niet bij ("houd rechts aan, daarna linksaf" na een kruising)
+  const span = a => {
+    const all = Math.abs(turnSum(shape, cum, a - 45, a + 45));
+    if (all < 20) return [a - JN_BEFORE, a + JN_AFTER, a - JN_BEFORE];
+    let s0 = null, s8 = null, s1 = a + 45;
+    for (let x = a - 40; x <= a + 45; x += 5) {
+      const t = Math.abs(turnSum(shape, cum, a - 45, x));
+      if (s8 == null && t >= 8) s8 = x - 5;
+      if (s0 == null && t >= Math.max(8, all / 4)) s0 = x - 5;
+      if (t >= all - 8) { s1 = x; break; }
+    }
+    // Kruisingen vanaf een kwart van de bocht; de bocht zelf gemeten vanaf de eerste 8 graden
+    return [s0 == null ? a - JN_BEFORE : s0, s1, s8 == null ? a - JN_BEFORE : s8];
+  };
+  n.xRoad = [];
   for (const m of n.maneuvers) {
     if (m.quiet || m.zig || m.jog || m.afterStop || ![9, 10, 15, 16, 23, 24].includes(m.type)) continue;
     const a = cum[m.begin_shape_index];
-    if (a < JN_BEFORE + 20 || a > n.total - 20) continue;
-    const js = n.nodes.filter(j => j.at >= a - JN_BEFORE && j.at <= a + JN_AFTER);
+    if (a < JN_BEFORE + 45 || a > n.total - 20) continue;
+    // Een bocht in de weg (guideBends), over 45 m ervoor en erna. Hoort de draai eigenlijk bij een afslag van de
+    // routedienst vlakbij (een stop, een hoek), dan zoals een afslag op één kruispunt
+    const t25 = turnSum(shape, cum, a - JN_BEFORE, a + 20), osrm = n.maneuvers.some(o => o !== m && o.was != null && BIKE_TURN.has(o.was) && Math.abs(cum[o.begin_shape_index] - a) < 45);
+    const bend = !!(m.guide || m.curve) && (Math.abs(t25) >= 20 || (Math.abs(turnSum(shape, cum, a - 45, a + 45)) >= 20 && !osrm));
+    const [lo, hi, from] = bend ? span(a) : [a - JN_BEFORE, a + JN_AFTER], pad = bend ? 8 : 0, side = TURN_SIDE(m);
+    // Per kruispunt: hoe de route daar zelf draait en welke andere wegen er zijn. Een weg die schuin terug gaat neemt
+    // niemand; een kruispunt waar de route flink de andere kant op gaat hoort bij een andere afslag
+    const js = n.nodes.filter(j => j.at >= lo - pad && j.at <= hi + pad).map(j => {
+      const hs = j.alts.filter(h => Math.abs(norm(h - j.inH)) <= JN_BACK);
+      return { at: j.at, rl: norm(j.outH - j.inH), hs, loc: hs.map(h => norm(h - j.inH)) };
+    }).filter(j => j.hs.length && !(Math.sign(j.rl) === -side && Math.abs(j.rl) >= 30));
     if (!js.length) continue;
-    const h0 = bearing(shapeAt(shape, cum, a - JN_BEFORE - 20), shapeAt(shape, cum, a - JN_BEFORE));
-    const r = turnSum(shape, cum, a - JN_BEFORE, a + 20);
-    const alts = js.flatMap(j => j.alts.map(h => norm(h - h0)));
-    // Een echte afslag van de routedienst maken we alleen stil als je nauwelijks draait
-    const ours = !m.guide && !m.curve && [10, 15].includes(m.was != null ? m.was : m.type);
-    if (Math.abs(r) < JN_FOLLOW && alts.every(x => Math.abs(x) >= Math.abs(r) + JN_MARGIN) && (!ours || Math.abs(r) < 30)) { m.quiet = true; m.road = true; continue; }
-    // Verder alleen van "houd aan" een afslag maken. Een afslag blijft een afslag: dat heeft tidyTurns al over een
-    // ruimer stuk gemeten (twee bochten van 45 graden vlak na elkaar, de Weteringschans op, is samen gewoon linksaf)
-    if (m.type !== 23 && m.type !== 24) continue;
-    if (Math.abs(r) < 20 || Math.abs(r) > 180 || (r > 0) !== (TURN_SIDE(m) > 0)) continue;
-    if (alts.some(x => Math.abs(x) <= JN_STRAIGHT)) { if (Math.abs(r) >= KEEP_MAX) m.type = r > 0 ? 10 : 15; continue; }
-    const y = alts.some(x => Math.sign(x) !== Math.sign(r) && Math.abs(x) < JN_Y);
-    if (!(y && Math.abs(r) < JN_YKEEP) && Math.abs(r) >= JN_T) m.type = r > 0 ? 10 : 15;
+    // Hoeveel de route draait: de hele bocht, en minstens wat hij rond dit punt draait (buigt hij daarna terug)
+    const whole = bend ? turnSum(shape, cum, from - 5, hi + 10) : t25, r = Math.abs(whole) >= Math.abs(t25) ? whole : t25, R = Math.abs(r);
+    // Een afslag op één kruispunt: alles tegen de richting waarin je aankomt (25 tot 45 m ervoor; een afgeronde hoek
+    // telt dan helemaal mee). Een uitgesmeerde bocht met kruisingen erin: per kruispunt, tegen de weg daar
+    const h0 = dir(a - JN_BEFORE - 20, a - JN_BEFORE), alts = js.flatMap(j => j.hs.map(h => norm(h - h0)));
+    // Een echte afslag van de routedienst maken we alleen stil of "rechtdoor" als het heel duidelijk is
+    const ours = !bend && [10, 15].includes(m.was != null ? m.was : m.type), keep = [9, 16, 23, 24].includes(m.type);
+    // De kruispunten waar een andere weg rechter is dan de route: daar moet je echt kiezen
+    const pick = mg => (bend ? js.filter(j => j.loc.some(x => Math.abs(x) < Math.abs(j.rl) + mg)) : alts.some(x => Math.abs(x) < R + mg) ? js : []);
+    if (!pick(JN_MARGIN).length && R < JN_FOLLOW && (!ours || R < 30)) { m.quiet = true; m.road = true; continue; }
+    if (R < 20 || R > 180 || Math.sign(r) !== side) continue;
+    const near = l => l.reduce((b, o) => (Math.abs(o.at - a) < Math.abs(b.at - a) ? o : b)), choice = pick(ours ? 40 : JN_MARGIN);
+    if (!choice.length) {
+      // Overal is de route de rechtste weg en de weg buigt flink (tot 60 graden): "rechtdoor" bij het kruispunt, niet
+      // "houd aan" of "linksaf" (dat stuurt je de zijweg in). Je volgt gewoon de weg. Meer dan 60 graden, of draait de
+      // route op een kruispunt zelf een echte hoek (45 graden): afslaan, geen "houd aan" met een zijweg in de bocht
+      if (R >= JN_FOLLOW && R < JN_ROAD && js.every(j => Math.abs(j.rl) < 45)) {
+        m.quiet = true;
+        m.road = true;
+        n.xRoad.push(near(js).at);
+      } else if (keep && R >= JN_FOLLOW) m.type = side > 0 ? 10 : 15;
+      continue;
+    }
+    // Waar je moet kiezen: een Y (de andere weg schuin de andere kant op) of een 3-splitsing waar je de buitenste
+    // neemt is "houd aan". Gaat de andere weg rechtdoor, dan alleen als jij er schuin (tot 45 graden) vanaf gaat.
+    // Gezien vanaf waar je aankomt tot 60 graden (allebei veel meer is een T: afslaan), en op het kruispunt zelf
+    // (waar een afgeronde hoek al deels gedraaid is) tot 75. Anders afslaan
+    const y = (t, xs, max) => t >= JN_YMIN && t <= max && xs.length <= 2 && xs.every(x => Math.abs(x) <= max) && !xs.some(x => Math.sign(x) === side && Math.abs(x) > t)
+      && xs.some(x => (Math.sign(x) !== side && Math.abs(x) >= JN_YMIN) || (Math.abs(x) < JN_YMIN && t <= 45));
+    const j = near(choice), here = Math.sign(j.rl) === side && y(Math.abs(j.rl), j.loc, JN_FORK);
+    const fork = bend ? here : y(R, alts.filter(x => Math.abs(x) <= JN_BACK), JN_Y) && (Math.abs(j.rl) < JN_YMIN || here);
+    if (fork) m.type = side > 0 ? 23 : 24;
+    else if (keep) m.type = side > 0 ? 10 : 15;
   }
 }
 // "Rechtdoor" vlak voor een kruising, brug of plein; true als er iets gezegd is
