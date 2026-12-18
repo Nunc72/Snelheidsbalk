@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '471';
+const VERSION = '472';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2332,6 +2332,10 @@ async function openSaved(r) {
   savedPick = nav && { nav, sig: sigOf(list, r.mode), trail: !!r.trail };
   setTravelMode(r.mode);
   stops = list;
+  // Een hele route geladen: terug (grijze pijl) is weer het lege beginscherm, niet een punt van de route als
+  // gezochte plek met Vanaf en Route eronder
+  plan.backHome = true;
+  plan.from = null;
   showOverview();
 }
 
@@ -2550,6 +2554,9 @@ function chooseRecent(d) {
     stops = list.map(place);
     if (d.mode) setTravelMode(d.mode);
     savedPick = null;
+    // Een hele route (zie openSaved): terug is het lege beginscherm
+    plan.backHome = true;
+    plan.from = null;
     showOverview();
     return;
   }
