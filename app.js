@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '480';
+const VERSION = '481';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11528,9 +11528,11 @@ function voiceNav(n, next, d, via) {
     // Komt vlak na die tweede afslag de bestemming, dan bij die afslag nog "daarna je bestemming" (niet al afgevinkt)
     const end = after && n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && !m.quiet && n.cum[m.begin_shape_index] > n.cum[after.begin_shape_index] + 1);
     const endSoon = end && end.type >= 4 && end.type <= 6 && n.cum[end.begin_shape_index] - n.cum[after.begin_shape_index] < Math.max(BIKE_FAR, v * 12);
-    // Na "houd rechts aan" ligt er tussen de twee nog een kruising waar je "rechtdoor" hoort: dan niet al meezeggen,
-    // anders sla je daar al af. Daar klinkt "rechtdoor, daarna rechtsaf"
-    const xIn = n.mode === 'bicycle' && bikeTurn && !real && after && gap >= 60 && (n.xing || []).some(x => x > n.cum[next.begin_shape_index] + 5 && x < n.cum[after.begin_shape_index] - 25);
+    // Na "houd rechts aan" ligt er tussen de twee nog een kruising waar je "rechtdoor" hoort, een eind na de bocht
+    // (40 m) en vóór de afslag: dan niet al meezeggen, anders sla je daar al af. Daar klinkt "rechtdoor, daarna
+    // rechtsaf". Een kruising meteen na de bocht hoort bij de bocht: dan wel "houd rechts aan, daarna linksaf" (16 en
+    // 19 dec, Mauritskade: "ik had echt verwacht: houd rechts aan, daarna linksaf")
+    const xIn = n.mode === 'bicycle' && bikeTurn && !real && after && gap >= 60 && (n.xing || []).some(x => x > n.cum[next.begin_shape_index] + 40 && x < n.cum[after.begin_shape_index] - 25);
     if (clip2 && !xIn && gap < (real ? Math.max(80, v * 12) : bikeTurn ? Math.max(130, v * 25) : Math.max(150, v * 10))) { keys.push('daarna', clip2); voice.said.set(after, bikeTurn && gap < 40 && !endSoon ? 3 : 2); }
     voicePlay(keys);
     return;
