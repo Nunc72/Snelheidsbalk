@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '479';
+const VERSION = '480';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3772,12 +3772,20 @@ async function search() {
       firstRecent = null;
       firstResult = top[0] || found[0];
     }
-    if (features.length + local.length + found.length + trains.length + exos.length > 1) ul.appendChild(resultsMapLink([...found, ...local.map(d => d.feature), ...exos, ...trains, ...features]));
+    // Toon op kaart: alles, ook de recente die erboven staan. Staan die er, dan bij hun kopje (bovenaan)
+    const all = [...found, ...local.map(d => d.feature), ...exos, ...trains, ...features];
+    const recHead = [...ul.children].find(li => li.classList.contains('sect') && li.textContent === 'Recent');
+    const fname = f => { const { title, sub } = describe(f.properties); return [title, sub].filter(Boolean).join(', '); };
+    const recShown = !recHead ? [] : recents.filter(d => !found.some(f => fname(f) === d.name));
+    let resHead = false;
+    if (recHead && recShown.length && all.length + recShown.length > 1) {
+      recHead.replaceWith(resultsMapLink(all, recShown, 'Recent'));
+    } else if (all.length > 1) { ul.appendChild(resultsMapLink(all)); resHead = true; }
     // Stations boven de andere resultaten; een plaats met precies de getypte naam blijft bovenaan,
     // daaronder de buitenlandse stad met die naam in onze taal (Bergen: eerst Bergen NH, dan Mons)
     const city = features[0] && isPlace(features[0]) ? [features.shift()] : [];
-    // Zonder kopje Resultaten (maar één resultaat) en wel recente erboven: toch een kopje
-    if (recents.length && !ul.querySelector('.sect.link') && (features.length + local.length + found.length + trains.length + exos.length + city.length)) ul.appendChild(sectHead('Resultaten'));
+    // Zonder kopje Resultaten (maar één resultaat, of Toon op kaart staat al bij Recent) en wel recente erboven: toch een kopje
+    if (recents.length && !resHead && (features.length + local.length + found.length + trains.length + exos.length + city.length)) ul.appendChild(sectHead('Resultaten'));
     for (const f of [...city, ...exos]) ul.appendChild(item(f));
     for (const d of local) ul.appendChild(publicItem(d));
     for (const f of nearFirst([...trains, ...features], q)) ul.appendChild(f.station ? iconItem(f, 'mi-station') : item(f));
@@ -3798,10 +3806,16 @@ function sectHead(text) {
   li.firstChild.textContent = text;
   return li;
 }
-// Toon op kaart: de gevonden plekken genummerd op de kaart; met de pin erop en ✓ kies je er een
-function resultsMapLink(features) {
+// Toon op kaart: de gevonden plekken genummerd op de kaart; met de pin erop en ✓ kies je er een. Ook de passende
+// recente plekken (19 dec: "die wil je ook zien"); dan staat de link al bij het kopje Recent, bovenaan
+function resultsMapLink(features, recents = [], label = 'Resultaten') {
   const at = ll(searchFocus());
-  const list = features.map(f => {
+  const mine = recents.filter(d => !stopsOf(d) && d.lat != null).map(d => {
+    const [title, ...sub] = (favLabel(d) ? [favLabel(d), d.name] : d.name.split(', '));
+    return { lat: d.lat, lon: d.lon, title, sub: sub.join(', '), name: d.name, d: dist(at, [d.lon, d.lat]),
+      icon: d.poi ? savedIcon(d.poi) : d.z ? 'ti-building-community' : isPoi(d) ? 'ti-building-store' : 'ti-map-pin' };
+  });
+  const list = mine.concat(features.map(f => {
     const { title, sub } = describe(f.properties);
     const [lon, lat] = f.geometry.coordinates;
     // Met het icoon van hun soort op de kaart; winkels en bedrijven openen met een tik hun kaartje
@@ -3809,11 +3823,12 @@ function resultsMapLink(features) {
     const icon = f.station || isStationF(f) ? 'mi-station' : f.airport || isAirportF(f) ? 'mi-plane' : poi ? poiIcon(f) : 'ti-map-pin';
     return { lat, lon, title, sub, name: [title, sub].filter(Boolean).join(', '), d: dist(at, [lon, lat]), icon,
       ...(poi && { card: true, named: true, kind: KIND_NL[f.properties.osm_value] || '', sub: f.properties.city || f.properties.town || f.properties.village || sub }) };
-  });
+  }));
   const head = document.createElement('li');
   head.className = 'sect link';
   head.setAttribute('role', 'button');
-  head.innerHTML = '<span class="st">Resultaten</span><span class="go">Toon op kaart<i class="ti ti-chevron-right" aria-hidden="true"></i></span>';
+  head.innerHTML = '<span class="st"></span><span class="go">Toon op kaart<i class="ti ti-chevron-right" aria-hidden="true"></i></span>';
+  head.firstChild.textContent = label;
   head.addEventListener('click', () => {
     $('q').blur();
     ms.nextStartPick = textFrom === 'start';
@@ -5385,8 +5400,11 @@ function confirmPreview() {
   previewNav = null;
   const fromHere = list[0].here;
   state.zones = list.flatMap(st => { const r = resolveStop(st), z = r && ZONES.get(zoneKey(r)); return z ? z.shape : []; });
-  saveRecent(fromHere && list.length === 2 ? place(list[1]) : routeEntry(list, travelMode));
-  rememberRoute(nav.legStops ? [resolveStop(list[0]), ...nav.legStops] : list.map(resolveStop), travelMode, nav);
+  // Afspelen (simPlay) onthoudt niets: geen recente bestemming en geen route met een gespeelde plek als begin
+  if (!sim.on) {
+    saveRecent(fromHere && list.length === 2 ? place(list[1]) : routeEntry(list, travelMode));
+    rememberRoute(nav.legStops ? [resolveStop(list[0]), ...nav.legStops] : list.map(resolveStop), travelMode, nav);
+  }
   setHomeStart(false);
   closeSearch();
   // Eigen vertrekpunt: de route alleen tonen (gestippeld), niet navigeren. Ben je al ergens op die route, dan wel live
@@ -12608,7 +12626,7 @@ function pointAlong(n, s) {
 // afslag, kruising of stop waar het over gaat (zie simHeard); daartussen vier keer (19 dec). De klok van de stem
 // loopt mee (navClock): "25 seconden niks gehoord" is dan ook 25 seconden fietsen. De echte GPS telt dan niet mee.
 // Stoppen met de knop van de route; na aankomst weer de echte positie.
-const sim = { on: false, timer: 0, nav: null, along: 0, end: 0, slowTo: 0, clock: 0, v: 0, x: 0 };
+const sim = { on: false, timer: 0, nav: null, along: 0, end: 0, slowTo: 0, clock: 0, v: 0, x: 0, real: null };
 function navClock() { return sim.on ? sim.clock : Date.now(); }
 // Een woord in een zin dat een actie is (een afslag, een stop), niet "over 100 meter", "daarna" of "rechtdoor"
 const SIM_ACT = /aanhouden$|af$|^rotonde|^bestemming$|^tussenstop|^veerpont|^afrit|^oprit|^invoegen$|^keer-om$/;
@@ -12632,8 +12650,10 @@ function simHeard(keys) {
 }
 function simFix(n, along, v) {
   const { pt, heading } = pointAlong(n, along);
-  onFix({ lat: pt[1], lon: pt[0], speed: v, heading: v ? heading : null, acc: 5, t: Date.now() });
+  onFix({ lat: pt[1], lon: pt[0], speed: v, heading: v ? heading : null, acc: 5, t: Date.now(), sim: true });
 }
+// Na afspelen sta je weer waar je echt bent: de gespeelde plek wordt niet je eigen positie (19 dec: "de tweede keer
+// start hij op de plek waar ik was gestopt, ook na opnieuw laden. Ik wil echt helemaal opnieuw beginnen")
 function simStop() {
   clearInterval(sim.timer);
   sim.on = false;
@@ -12642,6 +12662,12 @@ function simStop() {
   voice.spokeT = 0;
   window.simNoDim = false;
   $('demo-badge').hidden = !DEMO;
+  if (state.nav) stopRoute();
+  const real = sim.real;
+  sim.real = null;
+  if (real) onFix({ ...real, speed: 0, heading: null, t: Date.now() });
+  // En meteen een verse echte positie
+  if (gpsOn) startGps();
 }
 function simBadge(x) {
   if (sim.x === x) return;
@@ -12651,6 +12677,8 @@ function simBadge(x) {
 function simPlay() {
   if (!previewNav) return;
   const n0 = previewNav, v = (n0.mode === 'bicycle' ? 18 : n0.mode === 'pedestrian' ? 5 : 50) / 3.6;
+  // Waar je echt bent, voor na het afspelen
+  if (state.fix && !state.fix.sim) sim.real = state.fix;
   sim.on = true;
   sim.v = v;
   sim.clock = Date.now();
@@ -12677,7 +12705,8 @@ function simPlay() {
     sim.clock += x * 500;
     if (sim.along >= n.total - 1) {
       simFix(n, n.total, 0);
-      if (++sim.end > 8) simStop();
+      // Aangekomen: de app sluit de route zelf na 15 seconden (zie updateNav); dan stopt het afspelen
+      if (++sim.end > 40) simStop();
       return;
     }
     // Per halve seconde een seconde (2×) of twee seconden (4×) fietsen
