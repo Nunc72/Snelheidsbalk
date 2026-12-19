@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '476';
+const VERSION = '477';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11031,8 +11031,22 @@ function voiceWake() {
 // Bij het starten van een route (een tik van jezelf): een verse klankkast. iOS laat een oude na het scherm op
 // slot, een oproep of de app op de achtergrond soms op "running" staan terwijl er niks meer uit komt: de stem
 // deed het dan alleen bij de eerste route na het openen. De ingeladen zinnen blijven bruikbaar.
+// Los geluid (zie voiceLoose) alvast vrijgeven, binnen een tik: een geluidje dat met een tik begon, mag later ook
+// zonder tik spelen. Zo heeft de stem een reserve na het scherm op slot, zonder "Tik op het scherm" (19 dec). Eerst
+// alleen bij de duim; dan had je die reserve meestal niet.
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==';
+function voiceElReady() {
+  if (voice.el) return;
+  voice.el = new Audio();
+  voice.el.setAttribute('playsinline', '');
+  voice.el.src = SILENT_WAV;
+  // Muziek even zachter in plaats van stil (zie voiceDuck)
+  voiceDuck(true);
+  voice.el.play().catch(() => {}).finally(() => voiceDuck(false));
+}
 function voiceFresh() {
   if (!voice.on) return;
+  voiceElReady();
   voiceStop();
   try {
     if (voice.ac) voice.ac.close().catch(() => {});
@@ -11884,8 +11898,18 @@ document.addEventListener('touchend', e => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { voice.stale = true; return; }
   if (voice.on && voice.ac) voiceWake();
-  // Tijdens het navigeren: even laten weten dat je moet tikken om de stem terug te krijgen
-  if (voice.on && voice.stale && state.nav) toast('Tik op het scherm voor de stem', 4000);
+  // Tijdens het navigeren: kijken of de stem het nog doet, en anders wekken. Alleen als dat niet lukt en er ook geen
+  // los geluid klaarstaat (zie voiceElReady) vragen we om een tik. Eerst vroegen we dat altijd, ook als de stem het
+  // gewoon deed (19 dec: "Hij zegt weer 'tik op scherm voor de stem'"). Lukt de volgende zin toch niet, dan zegt
+  // voiceCheck het alsnog.
+  if (voice.on && voice.stale && state.nav && voice.ac) {
+    const ac = voice.ac;
+    setTimeout(async () => {
+      const mine = () => document.visibilityState === 'visible' && voice.ac === ac && voice.stale && !vtest.mic && !voice.playing.length;
+      if (!mine() || await voiceAlive(ac) || !mine() || await voiceRevive(ac)) return;
+      if (mine() && !voice.el) toast('Tik op het scherm voor de stem', 4000);
+    }, 500);
+  }
 });
 $('voicemenu').setAttribute('aria-checked', String(voice.on));
 syncVoicePick();
@@ -11978,12 +12002,7 @@ function vlisten(entry) {
   voiceStop();
   clearTimeout(duckT);
   // Los geluid alvast vrijgeven binnen deze tik (zie voiceLoose)
-  if (!voice.el) {
-    voice.el = new Audio();
-    voice.el.setAttribute('playsinline', '');
-    voice.el.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==';
-    voice.el.play().catch(() => {});
-  }
+  voiceElReady();
   let over = false, timer = 0, maxT = 0, rec = null, sr = null, stream = null, text = '', after = null;
   const chunks = [];
   const wait = ms => { clearTimeout(timer); timer = setTimeout(() => mic.stop(), ms); };
