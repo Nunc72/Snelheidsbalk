@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '481';
+const VERSION = '482';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11528,11 +11528,13 @@ function voiceNav(n, next, d, via) {
     // Komt vlak na die tweede afslag de bestemming, dan bij die afslag nog "daarna je bestemming" (niet al afgevinkt)
     const end = after && n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && !m.quiet && n.cum[m.begin_shape_index] > n.cum[after.begin_shape_index] + 1);
     const endSoon = end && end.type >= 4 && end.type <= 6 && n.cum[end.begin_shape_index] - n.cum[after.begin_shape_index] < Math.max(BIKE_FAR, v * 12);
-    // Na "houd rechts aan" ligt er tussen de twee nog een kruising waar je "rechtdoor" hoort, een eind na de bocht
+    // Na "houd rechts aan" ligt er tussen de twee nog een grote kruising waar je "rechtdoor" hoort, een eind na de bocht
     // (40 m) en vóór de afslag: dan niet al meezeggen, anders sla je daar al af. Daar klinkt "rechtdoor, daarna
     // rechtsaf". Een kruising meteen na de bocht hoort bij de bocht: dan wel "houd rechts aan, daarna linksaf" (16 en
     // 19 dec, Mauritskade: "ik had echt verwacht: houd rechts aan, daarna linksaf")
-    const xIn = n.mode === 'bicycle' && bikeTurn && !real && after && gap >= 60 && (n.xing || []).some(x => x > n.cum[next.begin_shape_index] + 40 && x < n.cum[after.begin_shape_index] - 25);
+    // Alleen een echte kruising telt, waar je ook kunt afslaan: niet een brug, plein of park in (19 dec: "bij de
+    // Wibautstraat is het alleen een brug over het water, toch geen kruising met een afslag?")
+    const xIn = n.mode === 'bicycle' && bikeTurn && !real && after && gap >= 60 && (n.xWide || []).some(x => x > n.cum[next.begin_shape_index] + 40 && x < n.cum[after.begin_shape_index] - 25);
     if (clip2 && !xIn && gap < (real ? Math.max(80, v * 12) : bikeTurn ? Math.max(130, v * 25) : Math.max(150, v * 10))) { keys.push('daarna', clip2); voice.said.set(after, bikeTurn && gap < 40 && !endSoon ? 3 : 2); }
     voicePlay(keys);
     return;
@@ -11581,6 +11583,8 @@ function voiceNav(n, next, d, via) {
 const BIKE_ALT = new Set(['road', 'living_street', 'cycleway', 'mountain_bike', 'track', 'path', 'alley', 'pedestrian']);
 const WALK_CONFIRM = 200, XING_MAIN = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']),
   XING_CLASSES = new Set([...XING_MAIN, 'unclassified', 'residential']), PARK_USES = new Set(['footway', 'pedestrian', 'path']);
+// Een hoekverschil tussen -180 en 180 graden
+const norm180 = d => ((d % 360) + 540) % 360 - 180;
 async function walkCrossings(n) {
   n.xing = [];
   // Alle kruispunten onderweg waar je (op de fiets) ook een andere kant op kunt, met de richtingen van die wegen
@@ -11633,7 +11637,14 @@ async function walkCrossings(n) {
           if (p != null && q != null) parks.push([p, q]);
         }
         const roads = ((e.end_node || {}).intersecting_edges || []).filter(x => x.use === 'road' && XING_CLASSES.has(x.road_class));
-        const main = roads.some(x => XING_MAIN.has(x.road_class));
+        // Fiets: even invoegen op een grote weg (een fietspad dat er schuin op uitkomt) of er schuin vanaf gaan is geen
+        // oversteek: die weg ligt dan in het verlengde van je route, achter je of recht voor je. Alleen als je daar zelf
+        // (bijna) rechtdoor gaat; voeg je met een flinke bocht in, dan blijft "rechtdoor" er een goede bevestiging
+        // (19 dec, Mauritskade: "dat is een minimale invoeging, alsjeblieft niet meetellen")
+        const next0 = edges[i + 1], bend0 = next0 && e.end_heading != null && next0.begin_heading != null ? Math.abs(norm180(next0.begin_heading - e.end_heading)) : 180;
+        const inLine = x => bend0 < 45 && x.begin_heading != null
+          && (Math.abs(norm180(x.begin_heading - next0.begin_heading - 180)) < 30 || Math.abs(norm180(x.begin_heading - e.end_heading)) < 30);
+        const main = roads.some(x => XING_MAIN.has(x.road_class) && (walk || !inLine(x)));
         // Een straat met twee losse rijbanen (vaak met een tram ertussen) is ook een grote kruising, al staat hij op de
         // kaart als woonstraat: je rijdt dan een paar meter over een stukje met de naam van die andere straat
         const name = (e.names || [])[0], next = edges[i + 1], back = edges[i - 1];
@@ -11652,6 +11663,8 @@ async function walkCrossings(n) {
     off += decodePolyline6(leg.shape).length - 1;
   }
   n.xing.sort((a, b) => a - b);
+  // De echte kruisingen (een grote weg dwars, of een weg met twee rijbanen): daar kun je ook afslaan
+  n.xWide = wide.slice().sort((a, b) => a - b);
   n.nodes = nodes.sort((a, b) => a.at - b.at);
   // "Houd aan" bij een splitsing van paadjes zonder naam (path) en bij een Y (y) alleen echt in een park: op een voetpad
   // waar de fiets mag. Een fietspad langs de weg heeft vaak ook geen naam, daar rijd je gewoon door (zie tidyTurns)
