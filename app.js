@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '477';
+const VERSION = '478';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2058,8 +2058,13 @@ let wakeLock = null, wakeBusy = false, wakeErr = null;
 // houden we het scherm niet meer aan: de telefoon gaat zelf uit, zoals hij is ingesteld. Met de auto niet (file,
 // wachten bij een brug). Verder dan 50 m, de app weer openen of het scherm aanraken: weer aan
 const PARK_STILL = 5 * 60e3, PARK_R = 50, still = { at: null, t: 0 };
+// "Scherm aan" in het menu: lopen en fietsen ook altijd aan, zonder zwart na 30 seconden en zonder uit na 5 minuten
+// stilstaan (de telefoon op het stuur, 19 dec). Of de telefoon in je zak zit kan een web-app niet zien: de lichtsensor
+// en de nabijheidssensor zijn er niet voor websites. Met de auto staat het scherm altijd aan.
+let screenOn = false;
+try { screenOn = localStorage.getItem('screenOn') === '1'; } catch (e) { /* geen opslag */ }
 function stillReset(p) { still.at = p || (state.fix ? [state.fix.lon, state.fix.lat] : null); still.t = Date.now(); }
-const standsStill = () => !!(state.nav && state.nav.mode !== 'auto' && still.at && Date.now() - still.t > PARK_STILL);
+const standsStill = () => !!(state.nav && state.nav.mode !== 'auto' && !screenOn && still.at && Date.now() - still.t > PARK_STILL);
 function wakeAfterArrival() { syncWake(); }
 async function syncWake() {
   const want = !!state.nav && !state.nav.arrivedAt && document.visibilityState === 'visible' && !standsStill();
@@ -2084,7 +2089,7 @@ document.addEventListener('visibilitychange', syncWake);
 // en het scherm blijft wakker; op een OLED-scherm kost zwart bijna geen stroom. Een tik zet het weer aan (die
 // tik doet verder niks). Vlak voor een afslag gaat het vanzelf aan, tot je er voorbij bent.
 const DIM_AFTER = 30000, dim = { t: 0, near: false, armed: false };
-const dimOk = () => !!(state.nav && state.nav.mode !== 'auto' && !state.nav.arrivedAt && !NAVDEMO && !window.simNoDim);
+const dimOk = () => !!(state.nav && state.nav.mode !== 'auto' && !state.nav.arrivedAt && !NAVDEMO && !window.simNoDim && !screenOn);
 function dimShow(on) { $('dimmer').hidden = !on; }
 function dimKick() {
   clearTimeout(dim.t);
@@ -2117,6 +2122,19 @@ document.addEventListener('pointerdown', e => {
 $('dimmer').addEventListener('pointerdown', e => e.preventDefault());
 $('dimmer').addEventListener('click', e => { e.stopPropagation(); dimKick(); });
 setInterval(() => { dimTick(dim.near); if (wakeLock && standsStill()) syncWake(); }, 2000);
+function syncScreenOn() { $('screenmenu').setAttribute('aria-checked', String(screenOn)); }
+$('screenmenu').addEventListener('click', e => {
+  e.stopPropagation();
+  screenOn = !screenOn;
+  try { localStorage.setItem('screenOn', screenOn ? '1' : '0'); } catch (e2) { /* geen opslag */ }
+  syncScreenOn();
+  // Menu open laten: je ziet de schakelaar omgaan
+  fitMapMenu();
+  stillReset();
+  dimTick(dim.near);
+  syncWake();
+});
+syncScreenOn();
 
 // Geen startscherm meer: de app opent meteen op het beginscherm en vraagt om je locatie.
 // started: je hebt de app al aangeraakt (dan niet meer herladen voor een nieuwere back-up).
@@ -9098,6 +9116,7 @@ function osrmForks(s, at, straight) {
     let j = 0, best = Infinity;
     g.forEach((c, i) => { const d = Math.abs(c[0] - x.location[0]) + Math.abs(c[1] - x.location[1]); if (d < best) { best = d; j = i; } });
     out.push({ type: mine > other[0] ? 23 : 24, begin_shape_index: at + j, end_shape_index: at + j, length: 0, time: 0, instruction: '', fork: true,
+      apart: Math.abs(other[0] - mine),
       ...(s.name && { street_names: [s.name] }) });
   });
   return out;
@@ -9110,6 +9129,18 @@ function osrmPick(s) {
   const turn = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
   const ahead = x.bearings[x.in] + 180, mine = turn(x.bearings[x.out] - ahead);
   return x.bearings.some((b, j) => j !== x.in && j !== x.out && x.entry[j] && Math.abs(turn(b - ahead)) <= FORK_AHEAD && Math.abs(turn(b - ahead) - mine) >= FORK_APART);
+}
+// Een Y-splitsing: geen weg rechtdoor, jij gaat schuin één kant op (15 tot 70 graden) en de andere weg (of twee)
+// schuin de andere kant op (15 tot 80 graden). Daar "houd links aan", geen "linksaf" (19 dec, in het park: "hier
+// verwacht ik houd links aan")
+function osrmY(s) {
+  const x = (s.intersections || [])[0];
+  if (!x || x.in == null || x.out == null || !x.bearings) return false;
+  const turn = d => { while (d > 180) d -= 360; while (d < -180) d += 360; return d; };
+  const ahead = x.bearings[x.in] + 180, mine = turn(x.bearings[x.out] - ahead);
+  const other = x.bearings.map((b, j) => (j !== x.in && j !== x.out && x.entry[j] ? turn(b - ahead) : null)).filter(d => d != null);
+  return Math.abs(mine) >= 15 && Math.abs(mine) <= 70 && other.length >= 1 && other.length <= 2
+    && other.every(d => Math.sign(d) !== Math.sign(mine) && Math.abs(d) >= 15 && Math.abs(d) <= 80);
 }
 // Eén route van OSRM in de vorm van de routedienst (etappes, afslagen met plek op de lijn): de rest van de app
 // (afslagen opruimen, stem, kaart) werkt er zo hetzelfde mee
@@ -9144,7 +9175,7 @@ function osrmTrip(route) {
       onFerry = ferry;
       maneuvers.push({ type, begin_shape_index: at, end_shape_index: end, length: s.distance / 1000, time: s.duration, instruction: '',
         ...(s.name && { street_names: [s.name] }), ...(type === 26 && s.maneuver.exit && { roundabout_exit_count: s.maneuver.exit }),
-        ...(t === 'fork' && { fork: true }), pick: t === 'fork' || t === 'end of road' || osrmPick(s) });
+        ...(t === 'fork' && { fork: true }), ...(osrmY(s) && { y: true }), pick: t === 'fork' || t === 'end of road' || osrmPick(s) });
       // Een rotonde zonder eigen stap voor het verlaten: die zelf, waar de volgende stap begint
       const next = leg.steps[k + 1];
       if (type === 26 && next && !['exit roundabout', 'exit rotary'].includes(next.maneuver.type))
@@ -10069,7 +10100,7 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
     const at = cum[m.begin_shape_index];
     if (Math.max(Math.abs(bendSigned(shape, cum, at, 30, 30)), Math.abs(bendSigned(shape, cum, at, 15, 15))) < WALK_SOFT) m.type = m.type === 10 ? 23 : 24;
   }
-  if (bike) zigzags(maneuvers, shape, cum);
+  if (bike) { snapTurns(maneuvers, shape, cum); zigzags(maneuvers, shape, cum); }
   if (bike) {
     for (const m of maneuvers) {
       // Ook "licht rechtsaf" (het fietspad op, waar de weg nauwelijks draait)
@@ -10082,6 +10113,8 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
       const near = r => !maneuvers.some(o => o !== m && !o.quiet && !o.fork && !SKIP_TYPES.has(o.type) && Math.abs(cum[o.begin_shape_index] - at) < r);
       const wide = near(50) ? Math.max(Math.abs(bendSigned(shape, cum, at, 50, 50)), near(70) ? Math.abs(bendSigned(shape, cum, at, 70, 70)) : 0) : 0;
       if (d < SILLY_MAX) m.quiet = true;
+      // Een Y (zie osrmY) van paden zonder naam (een park): "houd links aan", tot 75 graden. Op straat blijft dat linksaf
+      else if (m.y && !m.street_names && Math.max(d, Math.abs(bendSigned(shape, cum, at, 12, 12))) < JN_FORK) { m.yWas = m.type; m.type = m.type <= 10 ? 23 : 24; }
       // Is er geen andere weg vooruit (een park uit) en is de hoek zelf niet scherp, dan ook als het over 50 m tot 65 graden is
       else if (m.pick === false && d >= 40 && Math.max(d, Math.abs(bendSigned(shape, cum, at, 12, 12))) < KEEP_MAX && wide < KEEP_ONLY) { m.type = m.type <= 10 ? 23 : 24; m.only = true; }
       else if (Math.max(d, wide) < KEEP_MAX) m.type = m.type <= 10 ? 23 : 24;
@@ -10128,10 +10161,15 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
     const stopAt = maneuvers.filter(e => e.type >= 4 && e.type <= 6).map(e => cum[e.begin_shape_index]);
     // Een splitsing waar je zelf vrijwel rechtdoor gaat (minder dan 10 graden, over 30 en 60 m), of een tikje
     // de andere kant op dan we zouden noemen: niks zeggen, je volgt gewoon de weg
+    // Maar op een paadje zonder naam (in een park) is zo'n splitsing wel een keuze: beide paden zien er hetzelfde uit.
+    // Daar "houd links aan", ook als je zelf vrijwel rechtdoor gaat (19 dec, in het park: "hier verwacht ik houd links
+    // aan bij die splitsing"; 18 dec: "houd aan" bij een duidelijke splitsing, zoals in het park)
     for (const m of maneuvers) {
       if (m.quiet || !m.fork || ![23, 24].includes(m.type)) continue;
       const at = cum[m.begin_shape_index], b30 = bendSigned(shape, cum, at, 30, 30), b60 = bendSigned(shape, cum, at, 60, 60);
       const d = Math.abs(b30) > Math.abs(b60) ? b30 : b60;
+      // Duidelijk: het andere pad gaat er minstens 40 graden naast
+      if (!m.street_names && Math.abs(d) < 20 && m.apart >= 40) { m.path = true; continue; }
       if (Math.abs(d) < 10 || (d > 0) !== (m.type === 23)) m.quiet = true;
       // En waar je zelf 55 graden of meer draait: gewoon rechtsaf of linksaf
       else if (Math.abs(d) >= KEEP_MAX) m.type = d > 0 ? 10 : 15;
@@ -10169,8 +10207,16 @@ function tidyTurns(maneuvers, shape, cum, bike = false) {
   turns = maneuvers.filter(isTurn);
   for (let i = 0; i + 1 < turns.length; i++) {
     const a = turns[i], b = turns[i + 1];
-    if (cum[b.begin_shape_index] - cum[a.begin_shape_index] < JOG_MAX && TURN_RIGHT.has(a.type) === TURN_RIGHT.has(b.type)
-      && weak(a) !== weak(b)) (weak(a) ? a : b).quiet = true;
+    if (cum[b.begin_shape_index] - cum[a.begin_shape_index] >= JOG_MAX || TURN_RIGHT.has(a.type) !== TURN_RIGHT.has(b.type) || weak(a) === weak(b)) continue;
+    // Maar rechtsaf een plein op en 25 m of meer verder nog eens 40 graden rechts een andere straat in: twee afslagen
+    // (19 dec, bij een plein: "die had ik nog een keer rechtsaf verwacht, anders mis je die")
+    const nm = m => m.street_names && m.street_names[0], bb = cum[b.begin_shape_index];
+    if (!weak(a) && nm(a) && nm(b) && nm(a) !== nm(b) && bb - cum[a.begin_shape_index] >= 25
+      && Math.max(Math.abs(bendSigned(shape, cum, bb, 15, 15)), Math.abs(bendSigned(shape, cum, bb, 30, 30))) >= 40) {
+      b.type = TURN_RIGHT.has(b.type) ? 10 : 15;
+      continue;
+    }
+    (weak(a) ? a : b).quiet = true;
   }
   // Twee keer dezelfde kant op binnen 15 m (een fietspad op, meteen de straat in): één afslag, de eerste
   turns = maneuvers.filter(isTurn);
@@ -10250,6 +10296,39 @@ function guideBends(maneuvers, shape, cum) {
   maneuvers.sort((x, y) => x.begin_shape_index - y.begin_shape_index);
 }
 
+// Fietsen: de routedienst zet een afslag soms een stuk na de echte hoek (het fietspad gaat al eerder de hoek om, en
+// het punt ligt pas waar het de straat raakt). Op dat punt draait de weg niet, en zo werd een duidelijke "rechtsaf"
+// stil en hoorde je "rechtdoor" (19 dec: "hij zei net ga rechtdoor terwijl je duidelijk rechtsaf had", de brug na
+// de dijk). Draait de weg daar niet, maar wel flink dezelfde kant op tot 40 m ervoor (of 15 m erna), en ligt er geen
+// andere afslag dichter bij die hoek, dan hoort de afslag bij die hoek.
+const SNAP_BACK = 40, SNAP_AHEAD = 15, SNAP_MIN = 40;
+function snapTurns(maneuvers, shape, cum) {
+  const total = cum[cum.length - 1];
+  for (const m of maneuvers) {
+    if (m.quiet || m.afterStop || ![9, 10, 11, 14, 15, 16].includes(m.type)) continue;
+    const at = cum[m.begin_shape_index], right = [9, 10, 11].includes(m.type);
+    if (Math.max(Math.abs(bendSigned(shape, cum, at, 15, 15)), Math.abs(bendSigned(shape, cum, at, 30, 30))) >= SILLY_MAX) continue;
+    let best = null;
+    for (let x = Math.max(20, at - SNAP_BACK); x <= Math.min(total - 20, at + SNAP_AHEAD); x += 2) {
+      const b = bendSigned(shape, cum, x, 15, 15);
+      if ((b > 0) === right && Math.abs(b) >= SNAP_MIN && (!best || Math.abs(b) > Math.abs(best.b))) best = { x, b };
+    }
+    // Een echte hoek, geen slinger: ook over 30 m die kant op
+    if (!best || (bendSigned(shape, cum, best.x, 30, 30) > 0) !== right || Math.abs(bendSigned(shape, cum, best.x, 30, 30)) < SILLY_MAX) continue;
+    const far = Math.abs(at - best.x);
+    if (maneuvers.some(o => o !== m && !o.quiet && o.type !== 1 && !SKIP_TYPES.has(o.type) && Math.abs(cum[o.begin_shape_index] - best.x) <= far)) continue;
+    let i = m.begin_shape_index;
+    while (i > 0 && cum[i] > best.x) i--;
+    while (i < cum.length - 1 && cum[i + 1] <= best.x) i++;
+    if (i + 1 < cum.length && cum[i + 1] - best.x < best.x - cum[i]) i++;
+    if (i === m.begin_shape_index) continue;
+    m.begin_shape_index = i;
+    m.end_shape_index = Math.max(m.end_shape_index, i);
+    m.snap = true;
+  }
+  maneuvers.sort((x, y) => x.begin_shape_index - y.begin_shape_index);
+}
+
 // Fietsen: een echte zigzag (de hoek om en binnen 60 m de andere kant op de hoek om, waarbij je 15 m of meer
 // opschuift): allebei noemen, "linksaf, daarna rechtsaf", ook al ga je netto rechtdoor. Schuif je minder op, dan
 // is het een knikje en zeggen de andere regels er niks van.
@@ -10311,7 +10390,7 @@ function quietKeeps(maneuvers, shape, cum) {
     i++;
   }
   for (const m of maneuvers) {
-    if (!keep(m)) continue;
+    if (!keep(m) || m.path || (m.y && !m.street_names)) continue;
     const bend = Math.max(Math.abs(bendSigned(shape, cum, at(m), 30, 30)), Math.abs(bendSigned(shape, cum, at(m), 60, 60)));
     // Buigt het binnen 60 m weer terug (schuin een weg over), dan is het een knikje
     if (bend < (m.pick === false && !m.fork && !m.only ? KEEP_ROAD : KEEP_PICK) || (!m.fork && Math.abs(bendSigned(shape, cum, at(m), 60, 60)) < 10)) m.quiet = true;
@@ -10319,7 +10398,7 @@ function quietKeeps(maneuvers, shape, cum) {
   l = list();
   l.forEach((m, i) => {
     const b = l[i + 1];
-    if (!b || !keep(m) || ![10, 11, 14, 15].includes(b.type) || right(b) === right(m) || at(b) - at(m) > KEEP_BACK) return;
+    if (!b || !keep(m) || m.path || (m.y && !m.street_names) || ![10, 11, 14, 15].includes(b.type) || right(b) === right(m) || at(b) - at(m) > KEEP_BACK) return;
     m.quiet = true;
     // Schuin een brede weg over (even rechts, dan links, en je rijdt aan de overkant dezelfde kant op): ook de tweede niet
     if (b.zig || at(b) - at(m) > JOG_BIKE) return;
@@ -11000,7 +11079,7 @@ const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-8
   'linksaf', 'rechtsaf', 'flauw-linksaf', 'flauw-rechtsaf', 'scherp-linksaf', 'scherp-rechtsaf', 'rechtdoor',
   'links-aanhouden', 'rechts-aanhouden', 'rechtdoor-aanhouden', 'afrit-links', 'afrit-rechts', 'oprit-links', 'oprit-rechts',
   'invoegen', 'keer-om', 'rotonde-1', 'rotonde-2', 'rotonde-3', 'rotonde-4', 'rotonde-5', 'rotonde-rechtdoor',
-  'bestemming', 'bestemming-links', 'bestemming-rechts', 'daarna', 'veerpont', 'herberekenen',
+  'bestemming', 'bestemming-links', 'bestemming-rechts', 'je-bestemming', 'daarna', 'veerpont', 'herberekenen',
   'tussenstop', 'tussenstop-links', 'tussenstop-rechts', 'veerpont-verlaten', 'rotonde-6',
   'betaald-parkeren', 'parkeren-starten', 'parkeren-stoppen',
   'file-verderop', 'file', 'stilstand', 'file-einde', 'sneller', 'afsluiting',
@@ -11009,7 +11088,8 @@ const VOICE_DIST = [[2000, 'over-2km'], [1500, 'over-1500m'], [1000, 'over-1km']
   [300, 'over-300m'], [200, 'over-200m'], [100, 'over-100m']];
 // Zelfde woorden als op het scherm (flauw rechtsaf heet daar "houd rechts", in de stem "houd rechts aan"). "Ga verder" (alleen een andere
 // straatnaam) wordt niet uitgesproken.
-const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechts-aanhouden', 10: 'rechtsaf',
+// 4: de bestemming zonder kant, alleen vooraf ("Over 100 meter, je bestemming"); bij aankomst zie updateNav
+const VOICE_TYPE = { 4: 'je-bestemming', 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechts-aanhouden', 10: 'rechtsaf',
   11: 'scherp-rechtsaf', 12: 'keer-om', 13: 'keer-om', 14: 'scherp-linksaf', 15: 'linksaf', 16: 'links-aanhouden',
   17: 'rechtdoor-aanhouden', 18: 'oprit-rechts', 19: 'oprit-links', 20: 'afrit-rechts', 21: 'afrit-links',
   22: 'rechtdoor-aanhouden', 23: 'rechts-aanhouden', 24: 'links-aanhouden', 25: 'invoegen', 37: 'invoegen', 38: 'invoegen',
@@ -11017,9 +11097,9 @@ const VOICE_TYPE = { 5: 'bestemming-rechts', 6: 'bestemming-links', 9: 'rechts-a
 const voice = { on: false, muted: false, revealT: 0, ac: null, bufs: null, loading: null, playing: [], endAt: 0, msgEnd: 0, said: new WeakMap(),
   parkFor: null, wxFor: null, overSince: 0, fastAt: 0, gpsLost: false, visibleAt: Date.now() };
 try { voice.on = localStorage.getItem('voice') === '1'; } catch (e) { /* geen opslag */ }
-// Vijf stemmen met dezelfde zinnen; Javier staat los in stem/, de andere in een eigen map
+// Vijf stemmen met dezelfde zinnen; Javier staat los in stem/, de andere in een eigen map. Standaard Roos (19 dec)
 const VOICES = [['javier', 'Javier'], ['adam', 'Adam'], ['darius', 'Darius'], ['roos', 'Roos'], ['victoria', 'Victoria']];
-voice.name = 'javier';
+voice.name = 'roos';
 try { const v = localStorage.getItem('voiceName'); if (VOICES.some(x => x[0] === v)) voice.name = v; } catch (e) { /* geen opslag */ }
 // Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
 function voiceWake() {
@@ -11305,8 +11385,20 @@ function voiceNav(n, next, d, via) {
   const v = navV(n.mode === 'pedestrian' ? 1 : 4);
   const bikeTurn = n.mode === 'bicycle' && !via && BIKE_TURN.has(next.type);
   const real = bikeTurn && BIKE_REAL.has(next.type);
-  const nowAt = bikeTurn ? bikeNow(n, next, v) : Math.max(30, v * 6);
+  // Afslaan vlak na een grote weg recht over (zie walkCrossings, across): voor die oversteek al "rechtdoor, daarna
+  // linksaf", zo ver ervoor als "rechtdoor" bij een kruising
+  const across = real && next.across != null && next.across > n.along ? next.across : null;
+  const nowAt = bikeTurn ? Math.max(bikeNow(n, next, v), across != null ? n.cum[next.begin_shape_index] - across + Math.min(90, Math.max(40, v * 9)) : 0)
+    : Math.max(30, v * 6);
   const said = voice.said.get(next) || 0;
+  // De bestemming (geen tussenstop): één keer vooraf, op zo'n 100 m ("Over 100 meter, je bestemming ligt links"). Niet als
+  // hij al met de afslag ervoor is gezegd ("rechtsaf, daarna je bestemming"); bij aankomst zelf zie updateNav
+  if (!via && next.type >= 4 && next.type <= 6 && n.mode !== 'auto') {
+    if (said >= 2 || imperial() || d > BIKE_FAR * 1.1 || d < Math.max(BIKE_FAR * 0.8, nowAt + 15)) return;
+    voice.said.set(next, 2);
+    voicePlay(['over-100m', clip]);
+    return;
+  }
   // Fiets: een zigzag naar de overkant van de weg (rechtsaf, meteen linksaf), terwijl je daar al rijdt: niks zeggen
   if (bikeTurn && next.zig && said < 3 && n.side != null) {
     const i = n.maneuvers.indexOf(next), pair = n.maneuvers.slice(i + 1).find(m => !m.quiet && !SKIP_TYPES.has(m.type));
@@ -11342,9 +11434,15 @@ function voiceNav(n, next, d, via) {
   }
   if (d <= nowAt) {
     // Bestemming of tussenstop: bij aankomst (zie updateNav), niet ook nog vlak ervoor
-    if (said >= 3 || next.type === 5 || next.type === 6) return;
+    if (said >= 3 || (next.type >= 4 && next.type <= 6)) return;
     voice.said.set(next, 3);
     const keys = [clip];
+    if (across != null) {
+      (n.xSaid = n.xSaid || new Set()).add(across);
+      n.confirmAt = n.along;
+      voicePlay(['rechtdoor', 'daarna', clip]);
+      return;
+    }
     // Vlak daarna nog een afslag: meteen meezeggen
     const after = n.maneuvers.find(m => !SKIP_TYPES.has(m.type) && !m.quiet && n.cum[m.begin_shape_index] > n.cum[next.begin_shape_index] + 1);
     const gap = after ? n.cum[after.begin_shape_index] - n.cum[next.begin_shape_index] : Infinity;
@@ -11353,6 +11451,13 @@ function voiceNav(n, next, d, via) {
     // Een tussenstop kort na de afslag (onder 100 m): die nu al noemen, vooraf aankondigen kan dan niet meer
     const via2 = stop && after.leg < n.legs.length - 1;
     if (via2 && gap < 100) { voice.said.set(after, 2); voicePlay([...keys, 'daarna', voiceClip(after, true)]); return; }
+    // De bestemming vlak na deze afslag: die meteen noemen ("Sla rechtsaf, daarna: je bestemming ligt links"), vooraf
+    // aankondigen kan dan niet meer (19 dec: "hier had ik verwacht: bestemming aan de linkerkant")
+    if (stop && !via2 && n.mode !== 'auto' && gap < Math.max(BIKE_FAR, v * 12) && voiceClip(after)) {
+      voice.said.set(after, 2);
+      voicePlay([...keys, 'daarna', voiceClip(after)]);
+      return;
+    }
     const clip2 = after && !stop && voiceClip(after);
     // Fiets: binnen 80 m (linksaf en 70 m verder rechtsaf: beide noemen, anders hoor je de tweede te laat)
     // Na "houd rechts aan" ruimer (130 m): "houd rechts aan, daarna linksaf", dan hoef je niet eerst nog "over 100 meter"
@@ -11370,6 +11475,8 @@ function voiceNav(n, next, d, via) {
     // (zie straightVoice), anders sla je bij die kruising al af
     const ta = n.along + d;
     if (n.mode === 'bicycle' && n.xing && n.xing.some(x => x > n.along + 3 && ta - x >= 30 && ta - x <= 80 && !(n.xSaid && n.xSaid.has(x)))) return;
+    // Afslaan vlak na een grote weg recht over: ook niet vooraf ("over 100 meter linksaf" stuurt je die weg op)
+    if (across != null) return;
     voice.said.set(next, 2);
     voicePlay(['over-' + far + 'm', clip]);
     return;
@@ -11406,7 +11513,7 @@ async function walkCrossings(n) {
   n.xing = [];
   // Alle kruispunten onderweg waar je (op de fiets) ook een andere kant op kunt, met de richtingen van die wegen
   const nodes = [];
-  const wide = [];
+  const wide = [], parks = [];
   if (!n.trip) return;
   const walk = n.mode === 'pedestrian';
   let off = 0;
@@ -11449,6 +11556,10 @@ async function walkCrossings(n) {
         }
         if (prev && e.begin_shape_index != null && ((e.bridge && !prev.bridge) || (plein && !prev.plein) || (park && !walk))) push(at(e.begin_shape_index));
         prev = { bridge: !!e.bridge, plein, use: e.use };
+        if (PARK_USES.has(e.use) && e.begin_shape_index != null && e.end_shape_index != null) {
+          const p = at(e.begin_shape_index), q = at(e.end_shape_index);
+          if (p != null && q != null) parks.push([p, q]);
+        }
         const roads = ((e.end_node || {}).intersecting_edges || []).filter(x => x.use === 'road' && XING_CLASSES.has(x.road_class));
         const main = roads.some(x => XING_MAIN.has(x.road_class));
         // Een straat met twee losse rijbanen (vaak met een tram ertussen) is ook een grote kruising, al staat hij op de
@@ -11470,6 +11581,15 @@ async function walkCrossings(n) {
   }
   n.xing.sort((a, b) => a - b);
   n.nodes = nodes.sort((a, b) => a.at - b.at);
+  // "Houd aan" bij een splitsing van paadjes zonder naam (path) en bij een Y (y) alleen echt in een park: op een voetpad
+  // waar de fiets mag. Een fietspad langs de weg heeft vaak ook geen naam, daar rijd je gewoon door (zie tidyTurns)
+  const inPark = a => parks.some(([p, q]) => a >= p - 3 && a <= q + 3);
+  for (const m of n.maneuvers) {
+    const a = n.cum[m.begin_shape_index];
+    if (m.path && !inPark(a)) { m.path = false; m.quiet = true; }
+    if (m.yWas != null && !inPark(a)) { m.type = m.yWas; m.y = false; }
+    delete m.yWas;
+  }
   if (n.mode === 'bicycle') junctionTurns(n);
   // Twee punten vlak na elkaar (een straat met een fietspad ernaast, een brug net na de kruising) zijn één melding
   n.xing = n.xing.filter((a, i, l) => !i || a - l[i - 1] > 30);
@@ -11492,6 +11612,21 @@ async function walkCrossings(n) {
     // Een bocht in de weg zelf (guide) tot 70 graden, een afslag van de routedienst alleen als je aan de overkant
     // vrijwel dezelfde kant op rijdt
     if (Math.abs(d) < (m.guide ? CURVE_TURN : 30)) { m.quiet = true; m.jog = true; }
+  }
+  // Fiets: recht een grote weg over en aan de overkant meteen afslaan (over de brede weg, dan linksaf het fietspad op;
+  // 19 dec: "ga rechtdoor, daarna linksaf"). "Linksaf" vlak voor de oversteek stuurt je die grote weg op (zoals bij de
+  // Blauwbrug). Op het kruispunt van de oversteek ga je zelf rechtdoor en lopen er wegen naar links en naar rechts;
+  // de afslag ligt tot 30 m verder. Dan "rechtdoor, daarna linksaf" voor de oversteek (zie voiceNav)
+  if (!walk) for (const m of n.maneuvers) {
+    if (m.quiet || m.zig || m.afterStop || !BIKE_REAL.has(m.type)) continue;
+    const a = n.cum[m.begin_shape_index], x = wide.find(w => n.xing.includes(w) && a - w >= 0 && a - w < 30);
+    if (x == null) continue;
+    const j = n.nodes.filter(o => Math.abs(o.at - x) <= 6).sort((p, q) => Math.abs(p.at - x) - Math.abs(q.at - x))[0];
+    const rel = h => { let r = h - (j ? j.inH : 0); while (r > 180) r -= 360; while (r < -180) r += 360; return r; };
+    if (!j || Math.abs(rel(j.outH)) >= 20 || !j.alts.some(h => rel(h) >= 45 && rel(h) <= 135) || !j.alts.some(h => rel(h) <= -45 && rel(h) >= -135)) continue;
+    // Je komt er ook recht op af: is de echte hoek al vlak voor de oversteek, dan steek je pas na het afslaan over
+    if (Math.abs(turnSum(n.shape, n.cum, x - 25, x - 2)) >= 35) continue;
+    m.across = x;
   }
   // Schuin over zo'n weg (even rechts, dan links: zie jogAcross) of de bocht hierboven: daar altijd "rechtdoor"
   n.xMust = new Set(walk ? [] : n.xing.filter(x => n.maneuvers.some(m => m.quiet && (m.jog || m.guide) && Math.abs(n.cum[m.begin_shape_index] - x) < 35)));
@@ -11552,7 +11687,8 @@ function junctionTurns(n) {
   };
   n.xRoad = [];
   for (const m of n.maneuvers) {
-    if (m.quiet || m.zig || m.jog || m.afterStop || ![9, 10, 15, 16, 23, 24].includes(m.type)) continue;
+    // Een splitsing van paadjes in een park (path, zie tidyTurns) blijft "houd aan"
+    if (m.quiet || m.zig || m.jog || m.afterStop || m.path || (m.y && !m.street_names && [23, 24].includes(m.type)) || ![9, 10, 15, 16, 23, 24].includes(m.type)) continue;
     const a = cum[m.begin_shape_index];
     if (a < JN_BEFORE + 45 || a > n.total - 20) continue;
     // Een bocht in de weg (guideBends), over 45 m ervoor en erna. Hoort de draai eigenlijk bij een afslag van de
@@ -11667,10 +11803,11 @@ function walkVoice(n, next, d) {
   // Rechtdoor bij een kruising, brug of plein gaat voor de rest
   if (straightVoice(n, d, turns, turnAt, next)) return;
   // Fiets: net een zigzag gereden (rechtsaf, meteen linksaf) en de volgende aanwijzing is nog ver: even "rechtdoor",
-  // dan weet je dat je goed zit
+  // dan weet je dat je goed zit. Niet als "over 100 meter ..." toch al vlak daarna komt
   if (n.mode === 'bicycle') {
     const z = turns.filter(m => turnAt(m) <= along + 1).at(-1), zp = z && turns[turns.indexOf(z) - 1];
-    if (z && z.zig && zp && zp.zig && turnAt(z) - turnAt(zp) <= ZIG_MAX && d >= 80 && (voice.said.get(z) || 0) === 3 && !(n.zigQuiet && n.zigQuiet.has(z))
+    const soon = d < BIKE_FAR * 1.5 && (BIKE_REAL.has(next.type) || (next.type >= 4 && next.type <= 6));
+    if (z && z.zig && zp && zp.zig && turnAt(z) - turnAt(zp) <= ZIG_MAX && d >= 80 && !soon && (voice.said.get(z) || 0) === 3 && !(n.zigQuiet && n.zigQuiet.has(z))
       && along - turnAt(z) >= 12 && along - turnAt(z) < 45 && !(voice.spokeNav === n && voice.spokeAt > turnAt(z) - 5)) {
       voice.said.set(z, 4);
       voicePlay(['rechtdoor']);
@@ -12493,7 +12630,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // en de sleutel waarmee alles op de telefoon versleuteld wordt: de server ziet alleen onleesbare tekst.
 const BACKUP_URL = 'https://verlocidad-backup.verlocidad.workers.dev';
 const BACKUP_KEYS = ['bookmarks1', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
-  'moreText', 'recent', 'routes', 'savedRoutes', 'traffic', 'trailOff2', 'travelMode', 'walks'];
+  'moreText', 'recent', 'routes', 'savedRoutes', 'screenOn', 'traffic', 'trailOff2', 'travelMode', 'walks'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* geen opslag */ } },
