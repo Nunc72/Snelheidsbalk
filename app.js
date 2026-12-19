@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '484';
+const VERSION = '485';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9248,6 +9248,18 @@ function offLine(p, line) {
   }
   return best;
 }
+// Ligt p hooguit d meter naast de lijn, en gaat de lijn daar dezelfde kant op als b (hooguit 20 graden verschil)
+function besideLine(p, b, line, d) {
+  const k = Math.cos(rad(p[1])) * 111320, m = 110540;
+  let best = Infinity, bi = 1;
+  for (let i = 1; i < line.length; i++) {
+    const ax = (line[i - 1][0] - p[0]) * k, ay = (line[i - 1][1] - p[1]) * m, bx = (line[i][0] - p[0]) * k, by = (line[i][1] - p[1]) * m;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, e = Math.hypot(ax + t * dx, ay + t * dy);
+    if (e < best) { best = e; bi = i; }
+  }
+  return best <= d && Math.abs(norm180(bearing(line[bi - 1], line[bi]) - b)) <= 20;
+}
 // line: de fietsroute als [lon, lat]-punten; use(k): alleen deze etappes
 function alongWalk(walk, pts, line, step = ALONG_STEP, use = () => true) {
   const out = [], bear = [];
@@ -9465,7 +9477,8 @@ async function walkTail(route, walk, from0, head) {
       break;
     }
   } else {
-    if (offLine(W(wl.end - TAIL_TRY[0]), line) <= TAIL_ON) return null;
+    // Zonder vertrekpunt (de mooie route): niet de hele etappe opnieuw laten rekenen, dan is hij niet meer mooi
+    if (!from0 || offLine(W(wl.end - TAIL_TRY[0]), line) <= TAIL_ON) return null;
     from = null;
     for (const d of TAIL_TRY) {
       if (wl.end - d < wl.begin + 20) break;
@@ -9543,28 +9556,30 @@ function joinTurn(prev, s) {
   return { ...s, maneuver: { ...s.maneuver, type: a < 20 ? 'new name' : 'turn', modifier, location: g[0], bearing_before: Math.round(before), bearing_after: Math.round(after) },
     intersections: a < 20 ? s.intersections : [] };
 }
+// De stukken waar de looproute (W(x): het punt x meter ver, tussen begin en end) van de fietslijn af gaat (25 m of
+// meer ernaast) en verderop weer op de lijn komt, terwijl de fietslijn daartussen 100 m of meer langer is. Elke 5 m;
+// bij een lange tocht verder uit elkaar (hooguit 1500 keer kijken)
+function cutRuns(line, W, begin, end) {
+  const lc = lineCum(line), out = [], step = Math.max(5, (end - begin) / 1500);
+  let on = begin, far = 0;
+  for (let x = begin; ; x = Math.min(x + step, end)) {
+    const d = offLine(W(x), line);
+    if (d <= TAIL_ON) {
+      if (far >= TAIL_OFF && x < end - 1 && x - on <= CUT_LONG) {
+        const p1 = atLine(W(on), { shape: line, cum: lc }).at, p2 = atLine(W(x), { shape: line, cum: lc }).at;
+        if (p2 - p1 - (x - on) >= CUT_GAIN) out.push({ a: on, z: x, p1, p2, gain: p2 - p1 - (x - on) });
+      }
+      on = x; far = 0;
+    } else far = Math.max(far, d);
+    if (x >= end) break;
+  }
+  return out;
+}
 async function walkCuts(route, walk) {
   const W = x => shapeAt(walk.shape, walk.cum, x);
   const nameAt = x => (([...walk.maneuvers].reverse().find(m => walk.cum[m.begin_shape_index] <= x + 5 && m.street_names) || {}).street_names || [''])[0];
-  // Per etappe de stukken waar de looproute ernaast ligt (25 m of meer) en verderop weer op de fietsroute komt
-  const found = [];
-  route.legs.forEach((leg, k) => {
-    const wl = walk.legs[k], line = stepsLine(leg.steps), lc = lineCum(line);
-    // Elke 5 m; bij een lange tocht verder uit elkaar (hooguit 1500 keer kijken)
-    const step = Math.max(5, (wl.end - wl.begin) / 1500);
-    let on = wl.begin, far = 0;
-    for (let x = wl.begin; ; x = Math.min(x + step, wl.end)) {
-      const d = offLine(W(x), line);
-      if (d <= TAIL_ON) {
-        if (far >= TAIL_OFF && x < wl.end - 1 && x - on <= CUT_LONG) {
-          const p1 = atLine(W(on), { shape: line, cum: lc }).at, p2 = atLine(W(x), { shape: line, cum: lc }).at;
-          if (p2 - p1 - (x - on) >= CUT_GAIN) found.push({ k, a: on, z: x, p1, p2, gain: p2 - p1 - (x - on) });
-        }
-        on = x; far = 0;
-      } else far = Math.max(far, d);
-      if (x >= wl.end) break;
-    }
-  });
+  // Per etappe de stukken waar de looproute een omweg van de fietsroute afsnijdt
+  const found = route.legs.flatMap((leg, k) => cutRuns(stepsLine(leg.steps), W, walk.legs[k].begin, walk.legs[k].end).map(c => ({ k, ...c })));
   const pick = found.sort((x, y) => y.gain - x.gain).slice(0, CUT_MAX);
   if (!pick.length) return null;
   for (const c of pick) {
@@ -9598,13 +9613,18 @@ async function walkCuts(route, walk) {
     }
     // Alles wat je hier met de fiets aan de hand doet, ook waar OSRM dat zelf doet (de stoep langs een fietspad aan
     // de overkant). Niet gestippeld lopen waar de fietsroute er vlak naast fietst (15 dec: de overkant van een brede
-    // straat): elke 10 m van een loopstuk binnen 35 m van een stuk waar de fietsroute fietst telt mee, behalve de
-    // eerste en laatste 25 m (daar komt hij er vanzelf bij); meer dan 30 m zo: geen doorsteek
+    // straat): elke 10 m van een loopstuk binnen 35 m van een stuk waar de fietsroute dezelfde kant op fietst
+    // (hooguit 20 graden verschil) telt mee, behalve de eerste en laatste 25 m (daar komt hij er vanzelf bij); meer
+    // dan 30 m zo: geen doorsteek. Gaat de fietsroute er schuin vandaan (een lus om het water bij een station): dat
+    // is geen fietspad ernaast
     const rides = route.legs[c.k].steps.filter(s => s.mode !== 'pushing bike').map(s => s.geometry.coordinates).filter(g => g.length > 1);
     let side = 0, run = [];
     const flush = () => {
       const g = stepsLine(run), gc = lineCum(g);
-      for (let x = 25; x <= gc.at(-1) - 25; x += 10) if (rides.some(q => offLine(shapeAt(g, gc, x), q) <= CUT_SIDE)) side += 10;
+      for (let x = 25; x <= gc.at(-1) - 25; x += 10) {
+        const p = shapeAt(g, gc, x), b = bearing(shapeAt(g, gc, x - 5), shapeAt(g, gc, x + 5));
+        if (rides.some(q => besideLine(p, b, q, CUT_SIDE))) side += 10;
+      }
       run = [];
     };
     for (const s of c.steps) { if (s.mode === 'pushing bike') run.push(s); else if (run.length) flush(); }
@@ -9783,8 +9803,10 @@ async function mooiRoute(pts, line, all, mode = travelMode) {
   if (!shape || shape.length < 2 || !fast) return [];
   const cum = [0];
   for (let i = 1; i < shape.length; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
+  // Fiets: niet als die route ergens 100 m of meer omrijdt waar de lijn van BRouter doorsteekt (zie cutRuns; het
+  // plein voor een station, waar de snelle route een lus om het water rijdt): dan een eigen mooie route
   const same = twinOf({ shape, cum, total: cum.at(-1) }, all);
-  if (same) { same.mooi = true; return []; }
+  if (same && (mode === 'pedestrian' || !cutRuns(same.shape, x => shapeAt(shape, cum, x), 0, cum.at(-1)).length)) { same.mooi = true; return []; }
   if (mode === 'pedestrian') {
     const n = await walkTrace(shape, pts);
     if (!n || n.total > fast.total * mooiMore(pts)) return [];
@@ -9809,13 +9831,22 @@ async function mooiRoute(pts, line, all, mode = travelMode) {
   }
   const { out, bear } = alongWalk({ shape, cum, legs }, pts, fast.shape, Math.max(ALONG_STEP, cum.at(-1) / 100));
   if (out.length === pts.length) { fast.mooi = true; return []; }
-  const r = await osrmFit(out, bear, pts, { shape, cum });
+  let r = await osrmFit(out, bear, pts, { shape, cum });
+  // Doorsteken, net als bij de snelle route (zie walkCuts, walkTail): waar OSRM de lijn van BRouter niet kan volgen
+  // (een markt, een voetgangersgebied, het plein voor een station: BRouter loopt daar met de fiets aan de hand) en
+  // daardoor omrijdt, dat stuk van de lijn fietsen waar het kan en lopen waar het moet. Ook het laatste stukje
+  const brl = { shape, cum, legs, maneuvers: [] }, back = x => Math.max(0, ...detours(x, { shape, cum }).map(d => d.back || 0));
+  const cut = r && await walkCuts(r, brl);
+  if (cut) r = Object.assign(cut, { back: back(cut) });
+  const tail = r && await walkTail(r, brl, null, '');
+  if (tail) r = Object.assign(tail, { back: back(tail) });
   // Blijft er een pad op en weer af over (meer dan 250 m): liever geen mooie route
   if (!r || r.back > 250 || r.distance > fast.total * mooiMore(pts)
     || r.legs.some(l => l.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'))) return [];
   const [n] = await osrmNavs([r], pts.slice(1));
+  // Dezelfde weg, maar met een doorsteek 100 m of meer korter: dat is niet dezelfde route
   const twin = twinOf(n, all);
-  if (twin) { twin.mooi = true; return []; }
+  if (twin && !((r.cut || r.tail) && n.total < twin.total - CUT_GAIN)) { twin.mooi = true; return []; }
   n.mooi = true;
   return [n];
 }
