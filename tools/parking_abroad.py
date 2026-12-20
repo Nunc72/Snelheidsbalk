@@ -24,7 +24,7 @@ import sys
 import urllib.request
 from datetime import date, timedelta
 
-UA = {'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'}
+UA = {'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'}
 WEEK = ['MAANDAG', 'DINSDAG', 'WOENSDAG', 'DONDERDAG', 'VRIJDAG', 'ZATERDAG', 'ZONDAG']
 
 

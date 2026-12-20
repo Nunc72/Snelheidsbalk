@@ -35,7 +35,7 @@ METRO = {
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'})
+    req = urllib.request.Request(url, headers={'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'})
     return urllib.request.urlopen(req, timeout=120).read().decode('utf-8')
 
 
@@ -52,7 +52,7 @@ def international():
 
 
 def main(out):
-    req = urllib.request.Request(SOURCE, headers={'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'})
+    req = urllib.request.Request(SOURCE, headers={'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'})
     rows = csv.DictReader(io.StringIO(urllib.request.urlopen(req, timeout=120).read().decode('utf-8')))
     best = {}
     for r in rows:

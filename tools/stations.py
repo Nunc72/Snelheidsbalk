@@ -99,7 +99,7 @@ def train_stops():
 
 
 def main(out):
-    req = urllib.request.Request(SOURCE, headers={'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'})
+    req = urllib.request.Request(SOURCE, headers={'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'})
     rows = list(csv.DictReader(io.StringIO(urllib.request.urlopen(req, timeout=120).read().decode('utf-8')), delimiter=';'))
     # Een 'stad' met eigen stations eronder (Paris, Lille) is geen station; een stad zonder
     # (Eindhoven Centraal staat er zo in) is gewoon het station zelf

@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-UA = {'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'}
+UA = {'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'}
 ENDPOINT = 'https://query.wikidata.org/sparql'
 CITIES = 'https://download.geonames.org/export/dump/cities15000.zip'
 

@@ -32,7 +32,7 @@ GONE = {'REMOVED'}
 
 
 def fetch(name):
-    req = urllib.request.Request(BASE + name, headers={'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'})
+    req = urllib.request.Request(BASE + name, headers={'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'})
     with urllib.request.urlopen(req, timeout=120) as res:
         return gzip.decompress(res.read())
 

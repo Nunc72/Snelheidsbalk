@@ -50,7 +50,7 @@ def fetch(key, folder=None):
     if folder:
         with open(os.path.join(folder, SETS[key] + '.csv'), encoding='utf-8') as f:
             return list(csv.DictReader(f))
-    req = urllib.request.Request(BASE.format(SETS[key]), headers={'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'})
+    req = urllib.request.Request(BASE.format(SETS[key]), headers={'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=300) as res:
@@ -168,7 +168,7 @@ def put_point(tiles, item, special):
 
 
 def fetch_json(url):
-    req = urllib.request.Request(url, headers={'User-Agent': 'VeloVerde (github.com/Nunc72/Snelheidsbalk)'})
+    req = urllib.request.Request(url, headers={'User-Agent': 'Verlocidad (github.com/Nunc72/Snelheidsbalk)'})
     with urllib.request.urlopen(req, timeout=300) as res:
         return json.loads(res.read().decode('utf-8'))
 
