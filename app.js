@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '490';
+const VERSION = '491';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9730,8 +9730,44 @@ function mooiLine(pts, mode = travelMode) {
 }
 // Gaat een route al grotendeels (70%, beide kanten op gemeten) dezelfde weg, dan krijgt die het vogeltje
 // (New York: de snelste fietsroute gaat al door Central Park)
-const twinOf = (o, all) => all.filter(r => overlap(r, o) > MOOI_SAME && overlap(o, r) > MOOI_SAME)
+// Maar niet als een van de twee ergens 150 m of meer een eigen weg gaat (meer dan 30 m ernaast): een pad door het
+// park en de straat ernaast zijn niet dezelfde weg (de grove maat hierboven ziet dat verschil niet)
+const twinOf = (o, all) => all.filter(r => overlap(r, o) > MOOI_SAME && overlap(o, r) > MOOI_SAME && !strays(o, r) && !strays(r, o))
   .sort((a, b) => overlap(b, o) - overlap(a, o))[0];
+const STRAY_OFF = 30, STRAY_RUN = 150;
+// Gaat route o ergens STRAY_RUN meter of meer verder dan STRAY_OFF meter van route r? Om de 10 m langs o gemeten;
+// r in vakjes van zo'n 30 m, dan hoeft elk punt alleen de stukjes van r vlakbij te bekijken
+function strays(o, r) {
+  const sh = r.shape, lat0 = sh[0][1], k = Math.cos(rad(lat0)) * 111320, m = 110540, S = STRAY_OFF;
+  const xy = ([lon, lat]) => [lon * k, lat * m], grid = new Map();
+  for (let i = 1; i < sh.length; i++) {
+    const [ax, ay] = xy(sh[i - 1]), [bx, by] = xy(sh[i]);
+    for (let gx = Math.floor(Math.min(ax, bx) / S); gx <= Math.floor(Math.max(ax, bx) / S); gx++)
+      for (let gy = Math.floor(Math.min(ay, by) / S); gy <= Math.floor(Math.max(ay, by) / S); gy++) {
+        const key = gx + ',' + gy;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(i);
+      }
+  }
+  const near = p => {
+    const [px, py] = xy(p), gx = Math.floor(px / S), gy = Math.floor(py / S);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const i of grid.get((gx + dx) + ',' + (gy + dy)) || []) {
+      const [ax, ay] = xy(sh[i - 1]), [bx, by] = xy(sh[i]), ux = bx - ax, uy = by - ay, l2 = ux * ux + uy * uy;
+      const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * ux + (py - ay) * uy) / l2)) : 0;
+      if (Math.hypot(px - ax - t * ux, py - ay - t * uy) <= S) return true;
+    }
+    return false;
+  };
+  let run = 0;
+  for (let i = 1; i < o.shape.length; i++) {
+    const a = o.shape[i - 1], b = o.shape[i], d = dist(a, b), n = Math.max(1, Math.ceil(d / 10));
+    for (let j = 1; j <= n; j++) {
+      if (near([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n])) run = 0;
+      else if ((run += d / n) >= STRAY_RUN) return true;
+    }
+  }
+  return false;
+}
 // Waar ligt p langs de lijn, en hoe ver ernaast
 function atLine(p, { shape, cum }) {
   const k = Math.cos(rad(p[1])) * 111320, m = 110540;
