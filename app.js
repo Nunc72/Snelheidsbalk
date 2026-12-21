@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '489';
+const VERSION = '490';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4458,7 +4458,7 @@ function fillTrailCard(c, t, info) {
 // ---------- Plekken uit In de buurt als kaartjes (eerst Winkels) ----------
 // Net als bij wandelpaden: onderin een kaartje per plek, opzij vegen gaat de lijst af. Op de kaart alle
 // plekken met hun icoon, de gekozen groot, en een stippellijn vanaf je positie (of het midden van de kaart).
-const PLACE_CARDS = new Set(['shops', 'food', 'shop', 'sleep', 'culture']);
+const PLACE_CARDS = new Set(['shops', 'food', 'shop', 'sleep', 'culture', 'money']);
 function openPlaces(p, list) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
   let at = list.nearAt || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' });
