@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '487';
+const VERSION = '488';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2842,8 +2842,8 @@ function tileItems(cat, tiles, at) {
       ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[p.sub] || NEAR[cat].icon, kind, named: !!p.name }) };
   }).sort((a, b) => a.d - b.d).filter(oneAtm(cat));
 }
-// Pinautomaten staan vaak met twee of drie naast elkaar: dezelfde naam binnen 30 m is één plek
-const oneAtm = cat => (p, i, all) => cat !== 'money' || !all.slice(0, i).some(q => q.title === p.title && dist(ll(p), ll(q)) < 30);
+// Pinautomaten staan vaak met twee of drie naast elkaar: dezelfde naam binnen 50 m is één plek
+const oneAtm = cat => (p, i, all) => cat !== 'money' || !all.slice(0, i).some(q => q.title === p.title && dist(ll(p), ll(q)) < 50);
 
 // Rond een punt: eerst de 9 tegels eromheen (circa 2 km), zijn er te weinig dan 25 (circa 3,5 km).
 // Een tegel in een stadscentrum is wel 300 kB: zijn de eerste 9 al zwaar, dan niet ruimer
@@ -2916,7 +2916,7 @@ function showCat() {
   else if (r > el.scrollLeft + el.clientWidth) el.scrollLeft = r - el.clientWidth + 10;
 }
 
-// Plekken rond één punt: eerst binnen 4 km, is daar weinig dan binnen 25 km
+// Plekken rond één punt: eerst binnen 4 km, is daar weinig dan binnen 25 km, en desnoods 100 km
 // 'want': zoveel plekken zijn nodig (5 per reeks, 25 voor de lijst Dichtbij)
 function nearList(cat, at, want = 5) {
   const key = cat + '|' + want + '|' + at.lat.toFixed(3) + '|' + at.lon.toFixed(3) + (cat === 'charging' ? '|' + Math.floor(Date.now() / NDW_FRESH) : '');
@@ -2932,10 +2932,14 @@ function nearList(cat, at, want = 5) {
       }
       const { items, enough } = await tileNear(cat, at, want);
       if (enough) return items;
-      // Te weinig dichtbij (platteland, of een vol stadscentrum): Photon vult aan, tot 25 km
-      const far = await photonNear(cat, at, 25).catch(() => []);
+      // Te weinig dichtbij (platteland, of een vol stadscentrum): Photon vult aan, tot 25 km,
+      // en zijn het er dan nog geen 10, tot 100 km
       const all = [...items];
-      for (const p of far) if (!all.some(q => dist(ll(p), ll(q)) < 40)) all.push(p);
+      for (const km of [25, 100]) {
+        const far = await photonNear(cat, at, km).catch(() => []);
+        for (const p of far) if (!all.some(q => dist(ll(p), ll(q)) < 40)) all.push(p);
+        if (all.length >= 10) break;
+      }
       return all.sort((a, b) => a.d - b.d).slice(0, 25);
     })().catch(e => { nearMemo.delete(key); throw e; }));
   }
