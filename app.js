@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '486';
+const VERSION = '487';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2655,6 +2655,8 @@ const NEAR = {
   shops: { label: 'Winkels', icon: 'ti-building-store',
     tags: { shop: ['supermarket', 'bakery', 'butcher', 'clothes', 'shoes', 'chemist', 'hairdresser', 'bicycle', 'books', 'florist',
       'doityourself', 'hardware', 'pet'], amenity: ['pharmacy', 'doctors', 'dentist'] } },
+  // Pinautomaten (vaak zonder naam; die heten dan gewoon 'Pinautomaat')
+  money: { label: 'Geld', icon: 'ti-cash-banknote', tags: { amenity: ['atm'] } },
   sleep: { label: 'Slapen', icon: 'ti-bed', tags: { tourism: ['hotel', 'guest_house', 'hostel', 'motel', 'camp_site', 'chalet'] } },
   culture: { label: 'Cultuur', icon: 'ti-building-arch',
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema'],
@@ -2674,7 +2676,7 @@ const KIND_NL = {
   zoo: 'Dierentuin', theme_park: 'Pretpark', aquarium: 'Aquarium', supermarket: 'Supermarkt', parking: 'Parkeerplaats',
   bakery: 'Bakker', butcher: 'Slager', clothes: 'Kledingwinkel', shoes: 'Schoenenwinkel', chemist: 'Drogist', hairdresser: 'Kapper',
   bicycle: 'Fietsenwinkel', books: 'Boekwinkel', florist: 'Bloemist', doityourself: 'Bouwmarkt', hardware: 'IJzerwaren',
-  pet: 'Dierenwinkel', pharmacy: 'Apotheek', doctors: 'Huisarts', dentist: 'Tandarts',
+  pet: 'Dierenwinkel', pharmacy: 'Apotheek', doctors: 'Huisarts', dentist: 'Tandarts', atm: 'Pinautomaat',
 };
 // Het icoon per soort plek (Tabler), voor de plekken met kaartjes; andere soorten de winkelpui
 const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_food: 'ti-burger', pub: 'ti-beer', biergarten: 'ti-beer',
@@ -2838,8 +2840,10 @@ function tileItems(cat, tiles, at) {
     return { lat: p.lat, lon: p.lon, title, sub: [p.name ? kind : '', place].filter(Boolean).join(' · '),
       name: [title, place].filter(Boolean).join(', '), d: dist(ll(at), ll(p)),
       ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[p.sub] || NEAR[cat].icon, kind, named: !!p.name }) };
-  }).sort((a, b) => a.d - b.d);
+  }).sort((a, b) => a.d - b.d).filter(oneAtm(cat));
 }
+// Pinautomaten staan vaak met twee of drie naast elkaar: dezelfde naam binnen 30 m is één plek
+const oneAtm = cat => (p, i, all) => cat !== 'money' || !all.slice(0, i).some(q => q.title === p.title && dist(ll(p), ll(q)) < 30);
 
 // Rond een punt: eerst de 9 tegels eromheen (circa 2 km), zijn er te weinig dan 25 (circa 3,5 km).
 // Een tegel in een stadscentrum is wel 300 kB: zijn de eerste 9 al zwaar, dan niet ruimer
@@ -2866,7 +2870,7 @@ async function photonNear(cat, at, km) {
   const res = await fetch(`${PHOTON.replace('/api/', '/reverse')}?${params}`);
   if (!res.ok) throw new Error('dienst bezet (' + res.status + ')');
   // Laadpalen hebben vaak geen naam; die heten dan gewoon 'Laadpaal'
-  return (await res.json()).features.filter(f => f.properties.name || cat === 'charging').map(f => {
+  return (await res.json()).features.filter(f => f.properties.name || cat === 'charging' || cat === 'money').map(f => {
     const pr = f.properties;
     const [lon, lat] = f.geometry.coordinates;
     const street = [pr.street, pr.housenumber].filter(Boolean).join(' ');
@@ -2875,7 +2879,7 @@ async function photonNear(cat, at, km) {
     return { lat, lon, title, sub: [pr.name ? KIND_NL[pr.osm_value] || '' : '', street, city].filter(Boolean).join(' · '),
       name: [title, street, city].filter(Boolean).join(', '), d: dist([at.lon, at.lat], [lon, lat]),
       ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[pr.osm_value] || NEAR[cat].icon, kind: KIND_NL[pr.osm_value] || '', named: !!pr.name }) };
-  }).sort((a, b) => a.d - b.d).slice(0, 25);
+  }).sort((a, b) => a.d - b.d).filter(oneAtm(cat)).slice(0, 25);
 }
 
 function renderCats() {

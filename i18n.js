@@ -56,7 +56,7 @@ const dec = x => (LANG === 'en' ? String(x) : String(x).replace('.', ','));
 
 let DICT = null;
 const PATS = [];
-const DICT_V = 23;
+const DICT_V = 24;
 function setDict(d) {
   DICT = d;
   PATS.length = 0;
