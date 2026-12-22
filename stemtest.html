@@ -54,6 +54,8 @@ const LINES = [
   ['gladheid', 'Let op, kans op gladheid.'], ['onweer', 'Let op, kans op onweer.'], ['hagel', 'Let op, kans op hagel.'],
   ['windstoten', 'Let op, zware windstoten.'], ['zware-regen', 'Let op, zware regen.'], ['sneeuw', 'Let op, sneeuw.'],
   ['mist', 'Let op, dichte mist.'], ['te-hard', 'Let op, je rijdt te hard.'], ['gps-weg', 'Het GPS-signaal is weg.'], ['gps-terug', 'Het GPS-signaal is terug.'],
+  ['kort-linksaf', 'Linksaf (na "Verderop", "Daarna")'], ['kort-rechtsaf', 'Rechtsaf'], ['kort-flauw-linksaf', 'Flauw linksaf'], ['kort-flauw-rechtsaf', 'Flauw rechtsaf'],
+  ['kort-scherp-linksaf', 'Scherp linksaf'], ['kort-scherp-rechtsaf', 'Scherp rechtsaf'], ['kort-rechtdoor', 'Rechtdoor'],
   ['volg-rechts', 'Volg de weg naar rechts.'], ['volg-links', 'Volg de weg naar links.'], ['oversteken', 'Oversteken.'], ['goede-weg', 'Je bent op de goede weg.'],
   ['voetgangersweg', 'Voetgangersweg.'], ['knik', 'Knik in de weg.']];
 let cur = new URLSearchParams(location.search).get('stem') || 'roos', audio = new Audio(), run = 0;
