@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '494';
+const VERSION = '495';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11510,8 +11510,9 @@ const VOICE_TYPE = { 4: 'je-bestemming', 5: 'bestemming-rechts', 6: 'bestemming-
 const voice = { on: false, muted: false, revealT: 0, ac: null, bufs: null, loading: null, playing: [], endAt: 0, msgEnd: 0, said: new WeakMap(),
   parkFor: null, wxFor: null, overSince: 0, fastAt: 0, gpsLost: false, visibleAt: Date.now() };
 try { voice.on = localStorage.getItem('voice') === '1'; } catch (e) { /* geen opslag */ }
-// Vijf stemmen met dezelfde zinnen; Javier staat los in stem/, de andere in een eigen map. Standaard Roos (19 dec)
-const VOICES = [['javier', 'Javier'], ['adam', 'Adam'], ['darius', 'Darius'], ['roos', 'Roos'], ['victoria', 'Victoria']];
+// Voor nu alleen Roos (Rik, 22 dec: "haal de andere stemmen weg", hij zoekt betere). Een nieuwe stem: map in stem/ en hier
+// erbij; vanaf twee stemmen staat de keuze "Stem" weer in het menu. De oude opnames staan nog in stem/
+const VOICES = [['roos', 'Roos']];
 voice.name = 'roos';
 try { const v = localStorage.getItem('voiceName'); if (VOICES.some(x => x[0] === v)) voice.name = v; } catch (e) { /* geen opslag */ }
 // Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
@@ -12561,7 +12562,7 @@ $('voicemenu').addEventListener('click', e => {
 });
 // Stem kiezen: onder Spraak, klapt de vijf namen uit; bij een keuze hoor je meteen een voorbeeldzin
 function syncVoicePick() {
-  $('voicepick').hidden = !voice.on;
+  $('voicepick').hidden = !voice.on || VOICES.length < 2;
   if (!voice.on) voicePickOpen(false);
   $('voicename').textContent = VOICES.find(v => v[0] === voice.name)[1];
   $('voicelist').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.voice === voice.name)));

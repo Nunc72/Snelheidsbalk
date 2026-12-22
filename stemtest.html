@@ -31,7 +31,7 @@
 <div class="voices" id="voices"></div>
 <ol id="list"></ol>
 <script>
-const VOICES = [['javier', 'Javier'], ['adam', 'Adam'], ['darius', 'Darius'], ['roos', 'Roos'], ['victoria', 'Victoria']];
+const VOICES = [['roos', 'Roos']];
 const LINES = [
   ['over-100m', 'Over 100 meter'], ['over-200m', 'Over 200 meter'], ['over-300m', 'Over 300 meter'], ['over-500m', 'Over 500 meter'],
   ['over-800m', 'Over 800 meter'], ['over-1km', 'Over 1 kilometer'], ['over-1500m', 'Over anderhalve kilometer'], ['over-2km', 'Over 2 kilometer'], ['verderop', 'Verderop'],
@@ -56,7 +56,7 @@ const LINES = [
   ['mist', 'Let op, dichte mist.'], ['te-hard', 'Let op, je rijdt te hard.'], ['gps-weg', 'Het GPS-signaal is weg.'], ['gps-terug', 'Het GPS-signaal is terug.'],
   ['volg-rechts', 'Volg de weg naar rechts.'], ['volg-links', 'Volg de weg naar links.'], ['oversteken', 'Oversteken.'], ['goede-weg', 'Je bent op de goede weg.'],
   ['voetgangersweg', 'Voetgangersweg.'], ['knik', 'Knik in de weg.']];
-let cur = new URLSearchParams(location.search).get('stem') || 'javier', audio = new Audio(), run = 0;
+let cur = new URLSearchParams(location.search).get('stem') || 'roos', audio = new Audio(), run = 0;
 const src = k => (cur === 'javier' ? 'stem/' : `stem/${cur}/`) + k + '.m4a';
 function mark(i) { document.querySelectorAll('li').forEach((li, j) => li.classList.toggle('on', j === i)); }
 function play(i) { run++; audio.pause(); audio.src = src(LINES[i][0]); audio.play(); mark(i); audio.onended = () => mark(-1); }
