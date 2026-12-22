@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '491';
+const VERSION = '492';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3383,6 +3383,9 @@ function setPlanning(on) {
 }
 
 function openSheet() {
+  // Afspelen (zie simPlay) stopt zodra je de planner opent. Eerst liep het erachter door: de groene knop ging dan ook
+  // afspelen in plaats van echt navigeren (22 dec)
+  if (sim.on) simStop();
   // Begin van het plannen: onthouden wat er liep en of de kaart je volgde
   if (!inSearch()) {
     plan.live = !!(state.nav || state.concept);
@@ -3481,7 +3484,16 @@ function plannedStops() {
 
 // Potloodje: het overzicht van de route die loopt (of bekeken wordt)
 function editRoute() {
+  // Tijdens het afspelen: dezelfde route weer in het overzicht, om opnieuw af te spelen of echt te starten
+  const played = sim.on ? sim.stops : null;
   openSheet();
+  if (played) {
+    setTravelMode(sim.mode);
+    plan.backHome = true;
+    stops = played;
+    showOverview();
+    return;
+  }
   stops = plannedStops() || [HERE, null];
   const c = state.concept;
   if (c && c.trail) savedPick = { nav: c.nav, sig: sigOf(c.stops, c.mode), trail: true };
@@ -13064,7 +13076,7 @@ function pointAlong(n, s) {
 // afslag, kruising of stop waar het over gaat (zie simHeard); daartussen vier keer (19 dec). De klok van de stem
 // loopt mee (navClock): "25 seconden niks gehoord" is dan ook 25 seconden fietsen. De echte GPS telt dan niet mee.
 // Stoppen met de knop van de route; na aankomst weer de echte positie.
-const sim = { on: false, timer: 0, nav: null, along: 0, end: 0, slowTo: 0, clock: 0, v: 0, x: 0, real: null };
+const sim = { on: false, timer: 0, nav: null, along: 0, end: 0, slowTo: 0, clock: 0, v: 0, x: 0, real: null, stops: null, mode: '' };
 function navClock() { return sim.on ? sim.clock : Date.now(); }
 // Een woord in een zin dat een actie is (een afslag, een stop), niet "over 100 meter", "daarna" of "rechtdoor"
 const SIM_ACT = /aanhouden$|af$|^rotonde|^bestemming$|^tussenstop|^veerpont|^afrit|^oprit|^invoegen$|^keer-om$/;
@@ -13117,7 +13129,11 @@ function simPlay() {
   const n0 = previewNav, v = (n0.mode === 'bicycle' ? 18 : n0.mode === 'pedestrian' ? 5 : 50) / 3.6;
   // Waar je echt bent, voor na het afspelen
   if (state.fix && !state.fix.sim) sim.real = state.fix;
+  sim.stops = [...stops];
+  sim.mode = n0.mode;
   sim.on = true;
+  // Afspelen is er voor de stem: een eerder gedempte rit telt niet
+  voice.muted = false;
   sim.v = v;
   sim.clock = Date.now();
   sim.slowTo = 0;
