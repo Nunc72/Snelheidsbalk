@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '499';
+const VERSION = '500';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11611,15 +11611,15 @@ function setInstrSub(sub) {
 const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-800m', 'over-1km', 'over-1500m', 'over-2km',
   'linksaf', 'rechtsaf', 'flauw-linksaf', 'flauw-rechtsaf', 'scherp-linksaf', 'scherp-rechtsaf', 'rechtdoor',
   'links-aanhouden', 'rechts-aanhouden', 'rechtdoor-aanhouden', 'afrit-links', 'afrit-rechts', 'oprit-links', 'oprit-rechts',
-  'invoegen', 'keer-om', 'rotonde-1', 'rotonde-2', 'rotonde-3', 'rotonde-4', 'rotonde-5', 'rotonde-rechtdoor',
+  'invoegen', 'keer-om', 'rotonde-1', 'rotonde-2', 'rotonde-3', 'rotonde-4', 'rotonde-5',
   'bestemming', 'bestemming-links', 'bestemming-rechts', 'je-bestemming', 'daarna', 'veerpont', 'herberekenen',
   'tussenstop', 'tussenstop-links', 'tussenstop-rechts', 'veerpont-verlaten', 'rotonde-6',
   'betaald-parkeren', 'parkeren-starten', 'parkeren-stoppen',
-  'file-verderop', 'file', 'stilstand', 'file-einde', 'sneller', 'afsluiting',
+  'file-verderop', 'file', 'stilstand', 'file-einde', 'afsluiting',
   'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug', 'goede-weg', 'verderop',
   'oversteken', 'voetgangersweg', 'volg-rechts', 'volg-links', 'knik',
   'kort-linksaf', 'kort-rechtsaf', 'kort-flauw-linksaf', 'kort-flauw-rechtsaf', 'kort-scherp-linksaf', 'kort-scherp-rechtsaf', 'kort-rechtdoor'];
-// Zinnen die alleen Roos heeft (22 dec); de andere stemmen zeggen dan de oude zin. Oversteken: een grote weg recht over.
+// Ontbreekt zo'n zin bij een stem, dan klinkt de oude zin (Roos en Adam hebben alles). Oversteken: een grote weg recht over.
 // Volg de weg naar rechts: een bocht waar je niet kunt afslaan. Knik in de weg: even links en meteen rechts, maar je gaat
 // gewoon rechtdoor
 const VOICE_STANDIN = { oversteken: ['rechtdoor', 'rechtdoor'], 'goede-weg': ['rechtdoor-aanhouden'], voetgangersweg: ['invoegen'],
@@ -11637,9 +11637,9 @@ const VOICE_TYPE = { 4: 'je-bestemming', 5: 'bestemming-rechts', 6: 'bestemming-
 const voice = { on: false, muted: false, revealT: 0, ac: null, bufs: null, loading: null, playing: [], endAt: 0, msgEnd: 0, said: new WeakMap(),
   parkFor: null, wxFor: null, overSince: 0, fastAt: 0, gpsLost: false, visibleAt: Date.now() };
 try { voice.on = localStorage.getItem('voice') === '1'; } catch (e) { /* geen opslag */ }
-// Voor nu alleen Roos (Rik, 22 dec: "haal de andere stemmen weg", hij zoekt betere). Een nieuwe stem: map in stem/ en hier
-// erbij; vanaf twee stemmen staat de keuze "Stem" weer in het menu. De oude opnames staan nog in stem/
-const VOICES = [['roos', 'Roos']];
+// Roos en sinds 23 dec de nieuwe Adam (Raymond van Narakeet), allebei met alle zinnen. Een nieuwe stem: map in stem/ en hier
+// erbij. Van Javier, Darius en Victoria staan de oude opnames nog in stem/, maar daar ontbreken zinnen
+const VOICES = [['roos', 'Roos'], ['adam', 'Adam']];
 voice.name = 'roos';
 try { const v = localStorage.getItem('voiceName'); if (VOICES.some(x => x[0] === v)) voice.name = v; } catch (e) { /* geen opslag */ }
 // Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
