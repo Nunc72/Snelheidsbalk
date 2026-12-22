@@ -510,7 +510,7 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .startmark { width: 18px; height: 18px; border-radius: 50%; background: #2E9E4F; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 
 /* Menu na lang drukken (en bij een eigen pin) */
-.pmenu { display: flex; flex-direction: column; align-items: center; z-index: 8; }
+.pmenu { display: flex; flex-direction: column; align-items: center; z-index: 51; }
 .pmenu.below { flex-direction: column-reverse; }
 .pcard { width: 236px; background: #fff; border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,.22); padding: 6px; }
 .ptitle { font-size: 13px; color: #8a8a8a; padding: 6px 10px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

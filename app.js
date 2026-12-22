@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '495';
+const VERSION = '496';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4490,8 +4490,9 @@ function placeCard(p) {
     + '<button type="button" class="px" aria-label="Sluiten"><i class="ti ti-x" aria-hidden="true"></i></button></div>'
     + `<div class="phead"><span class="psym">${iconHtml(p.icon || 'ti-map-pin')}</span><div class="ph"><div class="t1"></div><div class="t2"></div></div></div>`
     + '<div class="paddr" hidden><i class="ti ti-map-pin" aria-hidden="true"></i><span></span></div>'
-    + '<div class="tacts two">'
+    + '<div class="tacts three">'
     + '<button type="button" data-act="call" disabled><i class="ti ti-phone" aria-hidden="true"></i>Bel</button>'
+    + '<button type="button" data-act="share"><i class="ti ti-share" aria-hidden="true"></i>Deel</button>'
     + '<button type="button" data-act="pick" class="tkies"><i class="ti ti-check" aria-hidden="true"></i>Kies</button></div>'
     + '<div class="shopinfo"></div>';
   c.querySelector('.t1').textContent = p.title;
@@ -4501,6 +4502,7 @@ function placeCard(p) {
   px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(); });
   const call = c.querySelector('[data-act="call"]');
   call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
+  c.querySelector('[data-act="share"]').addEventListener('click', () => sharePlace({ lat: p.lat, lon: p.lon, name: p.title }, c.querySelector('.paddr span').textContent));
   const dest = { lat: p.lat, lon: p.lon, name: p.name, poi: { icon: p.icon || 'ti-building-store', kind: p.kind || '' } };
   // Kies: de plek in het veld waar je mee bezig was (zoals de groene knop op de kaart). Vanaf het beginscherm
   // (Zoek) wordt het de gevonden plek, met Vanaf en Route. Geen Start: niet ongemerkt vanaf je positie.
@@ -5282,6 +5284,12 @@ function lookPin(p, fly = true) {
   el.className = 'lookpin';
   el.innerHTML = '<svg viewBox="0 0 36 48" aria-hidden="true"><path d="M18 46.5C18 46.5 34 28.5 34 17A16 16 0 0 0 2 17C2 28.5 18 46.5 18 46.5Z"/><circle cx="18" cy="17" r="6"/></svg>';
   clearLook();
+  // Een tik op de pin zelf: het kaartje met de keuzes (in de planner en bij het kiezen op de kaart telt de tik voor de kaart)
+  el.addEventListener('click', e => {
+    if (!homeIdle() || Date.now() < lp.eatUntil) return;
+    e.stopPropagation();
+    if (placeMenu) closePlaceMenu(); else openPlaceMenu(p, pinAt(p), p);
+  });
   lookMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(map);
   // Iets verder uitgezoomd dan de plek zelf, voor wat stad of bergen eromheen (land en provincie blijven zo)
   const z = p.z || 16;
@@ -7095,7 +7103,10 @@ function closePlaceMenu() {
   placeMenu = null;
 }
 
-function openPlaceMenu(at, pin = null) {
+// De eigen pin die precies op deze plek staat (binnen een meter of twee)
+const pinAt = p => loadPins().find(q => dist([q.lon, q.lat], [p.lon, p.lat]) < 2) || null;
+// known: een plek waarvan we de naam al hebben (de grijze zoekpin); anders zoeken we het adres op
+function openPlaceMenu(at, pin = null, known = null) {
   closePlaceMenu();
   const el = document.createElement('div');
   el.className = 'pmenu';
@@ -7104,16 +7115,17 @@ function openPlaceMenu(at, pin = null) {
     + '<button type="button" data-act="route"><i class="ti ti-route" aria-hidden="true"></i>Route hier naartoe</button>'
     + '<button type="button" data-act="start"><i class="ti ti-flag" aria-hidden="true"></i>Vertrekpunt</button>'
     + '<button type="button" data-act="near"><i class="ti ti-map-search" aria-hidden="true"></i>Zoek nabij</button>'
+    + '<button type="button" data-act="share"><i class="ti ti-share" aria-hidden="true"></i>Deel</button>'
     + (pin ? '<button type="button" data-act="del" class="del"><i class="ti ti-trash" aria-hidden="true"></i>Pin verwijderen</button>'
       : '<button type="button" data-act="pin"><i class="ti ti-map-pin-plus" aria-hidden="true"></i>Plaats pin</button>')
     + '<form class="pinform" hidden><input type="text" enterkeyhint="done" placeholder="Naam van de pin" autocomplete="off" autocorrect="off" autocapitalize="sentences">'
     + '<button type="submit" aria-label="Pin plaatsen"><i class="ti ti-check" aria-hidden="true"></i></button></form>'
     + '</div><div class="ptail"></div>';
   shield(el);
-  const p = pin ? { lat: pin.lat, lon: pin.lon, name: pin.label || pin.name } : placeAt(at.lat, at.lon);
+  const p = pin ? { lat: pin.lat, lon: pin.lon, name: pin.label || pin.name } : known ? { lat: known.lat, lon: known.lon, name: known.name, naming: known.naming } : placeAt(at.lat, at.lon);
   const title = el.querySelector('.ptitle');
-  title.textContent = pin ? pin.label || withoutPostcode(pin.name) : 'Adres zoeken…';
-  if (p.naming) p.naming.then(() => { title.textContent = withoutPostcode(p.name); });
+  title.textContent = pin ? pin.label || withoutPostcode(pin.name) : known && !known.naming ? withoutPostcode(known.name) : 'Adres zoeken…';
+  if (p.naming) p.naming.then(() => { if (known) p.name = known.name; title.textContent = withoutPostcode(p.name); });
   // Bovenaan het scherm klapt het menu naar onderen
   const below = map.project([at.lon, at.lat]).y < 300;
   el.classList.toggle('below', below);
@@ -7122,6 +7134,10 @@ function openPlaceMenu(at, pin = null) {
   const card = el.querySelector('.pcard'), r = card.getBoundingClientRect();
   const dx = r.left < 8 ? 8 - r.left : r.right > innerWidth - 8 ? innerWidth - 8 - r.right : 0;
   card.style.transform = `translateX(${dx}px)`;
+  // Alle keuzes in beeld: past het kaartje niet tussen de bovenrand en het paneel onderin, dan schuift de kaart mee
+  const top = Math.min(innerHeight, ...[...document.querySelectorAll('.card.bottom')].filter(c => !c.hidden && c.offsetHeight).map(c => c.getBoundingClientRect().top));
+  const dy = r.top < 8 || r.height > top - 16 ? r.top - 8 : Math.max(0, r.bottom - (top - 8));
+  if (Math.abs(dy) > 1) { stopFollowing(); map.panBy([0, dy], { duration: 250 }); }
   el.addEventListener('click', e => {
     const b = e.target.closest('button[data-act]');
     if (b) placeAction(b.dataset.act, p, pin, el);
@@ -7143,6 +7159,7 @@ function placeAction(act, p, pin, el) {
     return;
   }
   closePlaceMenu();
+  if (act === 'share') { sharePlace(p, pin && pin.label ? withoutPostcode(pin.name) : ''); return; }
   // Een wandelpad (het detail of de bekeken route) vergeten: dit is iets nieuws
   if (trailView) leaveTrail();
   if (state.concept && state.concept.trail) { stopRoute(true); stops = []; savedPick = null; }
@@ -7171,6 +7188,38 @@ function placeAction(act, p, pin, el) {
   stops = act === 'start' ? [p, null] : [(planned && planned[0]) || HERE, p];
   showOverview();
 }
+
+// ---------- Een plek delen ----------
+// Via het deelmenu van de telefoon (Web Share, een open webstandaard): je kiest zelf WhatsApp, mail, Signal enzovoort.
+// De link opent de plek in Verlocidad. Erin zit een geo-adres (RFC 5870), achter het hekje: dat gaat niet naar de server.
+const placeLink = p => `${location.origin}${location.pathname}#geo:${p.lat.toFixed(5)},${p.lon.toFixed(5)}?q=${encodeURIComponent(p.name)}`;
+async function sharePlace(p, addr = '') {
+  const name = withoutPostcode(p.name), url = placeLink({ ...p, name });
+  const text = addr && addr !== name ? `${name}\n${addr}` : name;
+  if (navigator.share) {
+    try { await navigator.share({ title: name, text, url }); } catch (e) { /* zelf gesloten */ }
+    return;
+  }
+  try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Link gekopieerd'); } catch (e) { toast('Kopiëren lukt niet.'); }
+}
+function placeFromLink(hash) {
+  const m = /^#geo:(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)(?:\?q=([^&]*))?/.exec(hash || '');
+  if (!m || Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;
+  let name = '';
+  try { name = decodeURIComponent(m[3] || '').trim().slice(0, 120); } catch (e) { /* kapotte link: dan het adres */ }
+  return name ? { lat: +m[1], lon: +m[2], name } : placeAt(+m[1], +m[2]);
+}
+// Een gedeelde plek openen: op de kaart, met Vanaf en Route. Tijdens het rijden laten we de route met rust.
+function openPlaceLink() {
+  const p = placeFromLink(location.hash);
+  if (!p) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!homeIdle()) return;
+  stopFollowing();
+  showFound(p);
+  peek(false);
+}
+addEventListener('hashchange', openPlaceLink);
 
 // Lang drukken: 0,55 s stil op één plek. Met de muis werkt rechtsklikken ook.
 const lp = { timer: 0, x: 0, y: 0, opened: false, eatUntil: 0 };
@@ -7301,8 +7350,7 @@ function drawPin(pin) {
     el.appendChild(l);
   }
   shield(el);
-  // Kort tikken op het beginscherm: de pin wordt de gevonden plek (Nabij, Vanaf, Route, Start), ook als er al een plek stond.
-  // Lang drukken (of elders tikken): dezelfde keuzes als lang drukken op de kaart, met verwijderen.
+  // Een tik opent het kaartje met de keuzes, met delen en verwijderen (Rik, 22 dec). Lang drukken doet hetzelfde.
   let held = 0, eat = false;
   el.addEventListener('pointerdown', () => { eat = false; held = setTimeout(() => { eat = true; if (!msmap && $('search').hidden) openPlaceMenu(pin, pin); }, 550); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, () => clearTimeout(held)));
@@ -7321,14 +7369,7 @@ function drawPin(pin) {
       return;
     }
     if (msmap || !$('search').hidden) return;
-    if (homeIdle() && !placeMenu) {
-      stopFollowing();
-      showFound({ lat: pin.lat, lon: pin.lon, name: pin.label || pin.name }, false);
-      peek(false);
-      return;
-    }
-    closePlaceMenu();
-    openPlaceMenu(pin, pin);
+    if (placeMenu) closePlaceMenu(); else openPlaceMenu(pin, pin);
   });
   pinMarkers.set(pin.id, new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([pin.lon, pin.lat]).addTo(map));
 }
@@ -13419,6 +13460,8 @@ $('backupmenu').addEventListener('click', e => { e.stopPropagation(); toggleMapM
     history.replaceState(null, '', location.pathname + location.search);
     backupRestore(location.hash || '#herstel=' + linked);
   }
+  // Geopend via een gedeelde plek
+  openPlaceLink();
   // Bij het openen: heeft een ander toestel met dezelfde link iets nieuwers bewaard en is hier
   // niets veranderd, dan dat overnemen (opnieuw laden zolang je de app nog niet hebt aangeraakt)
   const secret = !linked && backupSecret(false);
