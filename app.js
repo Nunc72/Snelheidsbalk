@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '496';
+const VERSION = '497';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4980,6 +4980,7 @@ function renderStops(fresh = -1) {
     ul.appendChild(li);
   });
   syncStopBtn();
+  syncShare();
 }
 
 // Weghalen: elke regel mag weg, zolang er één overblijft. Gaat het vertrekpunt weg, dan wordt
@@ -7202,6 +7203,73 @@ async function sharePlace(p, addr = '') {
   }
   try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Link gekopieerd'); } catch (e) { toast('Kopiëren lukt niet.'); }
 }
+// Delen vanuit de planner (Rik, 22 dec): de bestemming als gewoon adres (daar maakt de telefoon van de ander zelf een
+// kaartlink van), of de adressen van de route als GPX, de open standaard voor routes. Nooit je huidige locatie.
+const shareStops = () => filled().filter(s => !s.here);
+const shareDest = () => { const l = filled().at(-1); return l && !l.here ? l : null; };
+// Zit er een straat met huisnummer in de naam? Anders (een museum, een pin) zoeken we het adres erbij
+const hasStreet = name => name.split(',').some(x => /\p{L}.*\s\d/u.test(x.trim()));
+const needAddr = p => !p.z && !p.naming && !hasStreet(p.name);
+function syncShare() {
+  const d = shareDest();
+  $('pshare').hidden = !d && shareStops().length < 2;
+  // Het adres alvast ophalen: het deelmenu mag alleen vlak na de tik open
+  if (d && needAddr(d)) placeAddress({ lat: d.lat, lon: d.lon }).catch(() => {});
+}
+async function shareDestination(p) {
+  const addr = needAddr(p) ? await Promise.race([placeAddress({ lat: p.lat, lon: p.lon }).catch(() => ''), new Promise(r => setTimeout(r, 2500, ''))]) : '';
+  // "1012JS Amsterdam" zonder komma ertussen: zo herkent een telefoon het als adres
+  const name = p.name.split(',').map(x => x.trim()).reduce((o, x, i, l) => o + (i ? (i > 1 && l[i - 1].length <= 10 && /\d/.test(l[i - 1]) && !/[a-z]/.test(l[i - 1]) ? ' ' : ', ') : '') + x, '');
+  const text = addr && !p.name.includes(addr) ? `${name}\n${addr}` : name;
+  if (navigator.share) {
+    try { await navigator.share({ text }); } catch (e) { if (e.name !== 'AbortError') toast('Delen lukt niet. Probeer het opnieuw.'); }
+    return;
+  }
+  try { await navigator.clipboard.writeText(text); toast('Adres gekopieerd'); } catch (e) { toast('Kopiëren lukt niet.'); }
+}
+function routeGpx(list) {
+  const x = v => String(v).replace(/[\u0000-\u001f]/g, ' ').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Verlocidad" xmlns="http://www.topografix.com/GPX/1/1">\n'
+    + `<rte><name>${x(list.map(p => p.name.split(', ')[0]).join(' → '))}</name>\n`
+    + list.map(p => `<rtept lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><name>${x(p.name)}</name></rtept>\n`).join('') + '</rte>\n</gpx>\n';
+}
+async function shareRoute(list) {
+  const file = new File([routeGpx(list)], 'route.gpx', { type: 'application/gpx+xml' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+    // Kan de browser geen GPX delen: het bestand bewaren
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) { if (e.name !== 'AbortError') toast('Delen lukt niet. Probeer het opnieuw.'); }
+}
+$('pshare').addEventListener('click', e => {
+  e.stopPropagation();
+  const d = shareDest(), list = shareStops();
+  if (list.length < 2) { if (d) shareDestination(d); return; }
+  // Meer adressen: kiezen tussen alleen de bestemming en de hele route
+  const body = parkSheetShell('Deel', '', '<i class="ti ti-share bkic" aria-hidden="true"></i>');
+  const ul = document.createElement('ul');
+  ul.className = 'vlist';
+  const row = (icon, title, sub, fn) => {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'button');
+    li.innerHTML = `<i class="ti ${icon} vic" aria-hidden="true"></i><div class="vt"><div></div><div class="v2" data-nt></div></div>`;
+    li.querySelector('.vt > div').textContent = title;
+    li.querySelector('.v2').textContent = sub;
+    li.addEventListener('click', () => { closeParkSheet(); fn(); });
+    ul.append(li);
+  };
+  if (d) row('ti-map-pin', 'Bestemming', withoutPostcode(d.name), () => shareDestination(d));
+  row('ti-route', 'Route (GPX)', list.map(p => p.name.split(', ')[0]).join(' → '), () => shareRoute(list));
+  body.append(ul);
+});
+
+// Veel adressen op een klein scherm: de drie ronde knoppen naast elkaar, anders vallen ze over de menuknop
+new ResizeObserver(() => { const o = $('overview'); if (o.offsetHeight) o.classList.toggle('tall', innerHeight - o.offsetHeight < 250); }).observe($('overview'));
+
 function placeFromLink(hash) {
   const m = /^#geo:(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)(?:\?q=([^&]*))?/.exec(hash || '');
   if (!m || Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;

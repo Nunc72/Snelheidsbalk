@@ -1100,6 +1100,8 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
 .planner .roundbtn .ti { font-size: 27px; }
 /* Zwevend boven het kaartje: het potlood om de gekozen route aan te passen, daarboven naar je positie */
 .pfloats { position: absolute; right: 0; bottom: calc(100% + 10px); display: flex; flex-direction: column; gap: 10px; }
+.planner.tall .pfloats { flex-direction: row; }
+.planner.tall .pmooi { bottom: calc(100% + 66px); }
 /* De mooie route wordt gezocht: een grijs, zacht knipperend vogeltje links boven het kaartje */
 .pmooi { position: absolute; left: 0; bottom: calc(100% + 10px); max-width: calc(100% - 60px); display: flex; align-items: center; gap: 6px;
   padding: 6px 11px; border-radius: 16px; background: #fff; color: #6b6b6b; font-size: 13px; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.2);
