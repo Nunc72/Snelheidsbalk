@@ -53,7 +53,9 @@ const LINES = [
   ['file-einde', 'Het einde van de file.'], ['sneller', 'Er is een snellere route.'], ['afsluiting', 'Let op, wegafsluiting op je route.'],
   ['gladheid', 'Let op, kans op gladheid.'], ['onweer', 'Let op, kans op onweer.'], ['hagel', 'Let op, kans op hagel.'],
   ['windstoten', 'Let op, zware windstoten.'], ['zware-regen', 'Let op, zware regen.'], ['sneeuw', 'Let op, sneeuw.'],
-  ['mist', 'Let op, dichte mist.'], ['te-hard', 'Let op, je rijdt te hard.'], ['gps-weg', 'Het GPS-signaal is weg.'], ['gps-terug', 'Het GPS-signaal is terug.']];
+  ['mist', 'Let op, dichte mist.'], ['te-hard', 'Let op, je rijdt te hard.'], ['gps-weg', 'Het GPS-signaal is weg.'], ['gps-terug', 'Het GPS-signaal is terug.'],
+  ['volg-rechts', 'Volg de weg naar rechts.'], ['volg-links', 'Volg de weg naar links.'], ['oversteken', 'Oversteken.'], ['goede-weg', 'Je bent op de goede weg.'],
+  ['voetgangersweg', 'Voetgangersweg.'], ['knik', 'Knik in de weg.']];
 let cur = new URLSearchParams(location.search).get('stem') || 'javier', audio = new Audio(), run = 0;
 const src = k => (cur === 'javier' ? 'stem/' : `stem/${cur}/`) + k + '.m4a';
 function mark(i) { document.querySelectorAll('li').forEach((li, j) => li.classList.toggle('on', j === i)); }

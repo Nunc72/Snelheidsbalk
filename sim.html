@@ -83,7 +83,8 @@ const SAY = { 'over-100m': 'Over 100 meter', 'over-200m': 'Over 200 meter', 'ove
   bestemming: 'je bent op je bestemming', 'bestemming-links': 'je bestemming ligt links', 'bestemming-rechts': 'je bestemming ligt rechts',
   tussenstop: 'tussenstop bereikt', 'tussenstop-links': 'je tussenstop ligt links', 'tussenstop-rechts': 'je tussenstop ligt rechts',
   veerpont: 'neem de veerpont', 'veerpont-verlaten': 'verlaat de veerpont', herberekenen: 'de route wordt opnieuw berekend',
-  'goede-weg': 'je bent op de goede weg', 'gps-weg': 'GPS weg', 'gps-terug': 'GPS terug' };
+  'goede-weg': 'je bent op de goede weg', 'gps-weg': 'GPS weg', 'gps-terug': 'GPS terug', oversteken: 'oversteken', voetgangersweg: 'voetgangersweg',
+  'volg-rechts': 'volg de weg naar rechts', 'volg-links': 'volg de weg naar links', knik: 'knik in de weg', verderop: 'verderop' };
 const sayText = keys => keys.map(k => SAY[k] || (k.startsWith('rotonde-') ? 'rotonde ' + k.slice(8) : k)).join(' ').replace(/^./, c => c.toUpperCase());
 
 // De app in het kader, met de simulator als GPS
