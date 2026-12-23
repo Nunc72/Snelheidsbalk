@@ -57,7 +57,8 @@ const LINES = [
   ['kort-linksaf', 'Linksaf (na "Verderop", "Daarna")'], ['kort-rechtsaf', 'Rechtsaf'], ['kort-flauw-linksaf', 'Flauw linksaf'], ['kort-flauw-rechtsaf', 'Flauw rechtsaf'],
   ['kort-scherp-linksaf', 'Scherp linksaf'], ['kort-scherp-rechtsaf', 'Scherp rechtsaf'], ['kort-rechtdoor', 'Rechtdoor'],
   ['volg-rechts', 'Volg de weg naar rechts.'], ['volg-links', 'Volg de weg naar links.'], ['oversteken', 'Oversteken.'], ['goede-weg', 'Je bent op de goede weg.'],
-  ['voetgangersweg', 'Voetgangersweg.'], ['knik', 'Knik in de weg.']];
+  ['voetgangersweg', 'Voetgangersweg.'], ['knik', 'Knik in de weg.'],
+  ['park-in', 'Ga het park in.'], ['park-uit', 'Ga het park uit.'], ['brug', 'Ga de brug over.']];
 let cur = new URLSearchParams(location.search).get('stem') || 'roos', audio = new Audio(), run = 0;
 const src = k => (cur === 'javier' ? 'stem/' : `stem/${cur}/`) + k + '.m4a';
 function mark(i) { document.querySelectorAll('li').forEach((li, j) => li.classList.toggle('on', j === i)); }

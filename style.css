@@ -444,6 +444,8 @@ body.voicetest .playbig { display: flex; }
 .voicemute.off { color: #8e8e93; }
 /* Stem testen: de meldknop staat linksonder, het spraakknopje dan erboven */
 .recenter.voicebad { right: auto; left: 16px; }
+/* Onderweg tik je niet precies: ook net naast de knop telt mee */
+.voicebad::before { content: ""; position: absolute; inset: -6px -20px -20px -16px; border-radius: 26px; }
 .voicebad.done { color: #34C759; }
 .voicebad.mic { background: #E5484D; color: #fff; }
 body.voicetest .recenter.voicemute { margin-bottom: 64px; }
