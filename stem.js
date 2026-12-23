@@ -9,14 +9,14 @@ const Stem = (() => {
 const STEM = {
   HOEK: 40,        // vanaf hier is het een afslag
   FLAUW: 25,       // tussen FLAUW en HOEK: alleen iets zeggen als je echt kunt kiezen
-  RUIM: 55,        // een bocht met een zijweg erin is vanaf hier "volg de weg"; daaronder rechtdoor
   SCHERP: 120,
   RECHT: 25,       // zoveel mag de richting voor en na een knik verschillen
   KNIK: 50,        // twee hoeken van zoveel, heen en terug
   LANG: 30,        // en binnen 30 m
-  OPZIJ: 15,       // Rik: een knik is hooguit 15 m opzij
-  OPZIJ_WEG: 23,   // in een weg zonder zijweg mag dat wat meer zijn: daar valt niks te kiezen
-  SAMEN: 45,       // punten binnen 45 m horen bij elkaar
+  OPZIJ: 20,       // Rik: een knik is hooguit 20 m opzij, daarboven zijn het twee afslagen
+  OPZIJ_WEG: 23,   // zonder zijweg iets ruimer: zijn eigen voorbeeld van een knik meet 22 m
+  STILLE: 10,      // en onder 10 m zeg je er alleen iets over bij twee duidelijke hoeken
+  SAMEN: 52,       // Rik: ligt de volgende binnen 50 m, dan noem je hem mee (zijn voorbeeld bij de rotonde meet 51)
   AANKONDIGEN: 75, // Rik: hooguit 75 m vooraf
   STIL: 200,       // na 200 m stilte: rechtdoor of goede weg
 };
@@ -52,12 +52,12 @@ function draaien(r) {
 // Eerst weg wat elkaar opheft (heen en meteen weer terug), dan samen wat een bocht is
 function hoeken(r) {
   const los = [], l = [];
+  const keus = x => r.nodes.some(n => Math.abs(n.at - x) < 7 && n.open.length);
   // Een piekje in de lijn (binnen 3,5 m heen en terug) is tekenwerk, geen bocht
   for (const x of draaien(r)) {
     const h = los[los.length - 1];
     if (h && Math.sign(h.t) !== Math.sign(x.t) && x.at - h.at < 3.5) { h.t += x.t; h.top = Math.abs(h.t); h.tot = x.at; if (h.top < 8) los.pop(); } else los.push(x);
   }
-  const keus = x => r.nodes.some(n => Math.abs(n.at - x) < 7 && n.open.length);
   for (let i = 0; i < los.length; i++) {
     let g = null;
     const p = los[i - 1], midden = p && !p.op && Math.sign(p.t) === Math.sign(los[i].t) && los[i].at - p.at < 10 && p.top >= 25 && p.top < 60;
@@ -79,7 +79,7 @@ function hoeken(r) {
       g.forEach(x => { x.op = true; });
       const kop = [0, 0]; for (const x of g) kop[x.t > 0 ? 1 : 0] += Math.abs(x.t);
       const eerste = g.find(x => x.top >= 25) || g[0];
-      l.push({ at: eerste.at, van: g[0].at, tot: g[g.length - 1].tot, t: 0, top: 0, knik: Math.min(...kop) >= STEM.KNIK && (g.op >= 5 || Math.min(...[-1, 1].map(k => Math.max(...g.filter(x => Math.sign(x.t) === k).map(x => x.top)))) >= STEM.HOEK) });
+      l.push({ at: eerste.at, van: g[0].at, tot: g[g.length - 1].tot, t: 0, top: 0, knik: g.op > STEM.STILLE || Math.min(...kop) >= STEM.KNIK && (g.op >= 5 || Math.min(...[-1, 1].map(k => Math.max(...g.filter(x => Math.sign(x.t) === k).map(x => x.top)))) >= STEM.HOEK) });
       i += g.length - 1; continue;
     }
     const x = { ...los[i] }, h = l[l.length - 1];
@@ -133,11 +133,9 @@ function tegenkomen(r) {
     const vorige = Math.max(0, ...U.filter(u => u.tot < x).map(u => u.tot)) + 1, volg = Math.min(r.total, ...U.filter(u => u.at > x).map(u => u.at)) - 1;
     const t = g180(richting(r, x + 4, Math.min(volg, x + 34)) - richting(r, Math.max(vorige, x - 34), x - 4)), d = Math.sign(t);
     const rechtdoor = N.some(n => n.at > x - 30 && n.at < x + 12 && takken(n).some(q => Math.sign(q) === -d && Math.abs(q) < 60));
-    // De weg buigt en er is een zijweg de andere kant op, maar je blijft op je weg: pas bij een ruime bocht "volg de weg" (Rik, 23 dec), anders rechtdoor
-    const zij = !rechtdoor && N.some(n => Math.abs(n.at - x) < 30 && takken(n).some(q => Math.sign(q) === -d));
     if (Math.abs(t) < (rechtdoor ? 35 : 40)) { bocht = null; continue; }
-    if (bocht && x - bocht.x < 80) { bocht.x = x; if (Math.abs(t) > bocht.t) { bocht.t = Math.abs(t); bocht.u.at = bocht.u.tot = x - 10; if (!zij || Math.abs(t) >= STEM.RUIM) maak(bocht.u, d); } continue; }
-    bocht = { x, t: Math.abs(t), u: { at: x - 10, tot: x - 10, soort: 'recht', zeg: ['rechtdoor'] } }; if (!zij || Math.abs(t) >= STEM.RUIM) maak(bocht.u, d); bochten.push(bocht.u);
+    if (bocht && x - bocht.x < 80) { bocht.x = x; if (Math.abs(t) > bocht.t) { bocht.t = Math.abs(t); bocht.u.at = bocht.u.tot = x - 10; maak(bocht.u, d); } continue; }
+    bocht = { x, t: Math.abs(t), u: { at: x - 10, tot: x - 10 } }; maak(bocht.u, d); bochten.push(bocht.u);
   }
   uit.push(...bochten);
   // Een splitsing van parkpaden waar je (bijna) rechtdoor gaat: houd links of rechts aan
@@ -146,8 +144,7 @@ function tegenkomen(r) {
     const o = g180(n.outH - n.inH), ander = takken(n).filter(x => Math.abs(x - o) >= 20 && Math.abs(x - o) <= 60 && Math.abs(x) < 60);
     if (Math.abs(o) < STEM.HOEK && ander.length) uit.push({ at: n.at, tot: n.at, soort: 'houd', zeg: [(ander.some(x => x > o) ? 'links' : 'rechts') + '-aanhouden'] });
   }
-  // Een brug: niet waar je net een afslag of een grote weg hebt, dan is die zin al genoeg
-  for (const x of r.bridges) if (!r.wide.some(w => Math.abs(w - x) < 25) && !uit.some(u => u.soort === 'afslag' && u.at > x - 12 && u.at < x + 20)) uit.push({ at: x, tot: x, soort: 'brug', zeg: ['brug'] });
+  for (const x of r.bridges) uit.push({ at: x, tot: x, soort: 'brug', zeg: ['brug'] });
   for (const [a, b] of r.parken) {
     if (a > 20) uit.push({ at: a, tot: a, soort: 'park-in', zeg: ['park-in'] });
     if (b < r.total - 20) uit.push({ at: b, tot: b, soort: 'park-uit', zeg: ['park-uit'] });
@@ -174,7 +171,7 @@ function bijElkaar(r, l) {
   // Oversteken en meteen het park in: een zin. Alle hoekjes van de lijn daar horen bij het oversteken
   for (const p of l.filter(x => x.soort === 'park-in')) {
     const keten = []; let tot = p.at;
-    for (const x of l.filter(x => x.at <= p.at && x !== p).reverse()) { if (tot - x.at > 30 || x.soort === 'stop') break; keten.push(x); tot = x.at; }
+    for (const x of l.filter(x => x.at <= p.at && x !== p).reverse()) { if (tot - x.at > 30 || p.at - x.at > 60 || x.soort === 'stop') break; keten.push(x); tot = x.at; }
     const o = keten.find(x => x.soort === 'oversteek');
     if (!o || !keten.some(x => x.soort === 'afslag' || x.soort === 'knik') || keten.some(x => x.soort === 'afslag' && x.at > o.at + 7)) continue;
     keten.forEach(x => { x.weg = true; }); o.weg = false; o.at = keten[keten.length - 1].at; o.park = p; p.weg = true; o.zeg = ['oversteken', 'park-in']; o.tot = p.at;
@@ -192,6 +189,8 @@ function bijElkaar(r, l) {
     if (b) { a.weg = true; o.voor = true; o.at = a.at; }
   }
   l = l.filter(x => !x.weg).sort((a, b) => a.at - b.at);
+  // Twee keer dezelfde bocht vlak na elkaar is een bocht
+  l = l.filter((x, i) => !(i && x.soort === 'volg' && l[i - 1].soort === 'volg' && x.zeg[0] === l[i - 1].zeg[0] && x.at - l[i - 1].tot < 25));
   const uit = [];
   for (let i = 0; i < l.length; i++) {
     const a = l[i], b = l[i + 1], gat = b ? b.at - a.tot : Infinity;
@@ -202,28 +201,28 @@ function bijElkaar(r, l) {
       const bij = l.some(x => x !== a && (x.soort === 'afslag' || x.soort === 'knik') && x.at >= a.at - 14 && x.at <= a.tot + 7 && !(x.at > a.at + 6.9));
       if (bij) continue;
       if (b && b.soort === 'park-in' && gat < 30) { a.zeg = ['oversteken', 'park-in']; b.op = true; a.tot = b.at; }
-      else if (!(t && t.soort === 'afslag' && t.at - a.at >= 7 && t.at - a.at < STEM.SAMEN)) { if (!(b && DRAAI.has(b.soort) && gat < 25)) uit.push({ at: a.at, soort: 'recht', los: ['rechtdoor'], samen: ['rechtdoor'] }); continue; }
+      else if (!(t && t.soort === 'afslag' && t.at - a.at >= 7 && t.at - a.at < STEM.SAMEN)) { if (!(b && (DRAAI.has(b.soort) || b.soort === 'brug') && gat < 25)) uit.push({ at: a.at, soort: 'recht', los: ['rechtdoor'], samen: ['rechtdoor'] }); continue; }
     }
     // Bij een tussenstop: hoe je daarna verder gaat
     if (a.soort === 'stop') {
       const t = g180(richting(r, a.at + 8, a.at + 30) - richting(r, a.at - 30, a.at - 8)), n = l.slice(i + 1).find(x => x.soort === 'afslag' && x.at - a.at < 25);
       const z = Math.abs(t) >= 150 ? 'keer-om' : Math.abs(t) >= 55 ? kant(t) + 'af' : n ? n.zeg[0] : 'rechtdoor';
-      uit.push({ at: a.at, soort: 'stop', los: ['tussenstop', z], samen: ['tussenstop', z], zij: a.zeg[0], bron: a }); continue;
+      uit.push({ at: a.at, soort: 'stop', los: ['tussenstop', z], samen: ['tussenstop', z], vooraf: [a.zeg[0], 'daarna', z], zij: a.zeg[0], bron: a }); continue;
     }
     if (a.soort === 'eind') { uit.push({ at: a.at, soort: 'eind', los: a.zeg, samen: a.zeg }); continue; }
-    let los = a.zeg.slice(), n = l.slice(i + 1).find(x => !x.op && !(x.soort === 'brug' && a.soort === 'afslag' && l.some(y => y.soort === 'afslag' && y.at > x.at && y.at - a.tot < 60)));
+    let los = a.zeg.slice(), n = l.slice(i + 1).find(x => !x.op);
     // Meteen het park in of uit na een afslag: in dezelfde zin
-    if ((a.soort === 'afslag' || a.soort === 'knik') && n && (n.soort === 'park-in' || n.soort === 'park-uit' && !l.some(x => x.soort === 'oversteek' && x.at > n.at - 5 && x.at < n.at + 45)) && n.at - a.tot < (n.soort === 'park-in' ? 40 : 25)) { los = [...los, ...n.zeg]; n.op = true; n = l.slice(l.indexOf(n) + 1).find(x => !x.op); }
+    if ((a.soort === 'afslag' || a.soort === 'knik') && n && (n.soort === 'park-in' || n.soort === 'brug' || n.soort === 'park-uit' && (n.at - a.tot < 8 || !l.some(x => x.soort === 'oversteek' && x.at > n.at - 5 && x.at < n.at + 45))) && n.at - a.tot < (n.soort === 'park-in' ? 40 : n.soort === 'brug' ? 20 : 25)) { los = [...los, ...n.zeg]; n.op = true; n = l.slice(l.indexOf(n) + 1).find(x => !x.op); }
     let samen = los, na = null;
-    // Twee keer aanhouden: "daarna" alleen als het er echt vlak na komt (23 dec)
-    const ver = a.soort === 'volg' || a.soort === 'houd' ? (n && n.soort === 'houd' ? 60 : 130) : DRAAI.has(a.soort) || a.soort === 'knik' ? 80 : a.soort === 'brug' ? 60 : STEM.SAMEN;
-    if (n && n.at - a.tot < ver && n.soort !== 'volg' && n.soort !== 'recht' && n.soort !== 'brug' && n.soort !== 'knik' && !(n.soort === 'oversteek' && a.soort !== 'park-uit') && !n.soort.startsWith('park') && n.soort !== 'pont') { samen = [...los, 'daarna', n.soort === 'oversteek' ? 'oversteken' : n.zeg[0]]; na = n; }
+    const slot = x => x.soort === 'knik' && l.some(y => y.soort === 'eind' && y.at - x.tot < 50); // daar klinkt gewoon rechtdoor
+    if (n && n.at - a.tot < STEM.SAMEN && n.soort !== 'volg' && !slot(n) && !(n.soort === 'oversteek' && a.soort !== 'park-uit')) { samen = [...los, 'daarna', n.soort === 'oversteek' ? 'oversteken' : n.zeg[0]]; na = n; }
     if (a.soort === 'knik' && n && n.soort === 'eind' && n.at - a.tot < 50) { los = ['rechtdoor']; samen = ['rechtdoor', 'daarna', n.zeg[0]]; }
     uit.push({ at: a.at, tot: a.tot, soort: a.soort, los, samen, bron: a, na });
     // Na een knik waar verder niets volgt: gewoon rechtdoor
     if (a.soort === 'knik' && !na && !l.some(x => x.at > a.tot + 14 && x.at < a.tot + 35)) uit.push({ at: a.tot + 9, soort: 'na', los: ['rechtdoor'], samen: ['rechtdoor'] });
   }
-  return uit;
+  // Na een knik geen losse "rechtdoor" als die er bij de volgende kruising al vlak achteraan komt
+  return uit.filter((x, i) => !(x.soort === 'na' && uit[i + 1] && uit[i + 1].soort === 'recht' && uit[i + 1].at - x.at < 60));
 }
 // ---- Stap 3: wanneer zeg je het? ----
 // Voor alles hetzelfde: aankondigen tussen 75 en 50 m ervoor (samen met wat er vlak na komt), en op de plek zelf (los).
@@ -234,10 +233,9 @@ function spreker(r, oud, stil = false) {
   const z = bijElkaar(r, tegenkomen(r)), staat = new Map();
   let { laatst, bezig, eerste } = oud ? oud.stand() : { laatst: 0, bezig: 0, eerste: !stil };
   if (oud) for (const p of z) { const q = oud.punten.find(q => Math.abs(q.at - p.at) < 15 && q.los[0] === p.los[0]); if (q && oud.staat.get(q)) staat.set(p, oud.staat.get(q)); }
-  const RICHTING = /^((flauw-|scherp-)?(links|rechts)af|(links|rechts)-aanhouden|(je-)?bestemming.*|tussenstop.*|rotonde.*|veerpont)$/;
   // Een stuk lopen met de fiets aan de hand (20 m of meer): "voetgangersweg", achter wat er toch al klinkt. Niet als het de
   // oversteek naar een park is, die hoor je al
-  const lopen = r.lopen.filter(([a, b]) => b - a >= 20 && !z.some(p => p.soort === 'oversteek' && p.bron.park && a > p.at - 10 && a < p.tot + 10)), gelopen = oud ? oud.gelopen : new Set();
+  const lopen = r.lopen.filter(([a, b]) => b - a >= 20 && !z.some(p => p.soort === 'oversteek' && p.bron.park && b > p.at - 10 && a < p.tot + 10)), gelopen = oud ? oud.gelopen : new Set();
   const spreek = (at, v, naast) => {
     const k = zin(at, v, naast), l = lopen.find(([a]) => a - at <= Math.max(15, v * 4) && a - at > -15 && !gelopen.has(a));
     if (!l || !k && at < bezig || spreek.vooraf && k && k[0] !== 'goede-weg') return k;
@@ -267,20 +265,14 @@ function spreker(r, oud, stil = false) {
       const q = p.na && keys.includes('daarna') && z.find(x => x.bron === p.na);
       if (q && !staat.get(q)) staat.set(q, .5);
       return keys; };
-    const wandel = r.mode === 'pedestrian', // Aanhouden en de weg volgen: alleen vlak ervoor, tenzij er meteen iets achteraan komt
-      kan = RICHTING.test(p.los[0]) && (p.soort !== 'houd' || !!p.na);
+    const wandel = r.mode === 'pedestrian', kan = p.soort !== 'na';
     // Vooruit genoeg tijd om te horen; al aangekondigd: dan pas echt op de plek zelf
-    const plek = p.soort === 'afslag' || p.soort === 'rotonde' ? (was ? Math.max(12, v * 3) : wandel ? 15 : Math.max(20, v * 5)) : p.soort === 'eind' ? 0 : p.soort === 'na' ? 7 : Math.max(wandel ? 20 : 30, v * 6);
-    // Rechtdoor bij een kruising: alleen als je al even niks hoorde
-    if (p.soort === 'recht' && !eerste && at - laatst < 60 && d <= plek) return null;
+    const plek = p.soort === 'afslag' || p.soort === 'rotonde' ? (was ? Math.max(12, v * 3) : wandel ? 15 : Math.max(20, v * 5)) : p.soort === 'eind' ? 0 : p.soort === 'na' ? 7 : was === 1 ? Math.max(15, v * 4) : Math.max(wandel ? 20 : 30, v * 6);
     if (was < 2 && p.soort !== 'eind' && d <= plek) return zeg(was === 1 || was && !(p.na && !(staat.get(z.find(x => x.bron === p.na)) || 0)) ? p.los : p.samen, true);
     if ((was < .5 || was < 1 && p.na) && kan && d <= STEM.AANKONDIGEN && (d > 45 || eerste && d > plek + 3) && (!i || at > (z[i - 1].tot || z[i - 1].at) + 5)) {
-      // Twee samen: meteen de richtingen, behalve als er eerst nog een zijweg dezelfde kant op ligt
-      const k = p.bron && p.bron.kant, zijweg = k && r.nodes.some(n => n.at > at + 5 && n.at < p.at - 12 && n.alts.some(a => n.open.includes(a) && Math.sign(g180(a - n.inH)) === k && Math.abs(g180(a - n.inH)) > 40));
-      const vooraf = p.samen.filter(x => !x.startsWith('park-')); // het park hoor je bij het park zelf
-      return zeg(p.zij ? ['over-100m', p.zij] : p.na && !zijweg ? vooraf : ['over-100m', ...vooraf], false);
+      return zeg(['over-100m', ...(p.vooraf || p.samen)], false);
     }
-    if (eerste && (d > STEM.AANKONDIGEN || !kan && d > plek + v * 3) || at - laatst >= STEM.STIL && d > 90) { const k = eerste ? ['rechtdoor'] : ['goede-weg']; laatst = at; eerste = false; bezig = at + v * 2; spreek.vooraf = true; return k; }
+    if (eerste && (d > STEM.AANKONDIGEN || !kan && d > plek + v * 3) || at - laatst >= STEM.STIL && d > plek + v * 2.5) { const k = eerste ? ['rechtdoor'] : ['goede-weg']; laatst = at; eerste = false; bezig = at + v * 2; spreek.vooraf = true; return k; }
     return null;
   };
   return Object.assign(spreek, { punten: z, staat, gelopen, vooraf: false, stand: () => ({ laatst, bezig, eerste }) });

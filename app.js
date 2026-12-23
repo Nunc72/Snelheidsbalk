@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '509';
+const VERSION = '510';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11109,7 +11109,7 @@ const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-8
   'gladheid', 'onweer', 'hagel', 'windstoten', 'zware-regen', 'sneeuw', 'mist', 'te-hard', 'gps-weg', 'gps-terug', 'goede-weg', 'verderop',
   'oversteken', 'voetgangersweg', 'volg-rechts', 'volg-links', 'knik',
   'kort-linksaf', 'kort-rechtsaf', 'kort-flauw-linksaf', 'kort-flauw-rechtsaf', 'kort-scherp-linksaf', 'kort-scherp-rechtsaf', 'kort-rechtdoor',
-  'park-in', 'park-uit', 'brug'];
+  'park-in', 'park-uit', 'brug', 'kort-park-in', 'kort-park-uit', 'kort-brug'];
 // Ontbreekt zo'n zin bij een stem, dan klinkt de oude zin (Roos en Adam hebben alles). Oversteken: een grote weg recht over.
 // Volg de weg naar rechts: een bocht waar je niet kunt afslaan. Knik in de weg: even links en meteen rechts, maar je gaat
 // gewoon rechtdoor
@@ -11280,7 +11280,7 @@ function voiceStop() {
 }
 // "Sla" en "ga" alleen op het moment zelf (Rik, 22 dec): na "verderop", "over 300 meter" en "daarna" alleen "linksaf" of "rechtdoor"
 function voiceShort(keys, has) {
-  return keys.map((k, i) => (i && /^over-|^verderop$|^daarna$/.test(keys[i - 1]) && VOICE_CLIPS.includes('kort-' + k) && has('kort-' + k) ? 'kort-' + k : k));
+  return keys.map((k, i) => (keys.slice(0, i).some(x => /^over-|^verderop$|^daarna$/.test(x)) && VOICE_CLIPS.includes('kort-' + k) && has('kort-' + k) ? 'kort-' + k : k));
 }
 // Zinnen achter elkaar, met een heel kort pauzetje. Een nieuwe instructie onderbreekt een vorige
 // instructie; een melding (queue) wacht tot de vorige zin klaar is, en een instructie wacht op een melding.
