@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '515';
+const VERSION = '516';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11482,7 +11482,7 @@ function stemRoute(n) {
   return { mode: n.mode, total: n.total, shape: n.shape, cum: n.cum, kaal: !!n.trail, legs: n.legs.map(l => [l.begin, l.end]),
     mans: n.maneuvers.filter(m => !m.extra).map(m => ({ type: m.was != null ? m.was : m.type, at: at(m), exit: m.roundabout_exit_count })),
     side: n.maneuvers.filter(m => m.type >= 4 && m.type <= 6).map(m => [at(m), m.type, m.leg]),
-    nodes: n.nodes || [], wide: n.wide || [], bridges: n.bridges || [], parken: n.parken || [], lopen: (n.mode === 'bicycle' && n.walkParts) || [] };
+    nodes: n.nodes || [], wide: n.wide || [], bridges: n.bridges || [], parken: n.parken || [], zonder: n.zonder || [], lopen: (n.mode === 'bicycle' && n.walkParts) || [] };
 }
 function stemMaak(n) {
   // Niet in de opslag bij de route (een functie kan daar niet in)
@@ -11514,6 +11514,7 @@ function stemMaak(n) {
 // Een zijweg waar je op de fiets in kunt (geen stoep, inrit of parkeerplaats)
 const BIKE_ALT = new Set(['road', 'living_street', 'cycleway', 'mountain_bike', 'track', 'path', 'alley', 'pedestrian']);
 // De routedienst zegt per zijweg 'both', 'forward' (je mag erin), 'backward' (alleen tegemoetkomend) of niets (geen fietsweg)
+const NO_SIDE = new Set(['pedestrian_crossing', 'driveway', 'drive_through', 'steps', 'sidewalk']);
 const BIKE_IN = new Set(['both', 'forward']);
 const XING_MAIN = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']), XING_CLASSES = new Set([...XING_MAIN, 'unclassified', 'residential']);
 // Een hoekverschil tussen -180 en 180 graden
@@ -11524,7 +11525,7 @@ const norm180 = d => ((d % 360) + 540) % 360 - 180;
 async function walkCrossings(n) {
   if (!n.trip || n.kruis) return;
   n.kruis = true;
-  const walk = n.mode === 'pedestrian', nodes = [], wide = [], bridges = [];
+  const walk = n.mode === 'pedestrian', nodes = [], wide = [], bridges = [], zonder = [];
   // Tegelijk met de kruispunten; lukt dat niet, dan zonder
   const green = Promise.race([parkRanges(n), new Promise(r => setTimeout(r, 12000, []))]).catch(() => []);
   let off = 0;
@@ -11580,6 +11581,12 @@ async function walkCrossings(n) {
         const has = (x, y) => !!x && (x.names || []).includes(y), road = x => ((x && x.end_node || {}).intersecting_edges || []).some(y => y.use === 'road' && XING_CLASSES.has(y.road_class));
         const split = !walk && !main && name && next && back && (e.length || 0) <= 0.025 && !has(next, name) && !has(back, name) && roads.length && road(back);
         if ((main || split) && e.end_shape_index != null && at(e.end_shape_index) != null) wide.push(at(e.end_shape_index));
+        // De stukken zonder een enkele zijweg: een bocht daar is geen afslag (Rik, 24 dec). Een stoep, zebra of oprit is geen
+        // zijweg; een pad waar je mag fietsen wel, en ook een voetpad dat rechtdoor gaat waar jij afbuigt
+        const van = at(e.begin_shape_index), tot = at(e.end_shape_index), stuk = zonder[zonder.length - 1];
+        if (van != null && tot != null) { if (stuk && stuk[2] && Math.abs(stuk[1] - van) < 1) stuk[1] = tot; else zonder.push([van, tot, true]); }
+        if (zonder.length) zonder[zonder.length - 1][2] = !((e.end_node || {}).intersecting_edges || []).some(x => !NO_SIDE.has(x.use)
+          && !(x.use === 'footway' && !BIKE_IN.has(x.cyclability) && x.begin_heading != null && e.end_heading != null && Math.abs(norm180(x.begin_heading - e.end_heading)) >= 45));
         // Een voetpad telt alleen als je er echt mag fietsen (in een park)
         const alts = ((e.end_node || {}).intersecting_edges || []).filter(x => x.begin_heading != null
           && (BIKE_ALT.has(x.use) || (x.use === 'footway' && BIKE_IN.has(x.cyclability))));
@@ -11594,6 +11601,7 @@ async function walkCrossings(n) {
   n.nodes = nodes.sort((a, b) => a.at - b.at);
   n.wide = wide.sort((a, b) => a - b);
   n.bridges = bridges.sort((a, b) => a - b);
+  n.zonder = zonder.map(z => [z[0], z[1]]);
   stemMaak(n);
   n.parken = await green;
   if (n.parken.length) stemMaak(n);

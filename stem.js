@@ -126,6 +126,8 @@ function tegenkomen(r) {
     const a = Math.abs(h.t), k = knoop(h.at), open = k ? takken(k) : [], d = Math.sign(h.t);
     const echt = Math.abs(g180(richting(r, h.tot + 1, h.tot + 21) - richting(r, h.van - 21, h.van - 1)));
     if (a >= STEM.HOEK && (h.top >= 35 || a >= 75 && h.tot - h.van <= 12 || h.dicht >= 50)) {
+      // Geen zijweg in de buurt: de weg zelf buigt, je slaat niet af (Rik, 24 dec, Plantage Muidergracht). Niet vlak bij een oversteek
+      if ((r.zonder || []).some(([p, q]) => h.van > p + 12 && h.tot < q - 12) && !r.wide.some(x => Math.abs(x - h.at) < 30)) { uit.push({ at: h.at, tot: h.tot, soort: 'afslag', kant: d, zeg: ['volg-' + kant(d)] }); continue; }
       // Een Y: de andere tak gaat net zo schuin de andere kant op
       const y = a <= 75 && open.some(x => Math.sign(x) === -d && Math.abs(x) >= 45 && Math.abs(x) <= 75);
       uit.push({ at: h.at, tot: h.tot, soort: 'afslag', kant: d, zeg: [(y ? 'flauw-' : (h.hard || h.top) >= STEM.SCHERP && echt >= STEM.SCHERP - 10 || a >= 90 && r.mans.some(m => (m.type === 11 || m.type === 14) && Math.abs(m.at - h.at) < 20) ? 'scherp-' : '') + kant(d) + 'af'] });
@@ -204,7 +206,7 @@ function kruisingen(r, l) {
 // Rik, 24 dec: oversteken noem je altijd. Wat nog niet genoemd is: "sla rechtsaf, oversteken", "ga rechtdoor, oversteken"
 function noemKruisingen(uit, kruis) {
   for (const x of kruis) {
-    const voor = uit.filter(p => p.at <= x.at + 1 && p.soort !== 'na' && p.soort !== 'recht').pop(), na = uit.find(p => p.at > x.tot + 1 && p.at - x.tot < 25 && ['afslag', 'houd', 'knik'].includes(p.soort));
+    const voor = uit.filter(p => p.at <= x.at + 1 && p.soort !== 'na' && p.soort !== 'recht').pop(), na = uit.find(p => p.at > x.tot + 1 && p.at - x.tot < 25 && ['afslag', 'houd', 'knik'].includes(p.soort) && !p.los[0].startsWith('volg-'));
     if (uit.some(p => p.los.includes('oversteken') && (p === voor || p.at > x.at && p.at <= x.tot + 7) && x.at - (p.tot || p.at) < 35)) continue;
     const recht = uit.find(p => p.soort === 'recht' && Math.abs(p.at - x.at) < 35);
     const bij = voor && voor.soort !== 'eind' && voor.soort !== 'brug' && x.at - (voor.tot || voor.at) < 25 ? voor : na && na.soort === 'knik' && na.at - x.tot < 7 ? na : null;
@@ -259,7 +261,7 @@ function bijElkaar(r, l) {
       const bij = l.some(x => x !== a && (x.soort === 'afslag' || x.soort === 'knik') && x.at >= a.at - 14 && x.at <= a.tot + 7 && !(x.at > a.at + 6.9));
       if (bij) continue;
       if (b && b.soort === 'park-in' && gat < 30) { a.zeg = ['oversteken', 'park-in']; b.op = true; a.tot = b.at; }
-      else if (!(t && t.soort === 'afslag' && t.at - a.at >= 7 && t.at - a.at < STEM.SAMEN)) { if (!(b && (DRAAI.has(b.soort) || b.soort === 'brug') && gat < 25)) uit.push({ at: a.at, soort: 'recht', los: ['rechtdoor'], samen: ['rechtdoor'] }); continue; }
+      else if (!(t && t.soort === 'afslag' && !t.zeg[0].startsWith('volg-') && t.at - a.at >= 7 && t.at - a.at < STEM.SAMEN)) { if (!(b && (DRAAI.has(b.soort) || b.soort === 'brug') && gat < 25)) uit.push({ at: a.at, soort: 'recht', los: ['rechtdoor'], samen: ['rechtdoor'] }); continue; }
     }
     // Bij een tussenstop: hoe je daarna verder gaat
     if (a.soort === 'stop') {
@@ -276,7 +278,7 @@ function bijElkaar(r, l) {
     let samen = los, na = null;
     n = later(n);
     const slot = x => x.soort === 'knik' && l.some(y => y.soort === 'eind' && y.at - x.tot < 50); // daar klinkt gewoon rechtdoor
-    if (n && n.at - tot < STEM.SAMEN && n.soort !== 'volg' && n.soort !== 'slinger' && !slot(n)) { samen = [...los, 'daarna', n.soort === 'oversteek' ? 'park-in' : n.zeg[0]]; na = n; }
+    if (n && n.at - tot < STEM.SAMEN && !n.zeg[0].startsWith('volg-') && n.soort !== 'slinger' && !slot(n)) { samen = [...los, 'daarna', n.soort === 'oversteek' ? 'park-in' : n.zeg[0]]; na = n; }
     if (a.soort === 'knik' && n && n.soort === 'eind' && n.at - a.tot < 50) { los = ['rechtdoor']; samen = ['rechtdoor', 'daarna', n.zeg[0]]; }
     uit.push({ at: a.at, tot: a.tot, soort: a.soort, los, samen, bron: a, na });
     // Na een knik waar verder niets volgt: gewoon rechtdoor
