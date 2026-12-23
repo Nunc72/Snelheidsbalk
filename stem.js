@@ -18,7 +18,7 @@ const STEM = {
   OPZIJ_WEG: 23,   // zonder zijweg iets ruimer: zijn eigen voorbeeld van een knik meet 22 m
   STILLE: 10,      // en onder 10 m zeg je er alleen iets over bij twee duidelijke hoeken
   KLEIN: 7.5,      // een knik van een paar meter noem je nooit (de kleinste die Rik wel wilde horen meet 7,8)
-  SAMEN: 52,       // Rik: ligt de volgende binnen 50 m, dan noem je hem mee (zijn voorbeeld bij de rotonde meet 51)
+  SAMEN: 80,       // Rik: zit er minder dan 80 m tussen twee instructies, dan noem je de tweede bij de eerste, met "daarna"
   AANKONDIGEN: 75, // Rik: hooguit 75 m vooraf
   STIL: 200,       // na 200 m stilte: rechtdoor of goede weg
 };
@@ -224,11 +224,14 @@ function bijElkaar(r, l) {
     }
     if (a.soort === 'eind') { uit.push({ at: a.at, soort: 'eind', los: a.zeg, samen: a.zeg }); continue; }
     let tot = a.tot, los = a.zeg.slice(), n = l.slice(i + 1).find(x => !x.op);
+    // Een brug en een oversteek kondig je niet aan, ook niet met "daarna" (Rik, 23 dec): dan is wat erna komt de volgende
+    const later = x => x && (x.soort === 'brug' || x.soort === 'oversteek' && !x.park) ? l.slice(l.indexOf(x) + 1).find(y => !y.op && y.soort !== 'brug' && !(y.soort === 'oversteek' && !y.park)) : x;
     // Meteen het park in of uit na een afslag: in dezelfde zin
     if ((a.soort === 'afslag' || a.soort === 'knik') && n && (n.soort === 'park-in' || n.soort === 'brug' || n.soort === 'park-uit' && (n.at - a.tot < 8 || !l.some(x => x.soort === 'oversteek' && x.at > n.at - 5 && x.at < n.at + 45))) && n.at - a.tot < (n.soort === 'park-in' ? 40 : n.soort === 'brug' ? 20 : 25)) { los = [...los, ...n.zeg]; n.op = true; tot = n.at; n = l.slice(l.indexOf(n) + 1).find(x => !x.op); }
     let samen = los, na = null;
+    n = later(n);
     const slot = x => x.soort === 'knik' && l.some(y => y.soort === 'eind' && y.at - x.tot < 50); // daar klinkt gewoon rechtdoor
-    if (n && n.at - tot < STEM.SAMEN && n.soort !== 'volg' && n.soort !== 'slinger' && !slot(n) && !(n.soort === 'oversteek' && a.soort !== 'park-uit')) { samen = [...los, 'daarna', n.soort === 'oversteek' ? 'oversteken' : n.zeg[0]]; na = n; }
+    if (n && n.at - tot < STEM.SAMEN && n.soort !== 'volg' && n.soort !== 'slinger' && !slot(n)) { samen = [...los, 'daarna', n.soort === 'oversteek' ? 'park-in' : n.zeg[0]]; na = n; }
     if (a.soort === 'knik' && n && n.soort === 'eind' && n.at - a.tot < 50) { los = ['rechtdoor']; samen = ['rechtdoor', 'daarna', n.zeg[0]]; }
     uit.push({ at: a.at, tot: a.tot, soort: a.soort, los, samen, bron: a, na });
     // Na een knik waar verder niets volgt: gewoon rechtdoor
@@ -278,12 +281,12 @@ function spreker(r, oud, stil = false) {
       const q = p.na && keys.includes('daarna') && z.find(x => x.bron === p.na);
       if (q && !staat.get(q)) staat.set(q, .5);
       return keys; };
-    const wandel = r.mode === 'pedestrian', kan = p.soort !== 'na';
+    const wandel = r.mode === 'pedestrian', snel = ['brug', 'oversteek', 'recht'].includes(p.soort), kan = p.soort !== 'na' && !(snel && !(p.bron && p.bron.park)); // brug en oversteken: alleen op de plek zelf
     // Vooruit genoeg tijd om te horen; al aangekondigd: dan pas echt op de plek zelf
-    const plek = p.soort === 'afslag' || p.soort === 'rotonde' ? (was ? Math.max(12, v * 3) : wandel ? 15 : Math.max(20, v * 5)) : p.soort === 'eind' ? 0 : p.soort === 'na' ? 7 : was === 1 ? Math.max(15, v * 4) : Math.max(wandel ? 20 : 30, v * 6);
+    const plek = p.soort === 'afslag' || p.soort === 'rotonde' ? (was ? Math.max(12, v * 3) : wandel ? 15 : Math.max(20, v * 5)) : p.soort === 'eind' ? 0 : p.soort === 'na' ? 7 : was === 1 || snel ? Math.max(15, v * 4) : Math.max(wandel ? 20 : 30, v * 6);
     if (was < 2 && p.soort !== 'eind' && d <= plek) return zeg(was === 1 || was && !(p.na && !(staat.get(z.find(x => x.bron === p.na)) || 0)) ? p.los : p.samen, true);
-    if ((was < .5 || was < 1 && p.na) && kan && d <= STEM.AANKONDIGEN && (d > 45 || eerste && d > plek + 3) && (!i || at > (z[i - 1].tot || z[i - 1].at) + 5)) {
-      return zeg(['over-100m', ...(p.vooraf || p.samen)], false);
+    if (was < .5 && kan && d <= STEM.AANKONDIGEN && (d > 45 || eerste && d > plek + 3) && (!i || at > (z[i - 1].tot || z[i - 1].at) + 5)) {
+      return zeg(['over-100m', ...(p.vooraf || p.samen).filter(k => k !== 'brug' && k !== 'oversteken')], false);
     }
     if (eerste && (d > STEM.AANKONDIGEN || !kan && d > plek + v * 3) || at - laatst >= STEM.STIL && d > plek + v * 2.5) { const k = eerste ? ['rechtdoor'] : ['goede-weg']; laatst = at; eerste = false; bezig = at + v * 2; spreek.vooraf = true; return k; }
     return null;
