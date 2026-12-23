@@ -36,7 +36,7 @@ const richting = (r, a, b) => koers(opLijn(r, a), opLijn(r, b));
 // Riks maat voor een knik: de wegdelen ervoor (vanaf lo) en erna (tot hi) doortrekken, en de afstand ertussen meten
 function opzij(r, lo, a, b, hi) {
   const h = richting(r, lo, a - .3), h2 = richting(r, b + .3, hi), p = opLijn(r, a), q = opLijn(r, b);
-  return meter(p, q) * Math.abs(Math.sin((koers(p, q) - h - g180(h2 - h) / 2) * Math.PI / 180));
+  return meter(p, q) * Math.sin((koers(p, q) - h - g180(h2 - h) / 2) * Math.PI / 180); // min is naar links, plus naar rechts
 }
 
 // ---- Stap 1: wat kom je tegen? ----
@@ -73,15 +73,15 @@ function hoeken(r) {
       const top = [-1, 1].map(k => Math.max(0, ...h.filter(x => Math.sign(x.t) === k).map(x => x.top)));
       if (r.nodes.some(n => Math.abs(n.at - a.at) < 7) && Math.max(...top) >= STEM.HOEK && Math.min(...top) < 22) continue;
       const lo = Math.max(0, a.at - 30, los[i - 1] ? los[i - 1].tot + .5 : 0), hi = Math.min(r.total, b.tot + 30, los[j + 1] ? los[j + 1].at - .5 : r.total);
-      const op = opzij(r, lo, a.at, b.tot, hi);
-      if (op <= (keus(a.at) ? STEM.OPZIJ : STEM.OPZIJ_WEG)) { g = h; g.op = op; }
+      const zijde = opzij(r, lo, a.at, b.tot, hi), op = Math.abs(zijde);
+      if (op <= (keus(a.at) ? STEM.OPZIJ : STEM.OPZIJ_WEG)) { g = h; g.op = op; g.naar = Math.sign(zijde); g.bij = g180(richting(r, b.tot + .3, hi) - richting(r, lo, a.at - .3)); }
     }
     if (g) {
       // Twee duidelijke hoeken: een knik. Anders is het niks
       g.forEach(x => { x.op = true; });
       const kop = [0, 0]; for (const x of g) kop[x.t > 0 ? 1 : 0] += Math.abs(x.t);
       const eerste = g.find(x => x.top >= 25) || g[0];
-      l.push({ at: eerste.at, van: g[0].at, tot: g[g.length - 1].tot, t: 0, top: 0, breed: g.op, knik: g.op > STEM.STILLE || g.op >= STEM.KLEIN && Math.min(...kop) >= STEM.KNIK });
+      l.push({ at: eerste.at, van: g[0].at, tot: g[g.length - 1].tot, t: 0, top: 0, breed: g.op, naar: g.naar, bij: g.bij, knik: g.op > STEM.STILLE || g.op >= STEM.KLEIN && Math.min(...kop) >= STEM.KNIK });
       i += g.length - 1; continue;
     }
     const x = { ...los[i] }, h = l[l.length - 1];
@@ -99,6 +99,8 @@ function tegenkomen(r) {
   const bijStop = x => x < 3 || x > r.total - 3 || stops.some(s => Math.abs(s - x) < 12);
   const knoop = x => r.nodes.filter(n => Math.abs(n.at - x) <= 7).sort((a, b) => Math.abs(a.at - x) - Math.abs(b.at - x))[0];
   const takken = n => n.alts.filter(x => n.open.includes(x)).map(x => g180(x - n.inH));
+  // Een Y-samenvoeging: schuin achter je komt een andere weg erbij, aan kant k. Die mag je zelf niet altijd in, dus alle wegen tellen
+  const samen = (van, tot, k) => r.nodes.find(n => n.at >= van && n.at <= tot && n.alts.some(x => { const a = g180(x - n.inH) * k; return a >= 120 && a <= 155; }));
   // Een rotonde: alleen noemen als je er niet meteen bij de eerste afslag af gaat; eraf is altijd rechtsaf
   const rond = [];
   for (const m of r.mans) {
@@ -115,6 +117,11 @@ function tegenkomen(r) {
   for (const h of alle) {
     if (!h.t && !h.knik) recht.push(h);
     if (bijStop(h.at) || opRotonde(h.at)) continue;
+    // Rik, 24 dec: twee wegen die samenkomen zijn geen knik. Van rechts erbij: flauw rechtsaf. Van links: oversteken, daarna flauw linksaf
+    if (h.knik && samen(h.tot - 3, h.tot + 18, h.naar) && !alle.some(x => Math.abs(x.t) >= STEM.HOEK && x.at > h.tot && x.at - h.tot < 22)) {
+      const over = r.wide.some(x => x > h.van - 8 && x < h.tot + 14);
+      if (over || h.bij * -h.naar >= STEM.FLAUW) { uit.push({ at: h.tot, tot: h.tot, soort: 'afslag', voeg: over ? h.at : null, kant: -h.naar, zeg: ['flauw-' + kant(-h.naar) + 'af'] }); recht.push(h); continue; }
+    }
     if (h.knik) { uit.push({ at: h.at, tot: h.tot, soort: 'knik', breed: h.breed, zeg: ['knik', 'rechtdoor-aanhouden'] }); continue; }
     const a = Math.abs(h.t), k = knoop(h.at), open = k ? takken(k) : [], d = Math.sign(h.t);
     const echt = Math.abs(g180(richting(r, h.tot + 1, h.tot + 21) - richting(r, h.van - 21, h.van - 1)));
@@ -144,7 +151,9 @@ function tegenkomen(r) {
   }
   for (let i = 0; i < bochten.length; i++) {
     const b = bochten[i], c = bochten[i + 1], y = r.nodes.find(n => n.at > b.at - 20 && n.at < b.at + 22 && splitsing(n, b.d));
-    if (y) uit.push({ at: y.at, tot: y.at, soort: 'houd', kant: b.d, zeg: [kant(b.d) + '-aanhouden'] });
+    const v = !y && b.t >= STEM.RUIM && b.t < 60 && samen(b.at - 20, b.at + 22, -b.d);
+    if (v) uit.push({ at: v.at, tot: v.at, soort: 'afslag', kant: b.d, zeg: ['flauw-' + kant(b.d) + 'af'] });
+    else if (y) uit.push({ at: y.at, tot: y.at, soort: 'houd', kant: b.d, zeg: [kant(b.d) + '-aanhouden'] });
     else if (c && c.d === -b.d && c.at - b.at < 85 && Math.min(b.t, c.t) >= .65 * Math.max(b.t, c.t) && !uit.some(u => u.at > b.at && u.at < c.at)) { uit.push({ at: b.at, tot: c.at, soort: 'slinger', zeg: ['rechtdoor-aanhouden'] }); i++; }
     else if (b.t >= STEM.RUIM) uit.push({ at: b.at, tot: b.at, soort: 'volg', kant: b.d, zeg: ['volg-' + kant(b.d)] });
   }
@@ -196,6 +205,8 @@ function bijElkaar(r, l) {
     else if (l.some(x => x.soort === 'afslag' && k.at >= x.at && k.at - x.tot < 25) || l.some(x => x.soort === 'brug' && Math.abs(x.at - k.at) < 8 || x.soort === 'park-in' && k.breed < STEM.STILLE && Math.abs(x.at - k.at) < 20)) k.weg = true;
     if (o && !k.weg) o.weg = true;
   }
+  // Van links bij een Y-samenvoeging: eerst de andere weg over
+  for (const a of l.filter(x => x.voeg != null)) { const o = l.find(x => x.soort === 'oversteek' && x.at > a.voeg - 14 && x.at < a.at + 14); if (o) { o.voor = true; o.weg = false; o.at = Math.min(o.at, a.voeg); } }
   // Schuin een grote weg over: even links, en aan de overkant rechtsaf. Ook dat is oversteken
   for (const o of l.filter(x => x.soort === 'oversteek' && !x.weg && !x.voor)) {
     const a = l.find(x => x.soort === 'afslag' && !x.weg && x.at <= o.at && o.at - x.at < 10), b = a && l.find(x => x.soort === 'afslag' && x.at > o.at && x.at - a.at < 22 && x.kant !== a.kant);
