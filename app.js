@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '505';
+const VERSION = '506';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10910,6 +10910,13 @@ function twinTurns(maneuvers, shape, cum) {
 // opschuift): allebei noemen, "linksaf, daarna rechtsaf", ook al ga je netto rechtdoor. Schuif je minder op, dan
 // is het een knikje en zeggen de andere regels er niks van.
 const ZIG_MAX = 60, ZIG_SIDE = 15, ZIG_TURN = 45;
+// Hoeveel meter de weg opzij gaat tussen twee hoeken x en y: het stuk ervoor en het stuk erna doortrekken en de afstand ertussen meten
+// (Rik, 23 dec). De afstand tussen de twee afslagpunten zegt dat niet: die gaf 16 m waar het er 9 waren (Atlantisplein)
+function sideStep(shape, cum, x, y) {
+  const p = shapeAt(shape, cum, x - 6), q = shapeAt(shape, cum, y + 6);
+  const h = bearing(shapeAt(shape, cum, x - 30), p), h2 = bearing(q, shapeAt(shape, cum, y + 30));
+  return dist(p, q) * Math.abs(Math.sin(rad(bearing(p, q) - h - norm180(h2 - h) / 2)));
+}
 function zigzags(maneuvers, shape, cum) {
   const list = maneuvers.filter(m => !m.quiet && !SKIP_TYPES.has(m.type));
   const turn = m => !m.afterStop && (TURN_RIGHT.has(m.type) || TURN_LEFT.has(m.type) || m.type === 11 || m.type === 14);
@@ -12541,7 +12548,7 @@ async function walkCrossings(n) {
     const zl = n.maneuvers.filter(m => m.zig && !m.quiet && BIKE_REAL.has(m.type));
     for (let i = 0; i + 1 < zl.length; i++) {
       const a = zl[i], b = zl[i + 1], x = at(a), y = at(b);
-      if (TURN_SIDE(a) === TURN_SIDE(b) || y - x > 30 || x < 40 || y > n.total - 40 || (a.zigSide == null ? 99 : a.zigSide) > ZIG_SIDE || a.across != null || Math.abs(netOver(x, y)) >= 15) continue;
+      if (TURN_SIDE(a) === TURN_SIDE(b) || y - x > 30 || x < 40 || y > n.total - 40 || sideStep(n.shape, n.cum, x, y) > ZIG_SIDE || a.across != null || Math.abs(netOver(x, y)) >= 15) continue;
       a.quiet = b.quiet = a.jog = b.jog = true;
       a.zig = b.zig = false;
       addKink(x, y);
