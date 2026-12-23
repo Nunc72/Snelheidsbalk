@@ -323,7 +323,9 @@ assign basecost
   #
   # some other highway types
   #
-  if      ( highway=pedestrian                ) then ( if isbike then ( if hascycleway then 1.1 else 2.2 ) else 3 )
+  # Een voetgangerspad in het groen waar je mag fietsen: gewoon een parkpad, net als een footway hieronder
+  if      ( and highway=pedestrian and isbike estimated_forest_class=6 ) then 1.0
+  else if ( highway=pedestrian                ) then ( if isbike then ( if hascycleway then 1.1 else 2.2 ) else 3 )
   else if ( highway=bridleway                 ) then 5
   else if ( highway=cycleway                  ) then 1
   else if ( isresidentialorliving             ) then ( if isunpaved then 1.5 else 1.1 )

@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '507';
+const VERSION = '508';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9522,9 +9522,9 @@ async function alongAsk(seg, bear, stops, line, budget, limits = []) {
   }
   return r;
 }
-async function osrmAsk(pts, stops, alternates, bearings) {
+async function osrmAsk(pts, stops, alternates, bearings, straight = false) {
   const coords = pts.map(p => `${(+p.lon).toFixed(6)},${(+p.lat).toFixed(6)}`).join(';');
-  const q = ['overview=false', 'steps=true', 'geometries=geojson', 'continue_straight=false',
+  const q = ['overview=false', 'steps=true', 'geometries=geojson', `continue_straight=${straight}`,
     `alternatives=${alternates && pts.length === 2 ? alternates : 'false'}`,
     ...(stops.length < pts.length ? [`waypoints=${stops.join(';')}`] : []),
     ...(bearings && bearings.some(Boolean) ? [`bearings=${bearings.join(';')}`, `radiuses=${bearings.map(x => (x ? 30 : 'unlimited')).join(';')}`] : [])];
@@ -9553,6 +9553,14 @@ function turnsBack(route, upto = 600) {
   // Een rondje: een punt minstens 60 m verderop ligt binnen 25 m van een eerder punt
   return pts.some(([p, a]) => a <= upto && pts.some(([q, b]) => a - b >= 60 && dist(p, q) < 25));
 }
+// Keert de route bij de stop tussen deze twee etappes om, terug over hetzelfde pad?
+const ON_MORE = 100, ON_SLOWER = 1.2;
+function backAt(a, b) {
+  const p = a.steps.flatMap(s => s.geometry.coordinates), q = b.steps.flatMap(s => s.geometry.coordinates);
+  const line = c => { const cum = [0]; for (let i = 1; i < c.length; i++) cum.push(cum[i - 1] + dist(c[i - 1], c[i])); return { shape: c, cum }; };
+  const A = line(p), B = line(q), L = A.cum.at(-1);
+  return L > 25 && B.cum.at(-1) > 25 && dist(shapeAt(A.shape, A.cum, L - 20), shapeAt(B.shape, B.cum, 20)) < 8;
+}
 async function osrmRoutes(pts, alternates = 0) {
   // Doorrijpunten (een punt uit een eigen route) zijn geen stop: alleen de echte stops worden etappes
   const stops = pts.map((p, i) => (i === 0 || i === pts.length - 1 || !(p.through || p.via) ? i : -1)).filter(i => i >= 0);
@@ -9568,6 +9576,13 @@ async function osrmRoutes(pts, alternates = 0) {
     await new Promise(ok => setTimeout(ok, 1000));
     const free = await osrmAsk(pts, stops, alternates, null).catch(() => null);
     if (free && free[0].distance < routes[0].distance - 20) routes = free;
+  }
+  // Bij een tussenstop omkeren over hetzelfde pad: ook vragen hoe het is als je gewoon doorrijdt, en die nemen als dat hooguit
+  // iets verder is (23 dec: "de weg ging gewoon verder")
+  if (routes[0].legs.some((l, k) => k && backAt(routes[0].legs[k - 1], l))) {
+    await new Promise(ok => setTimeout(ok, 1000));
+    const on = await osrmAsk(pts, stops, 0, head && [head, ...pts.slice(1).map(() => '')], true).catch(() => null);
+    if (on && on[0].distance <= routes[0].distance + ON_MORE && on[0].duration <= routes[0].duration * ON_SLOWER) routes = on;
   }
   const walkLen = k => walk.legs[k].end - walk.legs[k].begin;
   if (walk && walk.legs.length === routes[0].legs.length && routes[0].legs.some((l, k) => walkLen(k) <= l.distance)) {
@@ -9615,7 +9630,7 @@ async function osrmRoutes(pts, alternates = 0) {
   if (tail) routes.unshift(tail);
   const navs = await osrmNavs(routes, stops.slice(1).map(i => pts[i]));
   // Langs de looproute (door het park, over de brug) of het laatste stukje lopen: voorop, zie shownRoutes
-  navs.forEach((n, i) => { if (routes[i].along || routes[i].tail || routes[i].cut) n.bikeOk = true; });
+  navs.forEach((n, i) => { n.raw = routes[i].legs; if (routes[i].along || routes[i].tail || routes[i].cut) n.bikeOk = true; });
   return navs;
 }
 // Het laatste stukje lopen (19 dec, vlak bij de bestemming: "korte stukjes moet je gewoon meepakken bij de
@@ -10058,6 +10073,11 @@ async function mooiRoute(pts, line, all, mode = travelMode) {
   if (cut) r = Object.assign(cut, { back: back(cut) });
   const tail = r && await walkTail(r, brl, null, '');
   if (tail) r = Object.assign(tail, { back: back(tail) });
+  // Bij een tussenstop omkeren terwijl de snelle route daar doorrijdt: die etappe van de snelle route
+  if (r && fast.raw && fast.raw.length === r.legs.length && r.legs.some((l, k) => k && backAt(r.legs[k - 1], l) && !backAt(r.legs[k - 1], fast.raw[k]))) {
+    const l = r.legs.map((l, k) => (k && backAt(r.legs[k - 1], l) && !backAt(r.legs[k - 1], fast.raw[k]) ? fast.raw[k] : l));
+    r = { ...r, legs: l, distance: l.reduce((t, x) => t + x.distance, 0), duration: l.reduce((t, x) => t + x.duration, 0) };
+  }
   // Blijft er een pad op en weer af over (meer dan 250 m): liever geen mooie route
   if (!r || r.back > 250 || r.distance > fast.total * mooiMore(pts)
     || r.legs.some(l => l.steps.some(s => s.maneuver.modifier === 'uturn' && s.maneuver.type !== 'depart'))) return [];
@@ -11939,7 +11959,7 @@ function voiceClip(m, via) {
 // aankondiging geen ruimte (net een andere afslag gehad), dan hoor je ze samen bij de afslag zelf: de eerste keer dat je
 // een afslag hoort is hij samen met de volgende, de herhaling is los.
 const BIKE_TURN = new Set([9, 10, 11, 14, 15, 16, 23, 24]), BIKE_REAL = new Set([10, 11, 14, 15]),
-  BIKE_FAR = 75, BIKE_NOW_S = 7, BIKE_NOW_MIN = 30, BIKE_NOW_MAX = 50, BIKE_LATE_S = 4, BIKE_LATE_MIN = 20;
+  BIKE_FAR = 75, BIKE_NOW_S = 7, BIKE_NOW_MIN = 30, BIKE_NOW_MAX = 50, BIKE_LATE_S = 4, BIKE_LATE_MIN = 20, BIKE_SPOT_S = 3.5, BIKE_SPOT_MIN = 15;
 // Snelheid voor de stem (m/s), afgevlakt; stilstaan of heel langzaam telt als rustig fietsen
 const navV = (min = 4) => Math.max(min, state.vEma != null ? state.vEma : (state.fix && state.fix.speed) || 0);
 // Op hoeveel meter "nu" (fiets). Ligt er vlak voor de afslag een zijweg dezelfde kant op (waar je anders al de hoek
@@ -12125,6 +12145,9 @@ function voiceNav(n, next, d, via) {
   const nowAt = bikeTurn ? Math.max(bikeNow(n, next, v), across != null ? n.cum[next.begin_shape_index] - across + Math.min(90, Math.max(40, v * 9)) : 0)
     : Math.max(30, v * 6);
   const said = voice.said.get(next) || 0;
+  // Is deze afslag al aangekondigd (en komt er niet nog een tweede bij), dan de herhaling pas echt op de plek zelf (23 dec: "onduidelijk wanneer je linksaf moet")
+  if (n.mode === 'bicycle' && real && said === 2 && across == null && d > Math.max(BIKE_SPOT_MIN, v * BIKE_SPOT_S)
+    && ((n.pairSaid && n.pairSaid.has(next)) || !voicePair(n, next, v))) return;
   // De bestemming (geen tussenstop): één keer vooraf, op zo'n 100 m ("Over 100 meter, je bestemming ligt links"). Niet als
   // hij al met de afslag ervoor is gezegd ("rechtsaf, daarna je bestemming"); bij aankomst zelf zie updateNav
   if (!via && next.type >= 4 && next.type <= 6 && n.mode !== 'auto') {
@@ -12623,6 +12646,16 @@ async function walkCrossings(n) {
   // Een brug over: "ga de brug over" in plaats van "rechtdoor", als er niet ook een grote kruising bij zit
   n.xLabel = new Map();
   for (const x of n.xing) if (!n.kinks.has(x) && bridges.some(b => Math.abs(b - x) < 1) && !wide.some(w => w > x - 5 && w <= x + 30)) n.xLabel.set(x, { keys: ['brug'] });
+  // In een park splitst het pad in een Y en jij gaat duidelijk schuin: "flauwe bocht", geen "sla rechtsaf" (23 dec)
+  for (const m of n.maneuvers) {
+    if (m.quiet || m.afterStop || m.across != null || ![10, 15, 23, 24].includes(m.type)) continue;
+    const a = n.cum[m.begin_shape_index], s = TURN_SIDE(m), j = inPark(a) && n.nodes.find(o => Math.abs(o.at - a) <= 8);
+    const rel = j && [j.outH, ...j.alts].map(h => norm180(h - j.inH)).filter(t => Math.abs(t) <= JN_BACK);
+    if (!rel || rel.length !== 2 || Math.sign(rel[0]) !== s || Math.sign(rel[1]) !== -s || rel.some(t => Math.abs(t) < 45 || Math.abs(t) > JN_FORK)) continue;
+    m.type = s > 0 ? 10 : 15;
+    m.slight = true;
+    m.follow = false;
+  }
   n.places = [];
   n.placeSaid = new Set();
   if (green) {
@@ -12633,6 +12666,7 @@ async function walkCrossings(n) {
     }
     // Zonder afslag erbij: zelf een punt. Met een grote weg ervoor of erna: "oversteken, ga het park in", "ga het park uit, daarna oversteken"
     for (const p of n.places) {
+      if (p.kind === 'park-in' && crossInto(n, p, wide, extra)) continue;
       const into = p.kind === 'park-in', w = into ? wide.find(q => q >= p.at - 35 && q <= p.at + 5) : wide.find(q => q >= p.at - 5 && q <= p.at + 35);
       const x = into && w != null ? w : p.at;
       // Vlak bij een knik: samen met die knik (zie straightVoice)
@@ -12646,6 +12680,33 @@ async function walkCrossings(n) {
     }
   }
   if (n.mode === 'bicycle') n.voiceMans = voiceList(n, extra);
+}
+// Een weg over en vlak daarna een park in: één zin, "oversteken, ga het park in". Alle hoekjes die de lijn daartussen maakt zijn
+// stil: jij ziet de ingang aan de overkant (23 dec: "ik wil horen: steek over en ga daarna het park in")
+const INTO_GAP = 45, INTO_NEAR = 50;
+function crossInto(n, p, wide, extra) {
+  const at = m => n.cum[m.begin_shape_index], P = shapeAt(n.shape, n.cum, p.at);
+  // Van de ingang terug langs de hoeken die elkaar snel opvolgen, zolang de ingang vlakbij blijft
+  let g = p.at;
+  const l = [];
+  for (const m of n.maneuvers.filter(m => TURN_SIDE(m) && at(m) > 3 && at(m) < p.at + 5).reverse()) {
+    if (g - at(m) > INTO_GAP || dist(shapeAt(n.shape, n.cum, at(m)), P) > INTO_NEAR) break;
+    g = Math.min(g, at(m));
+    l.push(m);
+  }
+  // Alleen als de lijn daar echt van alles doet: twee afslagen, of een lusje. Eén gewone afslag het park in blijft een afslag
+  if (!(l.some(m => m.loop) || l.filter(m => !m.quiet).length >= 2) || !wide.some(w => w > g - 30 && w < p.at + 5)) return false;
+  const dir = (x, y) => bearing(shapeAt(n.shape, n.cum, Math.max(0, x)), shapeAt(n.shape, n.cum, Math.min(n.total, y)));
+  if (Math.abs(norm180(dir(p.at + 3, p.at + 23) - dir(g - 20, g - 1))) > 120) return false;
+  for (const m of l) { m.quiet = m.jog = true; m.zig = false; }
+  for (const m of extra.filter(m => at(m) > g - 5 && at(m) < p.at + 5)) extra.splice(extra.indexOf(m), 1);
+  const x = Math.max(g, Math.min(20, p.at - 5)), out = q => q > g - 30 && q < p.at + 30;
+  for (const q of n.xing.filter(out)) { n.xMust.delete(q); n.kinks.delete(q); }
+  n.xing = [...n.xing.filter(q => !out(q)), x].sort((q, w) => q - w);
+  n.xMust.add(x);
+  n.xLabel.set(x, { place: p, keys: ['oversteken', 'park-in'] });
+  (n.footQuiet = n.footQuiet || []).push([g - 30, p.at + 15]);
+  return true;
 }
 // Fiets: de lijn rijdt een stukje te ver door, keert om en gaat dan pas de hoek om (een weg die openligt, een los stukje fietspad).
 // Jij slaat gewoon één keer af: "sla linksaf", niet "rechtsaf, scherp linksaf, rechtsaf" (23 dec, Linnaeusstraat het park in)
@@ -12884,14 +12945,14 @@ function straightVoice(n, d, turns, turnAt, next) {
   // Lopen op zo'n 20 m, fietsen wat eerder: zo'n 40 m (9 seconden) ervoor, hard fietsen hooguit 90 m
   if (x - along > (n.mode === 'pedestrian' ? Math.max(20, v * 5) : Math.min(90, Math.max(40, v * 9)))) return false;
   // Schuin een grote weg over (xMust): altijd zeggen. En een stop die al is aangekondigd houdt "rechtdoor" niet tegen
-  const lab = n.xLabel && n.xLabel.get(x), park = !!(lab && lab.place);
+  const lab = n.xLabel && n.xLabel.get(x), park = !!lab;
   // Al bij een afslag of knik genoemd
-  if (park && n.placeSaid.has(lab.place)) return false;
+  if (park && lab.place && n.placeSaid.has(lab.place)) return false;
   const must = (park || n.mode === 'bicycle') && n.xMust && n.xMust.has(x), stop = n.mode === 'bicycle' && next && next.type >= 4 && next.type <= 6;
   // Een afslag vlak bij dat punt: dan zeggen we die al; de volgende afslag moet er duidelijk na komen (30 m: een grote
   // weg over en 40 m verder rechtsaf is "rechtdoor, daarna rechtsaf")
   const real = n.mode === 'bicycle' && next && BIKE_REAL.has(next.type) && voiceClip(next);
-  if (turns.some(m => Math.abs(turnAt(m) - x) < (park ? PARK_TURN : 30)) || d < x - along + (stop || park ? 25 : real ? 30 : 40)) return false;
+  if (turns.some(m => Math.abs(turnAt(m) - x) < (park ? (lab.place ? PARK_TURN : 12) : 30)) || d < x - along + (stop || park ? 25 : real ? 30 : 40)) return false;
   // Fiets: de volgende afslag is al aangekondigd ("Verderop rechtsaf"): geen "rechtdoor" ertussen, dat verwart
   if (n.mode === 'bicycle' && !park && !stop && next && (voice.said.get(next) || 0) >= 2) return false;
   // Fiets: net nog "rechtdoor" gezegd (binnen 130 m, kruisingen vlak achter elkaar): niet weer. Behalve als de afslag
@@ -12953,6 +13014,7 @@ function footVoice(n) {
   const along = n.along, p = n.walkParts.find(([a]) => a - along <= Math.max(15, navV(4) * 4) && a - along > -15 && !(n.footSaid && n.footSaid.has(a)));
   if (!p) return;
   (n.footSaid = n.footSaid || new Set()).add(p[0]);
+  if ((n.footQuiet || []).some(([a, z]) => p[0] >= a && p[0] <= z)) return;
   voicePlay(['voetgangersweg'], true);
 }
 // De volgende aanwijzing die de stem kan zeggen
@@ -13500,32 +13562,38 @@ $('vlogmenu').addEventListener('click', async e => {
 });
 syncVtest();
 
+// Waar je bent op de route: eerst rond de vorige plek zoeken, dan de hele route. Zolang je bij de etappe van nu bent telt een
+// stuk na de volgende tussenstop niet mee: heen en terug over hetzelfde pad sprong hij anders naar de terugweg (23 dec)
+function placeOn(n, p) {
+  const leg = n.legs && n.legs[n.legIdx], stop = leg && n.legIdx < n.legs.length - 1 ? leg.end : Infinity;
+  const find = (lo, hi) => {
+    let best = { d: Infinity, i: n.idx, pt: p };
+    const near = [];
+    for (let i = lo; i < hi; i++) {
+      const r = projectOnSegment(p, n.shape[i], n.shape[i + 1]);
+      near.push({ d: r.d, i, pt: r.pt });
+      if (r.d < best.d) best = { d: r.d, i, pt: r.pt };
+    }
+    // Ligt de route verderop weer over hetzelfde stuk (30 m of meer verder): het eerste stuk, niet een stuk verderop dat door
+    // afronding een fractie dichterbij ligt. Dichterbij dan 30 m niet: net de hoek om bleef je anders op de hoek hangen
+    const first = near.find(c => c.d <= best.d + 1);
+    return first && n.cum[best.i] - n.cum[Math.min(first.i + 1, n.cum.length - 1)] > 30 ? first : best;
+  };
+  const last = n.shape.length - 1, end = n.cum.findIndex(x => x >= stop - 0.5), lim = end > 0 ? end : last;
+  let best = find(Math.max(0, n.idx - 3), Math.min(lim, n.idx + 200));
+  if (best.d > 40 && lim < last) best = find(Math.max(0, n.idx - 3), Math.min(last, n.idx + 200));
+  if (best.d > 40) for (let i = 0; i < last; i++) {
+    const r = projectOnSegment(p, n.shape[i], n.shape[i + 1]);
+    if (r.d < best.d) best = { d: r.d, i, pt: r.pt };
+  }
+  return best;
+}
 function updateNav(p) {
   const n = state.nav;
   if (!n) return;
   voicePulse();
 
-  // Positie op de route bepalen; eerst rond de vorige plek zoeken, dan de hele route
-  let best = { d: Infinity, i: n.idx, pt: p };
-  const lo = Math.max(0, n.idx - 3), hi = Math.min(n.shape.length - 1, n.idx + 200);
-  // Ligt de route verderop weer over hetzelfde stuk (heen en terug een zijstraat in): het eerste stuk, niet een
-  // stuk verderop dat door afronding een fractie dichterbij ligt (dan sloeg hij de afslag en de stop over)
-  const near = [];
-  for (let i = lo; i < hi; i++) {
-    const r = projectOnSegment(p, n.shape[i], n.shape[i + 1]);
-    near.push({ d: r.d, i, pt: r.pt });
-    if (r.d < best.d) best = { d: r.d, i, pt: r.pt };
-  }
-  // Alleen bij een stuk dat verderop terugkomt (30 m of meer verder op de route): net de hoek om bleef je anders op de
-  // hoek hangen (het eind van het stuk ervoor lag even ver weg), en kwam de volgende afslag te laat
-  const first = near.find(c => c.d <= best.d + 1);
-  if (first && n.cum[best.i] - n.cum[Math.min(first.i + 1, n.cum.length - 1)] > 30) best = first;
-  if (best.d > 40) {
-    for (let i = 0; i < n.shape.length - 1; i++) {
-      const r = projectOnSegment(p, n.shape[i], n.shape[i + 1]);
-      if (r.d < best.d) best = { d: r.d, i, pt: r.pt };
-    }
-  }
+  const best = placeOn(n, p);
 
   const acc = state.fix ? state.fix.acc : 20;
   // Van de route af: zo'n 50 m ernaast (bij slechte GPS iets ruimer, tot 60 m), drie posities achter elkaar
