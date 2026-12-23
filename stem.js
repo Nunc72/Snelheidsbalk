@@ -189,7 +189,41 @@ function tegenkomen(r) {
 // Per punt de zin die je er hoort: het punt zelf en wat er vlak na komt. Geeft [{ at, los, samen }]: los is alleen dit punt,
 // samen is met het volgende erbij
 const DRAAI = new Set(['afslag', 'houd', 'volg', 'rotonde']);
+// Een grote weg die je echt kruist: aan weerszijden van je route ligt een andere weg, en zelf ga je (bijna) rechtdoor
+function kruisingen(r, l) {
+  const uit = [], hoek = l.filter(x => x.soort === 'afslag' || x.soort === 'houd');
+  for (const x of r.wide) {
+    const n = l.some(o => o.soort === 'oversteek' && x >= o.at - 1 && x <= o.tot + 1) && r.nodes.find(n => Math.abs(n.at - x) < 1), t = n ? g180(n.outH - n.inH) : 180;
+    if (Math.abs(t) > 50) continue;
+    const zij = k => n.alts.some(q => { const a = ((g180(q - n.inH) - t) * k + 720) % 360; return a > 25 && a < 155 - t * k; }), h = uit[uit.length - 1];
+    if (!zij(1) || !zij(-1)) continue;
+    if (h && x - h.tot < 35 && !hoek.some(a => a.at > h.tot && a.at < x)) h.tot = x; else uit.push({ at: x, tot: x });
+  }
+  return uit;
+}
+// Rik, 24 dec: oversteken noem je altijd. Wat nog niet genoemd is: "sla rechtsaf, oversteken", "ga rechtdoor, oversteken"
+function noemKruisingen(uit, kruis) {
+  for (const x of kruis) {
+    const voor = uit.filter(p => p.at <= x.at + 1 && p.soort !== 'na' && p.soort !== 'recht').pop(), na = uit.find(p => p.at > x.tot + 1 && p.at - x.tot < 25 && ['afslag', 'houd', 'knik'].includes(p.soort));
+    if (uit.some(p => p.los.includes('oversteken') && (p === voor || p.at > x.at && p.at <= x.tot + 7) && x.at - (p.tot || p.at) < 35)) continue;
+    const recht = uit.find(p => p.soort === 'recht' && Math.abs(p.at - x.at) < 35);
+    const bij = voor && voor.soort !== 'eind' && voor.soort !== 'brug' && x.at - (voor.tot || voor.at) < 25 ? voor : na && na.soort === 'knik' && na.at - x.tot < 7 ? na : null;
+    // In een zin met de afslag of knik van daarnet; anders bij het "rechtdoor" dat er al is
+    if (recht && !bij) { recht.los = recht.samen = ['rechtdoor', 'oversteken']; continue; }
+    if (bij) {
+      if (recht) uit.splice(uit.indexOf(recht), 1);
+      const i = bij.soort === 'stop' ? bij.los.length : bij.bron ? bij.bron.zeg.length : 1;
+      for (const k of ['los', 'samen']) bij[k] = [...bij[k].slice(0, i), 'oversteken', ...bij[k].slice(i)];
+    } else if (na && na.at - x.tot < 7) {
+      // Linksaf over de weg heen is gewoon linksaf (Rik, 21 dec, Beukenweg)
+      if (na.bron.kant !== -1) { na.los = ['oversteken', 'daarna', ...na.los]; na.samen = ['oversteken', 'daarna', ...na.samen]; }
+    } else if (na) uit.push({ at: x.at, tot: x.tot, soort: 'oversteek', los: ['oversteken', 'daarna', ...na.bron.zeg], samen: ['oversteken', 'daarna', ...na.bron.zeg], na: na.bron });
+    else uit.push({ at: x.at, tot: x.tot, soort: 'recht', los: ['rechtdoor', 'oversteken'], samen: ['rechtdoor', 'oversteken'] });
+  }
+  return uit.sort((a, b) => a.at - b.at);
+}
 function bijElkaar(r, l) {
+  const kruis = l.map(x => ({ ...x }));
   // Oversteken en meteen het park in: een zin. Alle hoekjes van de lijn daar horen bij het oversteken
   for (const p of l.filter(x => x.soort === 'park-in')) {
     const keten = []; let tot = p.at;
@@ -249,6 +283,7 @@ function bijElkaar(r, l) {
     if (a.soort === 'knik' && !na && !l.some(x => x.at > a.tot + 14 && x.at < a.tot + 35)) uit.push({ at: a.tot + 9, soort: 'na', los: ['rechtdoor'], samen: ['rechtdoor'] });
   }
   // Na een knik geen losse "rechtdoor" als die er bij de volgende kruising al vlak achteraan komt
+  noemKruisingen(uit, kruisingen(r, kruis));
   return uit.filter((x, i) => !(x.soort === 'na' && uit[i + 1] && uit[i + 1].soort === 'recht' && uit[i + 1].at - x.at < 60));
 }
 // ---- Stap 3: wanneer zeg je het? ----
@@ -262,7 +297,7 @@ function spreker(r, oud, stil = false) {
   if (oud) for (const p of z) { const q = oud.punten.find(q => Math.abs(q.at - p.at) < 15 && q.los[0] === p.los[0]); if (q && oud.staat.get(q)) staat.set(p, oud.staat.get(q)); }
   // Een stuk lopen met de fiets aan de hand (20 m of meer): "voetgangersweg", achter wat er toch al klinkt. Niet als het de
   // oversteek naar een park is, die hoor je al
-  const lopen = r.lopen.filter(([a, b]) => b - a >= 20 && !z.some(p => p.soort === 'oversteek' && p.bron.park && b > p.at - 10 && a < p.tot + 10)), gelopen = oud ? oud.gelopen : new Set();
+  const lopen = r.lopen.filter(([a, b]) => b - a >= 20 && !z.some(p => p.soort === 'oversteek' && p.bron && p.bron.park && b > p.at - 10 && a < p.tot + 10)), gelopen = oud ? oud.gelopen : new Set();
   const spreek = (at, v, naast) => {
     const k = zin(at, v, naast), l = lopen.find(([a]) => a - at <= Math.max(15, v * 4) && a - at > -15 && !gelopen.has(a));
     if (!l || !k && at < bezig || spreek.vooraf && k && k[0] !== 'goede-weg') return k;
