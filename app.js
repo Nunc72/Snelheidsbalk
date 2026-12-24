@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '516';
+const VERSION = '517';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11482,7 +11482,7 @@ function stemRoute(n) {
   return { mode: n.mode, total: n.total, shape: n.shape, cum: n.cum, kaal: !!n.trail, legs: n.legs.map(l => [l.begin, l.end]),
     mans: n.maneuvers.filter(m => !m.extra).map(m => ({ type: m.was != null ? m.was : m.type, at: at(m), exit: m.roundabout_exit_count })),
     side: n.maneuvers.filter(m => m.type >= 4 && m.type <= 6).map(m => [at(m), m.type, m.leg]),
-    nodes: n.nodes || [], wide: n.wide || [], bridges: n.bridges || [], parken: n.parken || [], zonder: n.zonder || [], lopen: (n.mode === 'bicycle' && n.walkParts) || [] };
+    nodes: n.nodes || [], wide: n.wide || [], bridges: n.bridges || [], brugTot: n.brugTot || [], parken: n.parken || [], zonder: n.zonder || [], lopen: (n.mode === 'bicycle' && n.walkParts) || [] };
 }
 function stemMaak(n) {
   // Niet in de opslag bij de route (een functie kan daar niet in)
@@ -11563,7 +11563,7 @@ async function walkCrossings(n) {
         if (e.bridge && prev && !prev.bridge && e.begin_shape_index != null) {
           let len = 0;
           for (let j = i; j < edges.length && edges[j].bridge; j++) len += (edges[j].length || 0) * 1000;
-          if (len >= 10 && at(e.begin_shape_index) != null) bridges.push(at(e.begin_shape_index));
+          if (len >= 10 && at(e.begin_shape_index) != null) bridges.push([at(e.begin_shape_index), at(e.begin_shape_index) + len]);
         }
         prev = e;
         const roads = ((e.end_node || {}).intersecting_edges || []).filter(x => x.use === 'road' && XING_CLASSES.has(x.road_class));
@@ -11574,7 +11574,10 @@ async function walkCrossings(n) {
         const next0 = edges[i + 1], bend0 = next0 && e.end_heading != null && next0.begin_heading != null ? Math.abs(norm180(next0.begin_heading - e.end_heading)) : 180;
         const inLine = x => bend0 < 45 && x.begin_heading != null
           && (Math.abs(norm180(x.begin_heading - next0.begin_heading - 180)) < 30 || Math.abs(norm180(x.begin_heading - e.end_heading)) < 30);
-        const main = roads.some(x => XING_MAIN.has(x.road_class) && (walk || !inLine(x)));
+        // Je eigen weg die in twee rijbanen splitst (of weer samenkomt) is geen weg die je oversteekt (Rik, 24 dec, Plantage Middenlaan)
+        const eigen = next0 && (e.names || []).some(x => (next0.names || []).includes(x)) && e.use === 'road';
+        const ernaast = x => { const a = eigen && x.begin_heading != null ? Math.abs(norm180(x.begin_heading - e.end_heading)) : 90; return a < 45 || a > 135; };
+        const main = roads.some(x => XING_MAIN.has(x.road_class) && (walk || !inLine(x)) && !ernaast(x));
         // Een straat met twee losse rijbanen (vaak met een tram ertussen) is ook een grote kruising, al staat hij op de
         // kaart als woonstraat: je rijdt dan een paar meter over een stukje met de naam van die andere straat
         const name = (e.names || [])[0], next = edges[i + 1], back = edges[i - 1];
@@ -11600,7 +11603,9 @@ async function walkCrossings(n) {
   }
   n.nodes = nodes.sort((a, b) => a.at - b.at);
   n.wide = wide.sort((a, b) => a - b);
-  n.bridges = bridges.sort((a, b) => a - b);
+  bridges.sort((a, b) => a[0] - b[0]);
+  n.bridges = bridges.map(b => b[0]);
+  n.brugTot = bridges.map(b => b[1]);
   n.zonder = zonder.map(z => [z[0], z[1]]);
   stemMaak(n);
   n.parken = await green;

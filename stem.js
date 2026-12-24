@@ -19,6 +19,7 @@ const STEM = {
   STILLE: 10,      // en onder 10 m zeg je er alleen iets over bij twee duidelijke hoeken
   KLEIN: 7.5,      // een knik van een paar meter noem je nooit (de kleinste die Rik wel wilde horen meet 7,8)
   SAMEN: 80,       // Rik: zit er minder dan 80 m tussen twee instructies, dan noem je de tweede bij de eerste, met "daarna"
+  OM_DE_HOEK: 15,  // ligt de bestemming zo dicht na de laatste hoek, dan noem je die hoek niet
   AANKONDIGEN: 75, // Rik: hooguit 75 m vooraf
   STIL: 200,       // na 200 m stilte: rechtdoor of goede weg
 };
@@ -125,9 +126,12 @@ function tegenkomen(r) {
     if (h.knik) { uit.push({ at: h.at, tot: h.tot, soort: 'knik', breed: h.breed, zeg: ['knik', 'rechtdoor-aanhouden'] }); continue; }
     const a = Math.abs(h.t), k = knoop(h.at), open = k ? takken(k) : [], d = Math.sign(h.t);
     const echt = Math.abs(g180(richting(r, h.tot + 1, h.tot + 21) - richting(r, h.van - 21, h.van - 1)));
-    if (a >= STEM.HOEK && (h.top >= 35 || a >= 75 && h.tot - h.van <= 12 || h.dicht >= 50)) {
+    if (a >= STEM.HOEK && (h.top >= 35 || a >= 55 && h.tot - h.van <= 12 || h.dicht >= 50)) {
       // Geen zijweg in de buurt: de weg zelf buigt, je slaat niet af (Rik, 24 dec, Plantage Muidergracht). Niet vlak bij een oversteek
       if ((r.zonder || []).some(([p, q]) => h.van > p + 12 && h.tot < q - 12) && !r.wide.some(x => Math.abs(x - h.at) < 30)) { uit.push({ at: h.at, tot: h.tot, soort: 'afslag', kant: d, zeg: ['volg-' + kant(d)] }); continue; }
+      // Een flauwe hoek waar je niks te kiezen hebt (de enige andere weg ligt schuin achter je) is geen afslag maar een bocht: die
+      // noem je alleen als hij ruim genoeg is, zie hieronder (Rik, 24 dec, Valkenburgerstraat). Niet vlak voor een oversteek
+      if (a < 60 && k && !k.alts.some(x => Math.abs(g180(x - k.inH)) < 100) && !r.wide.some(x => x > h.at - 7 && x < h.at + 30)) continue;
       // Een Y: de andere tak gaat net zo schuin de andere kant op
       const y = a <= 75 && open.some(x => Math.sign(x) === -d && Math.abs(x) >= 45 && Math.abs(x) <= 75);
       uit.push({ at: h.at, tot: h.tot, soort: 'afslag', kant: d, zeg: [(y ? 'flauw-' : (h.hard || h.top) >= STEM.SCHERP && echt >= STEM.SCHERP - 10 || a >= 90 && r.mans.some(m => (m.type === 11 || m.type === 14) && Math.abs(m.at - h.at) < 20) ? 'scherp-' : '') + kant(d) + 'af'] });
@@ -154,7 +158,10 @@ function tegenkomen(r) {
   for (let i = 0; i < bochten.length; i++) {
     const b = bochten[i], c = bochten[i + 1], y = r.nodes.find(n => n.at > b.at - 20 && n.at < b.at + 22 && splitsing(n, b.d));
     const v = !y && b.t >= STEM.RUIM && b.t < 60 && samen(b.at - 20, b.at + 22, -b.d);
-    if (v) uit.push({ at: v.at, tot: v.at, soort: 'afslag', kant: b.d, zeg: ['flauw-' + kant(b.d) + 'af'] });
+    // Op een kruispunt de hoek om terwijl je ook rechtdoor kunt: een afslag, ook als de hoek in kleine stukjes getekend is (Rik, 24 dec)
+    const om = r.nodes.find(n => n.at > b.at - 20 && n.at < b.at + 22 && g180(n.outH - n.inH) * b.d >= STEM.HOEK && takken(n).some(x => Math.abs(x) <= 35));
+    if (om) uit.push({ at: om.at, tot: om.at, soort: 'afslag', kant: b.d, zeg: [kant(b.d) + 'af'] });
+    else if (v) uit.push({ at: v.at, tot: v.at, soort: 'afslag', kant: b.d, zeg: ['flauw-' + kant(b.d) + 'af'] });
     else if (y) uit.push({ at: y.at, tot: y.at, soort: 'houd', kant: b.d, zeg: [kant(b.d) + '-aanhouden'] });
     else if (c && c.d === -b.d && c.at - b.at < 85 && Math.min(b.t, c.t) >= .65 * Math.max(b.t, c.t) && !uit.some(u => u.at > b.at && u.at < c.at)) { uit.push({ at: b.at, tot: c.at, soort: 'slinger', zeg: ['rechtdoor-aanhouden'] }); i++; }
     else if (b.t >= STEM.RUIM) uit.push({ at: b.at, tot: b.at, soort: 'volg', kant: b.d, zeg: ['volg-' + kant(b.d)] });
@@ -177,9 +184,11 @@ function tegenkomen(r) {
   let o = null;
   for (const x of r.wide) if (!opRotonde(x)) { if (o && x - o.tot < 35) o.tot = x; else uit.push(o = { at: x, tot: x, soort: 'oversteek', zeg: ['oversteken'] }); }
   for (const [x, t, leg] of r.side) {
-    // Een hoek in de laatste 20 m: de stop ligt voor jou aan die kant (21 dec: "ik snap het niet, de bestemming ligt rechts")
-    const h = alle.filter(h => Math.abs(h.t) >= STEM.HOEK && h.at <= x + 1 && x - h.at < 20).pop();
-    const s = h ? '-' + kant(h.t) : { 5: '-rechts', 6: '-links' }[t] || '', eind = leg === r.legs.length - 1;
+    // De bestemming vlak om de laatste hoek (15 m): die hoek noem je niet, en hij ligt aan die kant. Verder weg: de afslag, en de kant
+    // zoals je hem na de hoek ziet. Nooit van allebei de helft (Rik, 24 dec). Bij een tussenstop rijd je door, daar blijft de hoek klinken
+    const eind = leg === r.legs.length - 1, h = alle.filter(h => Math.abs(h.t) >= STEM.HOEK && h.at <= x + 1 && x - h.at <= STEM.OM_DE_HOEK).pop();
+    if (h && eind) for (let i = uit.length - 1; i >= 0; i--) if (['afslag', 'volg', 'houd'].includes(uit[i].soort) && !uit[i].rond && x - uit[i].at <= STEM.OM_DE_HOEK) uit.splice(i, 1);
+    const s = h ? '-' + kant(h.t) : { 5: '-rechts', 6: '-links' }[t] || '';
     uit.push({ at: x, tot: x, soort: eind ? 'eind' : 'stop', zeg: [eind ? (s ? 'bestemming' + s : 'je-bestemming') : 'tussenstop' + s] });
   }
   // De kop is wat het scherm toont (de afslag van een rotonde af staat daar al bij de rotonde)
@@ -331,7 +340,9 @@ function spreker(r, oud, stil = false) {
       return keys; };
     const wandel = r.mode === 'pedestrian', snel = ['brug', 'oversteek', 'recht'].includes(p.soort), kan = p.soort !== 'na' && !(snel && !(p.bron && p.bron.park)); // brug en oversteken: alleen op de plek zelf
     // Vooruit genoeg tijd om te horen; al aangekondigd: dan pas echt op de plek zelf
-    const plek = p.soort === 'afslag' || p.soort === 'rotonde' ? (was ? Math.max(12, v * 3) : wandel ? 15 : Math.max(20, v * 5)) : p.soort === 'eind' ? 0 : p.soort === 'na' ? 7 : was === 1 || snel ? Math.max(15, v * 4) : Math.max(wandel ? 20 : 30, v * 6);
+    const draai = p.soort === 'afslag' || p.soort === 'rotonde', vroeg = draai ? (was ? Math.max(12, v * 3) : wandel ? 15 : Math.max(20, v * 5)) : p.soort === 'eind' ? 0 : p.soort === 'na' ? 7 : p.soort === 'stop' && was === 1 || wandel && (was === 1 || snel) ? Math.max(15, v * 4) : Math.max(wandel ? 20 : 30, v * 6);
+    // Rik, 24 dec: op de fiets een afslag 25 m (5 s) ervoor, de rest 30 m. Ligt er nog een oversteek of brug tussen, dan pas erna
+    const plek = !draai || wandel || r.wide.some(x => x > at && x < p.at - 7) || (r.brugTot || []).some(x => x > at && x < p.at - 7) ? vroeg : Math.max(25, v * 5);
     if (was < 2 && p.soort !== 'eind' && d <= plek) return zeg(was === 1 || was && !(p.na && !(staat.get(z.find(x => x.bron === p.na)) || 0)) ? p.los : p.samen, true);
     if (was < .5 && kan && d <= STEM.AANKONDIGEN && (d > 45 || eerste && d > plek + 3) && (!i || at > (z[i - 1].tot || z[i - 1].at) + 5)) {
       return zeg(['over-100m', ...(p.vooraf || p.samen).filter(k => k !== 'brug' && k !== 'oversteken')], false);
