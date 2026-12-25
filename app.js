@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '523';
+const VERSION = '524';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11169,14 +11169,26 @@ $('simplemenu').addEventListener('click', e => {
 });
 syncSimple();
 
-// Hoofdregel: tekst, en bij Simpel rechts de bordjes (afrit, A-, N- en E-wegen, of rotonde-afslag). Geeft de bordjes terug
-// die er niet meer op passen
-function setInstrTitle(text, badges = []) {
+// Groot: waar je heen gaat (richting, straat of bestemming). Past het niet, dan eerst kleiner, dan alleen de eerste
+// naam, en als het echt niet anders kan over twee regels (Rik, 25 dec: "draai het om")
+function setInstrTitle(text) {
+  const el = $('instr-title'), key = text + '|' + el.clientWidth;
+  if (el.dataset.key === key && el.firstChild) return;
+  const t = document.createElement('span'), first = text.split(/, | \/ /)[0];
+  el.replaceChildren(t);
+  for (const [txt, cls] of [[text, ''], [text, 'tight'], [first, ''], [first, 'tight'], [first, 'small'], [first, 'small wrap']]) {
+    el.className = 'instr-title ' + cls;
+    t.textContent = txt;
+    if (t.scrollWidth <= el.clientWidth) break;
+  }
+  el.dataset.key = key;
+}
+// Daaronder, kleiner: de afstand (met 'Meer tekst' de zin), en rechts het afritnummer, de afslag van de rotonde en de wegnummers
+function setInstrSub(text, badges = []) {
   const t = document.createElement('span');
+  t.className = 't';
   t.textContent = text;
-  const el = $('instr-title'), wide = () => el.scrollWidth > el.clientWidth;
-  el.classList.remove('tight');
-  el.replaceChildren(t, ...badges.map(p => {
+  $('instr-sub').replaceChildren(t, ...badges.map(p => {
     if (p.cls !== 'rbt') return refSpan(p);
     const b = document.createElement('span');
     b.className = 'rbt';
@@ -11184,20 +11196,6 @@ function setInstrTitle(text, badges = []) {
     b.textContent = p.text;
     return b;
   }));
-  // Past het niet, dan eerst alles wat kleiner
-  if (badges.length > 1 && wide()) el.classList.add('tight');
-  let fit = badges.length;
-  while (fit > 1 && wide()) { el.lastChild.remove(); fit--; }
-  return badges.slice(fit);
-}
-
-function setInstrSub(sub) {
-  const el = $('instr-sub');
-  if (typeof sub === 'string') sub = { refs: [], text: sub };
-  const t = document.createElement('span');
-  t.className = 't';
-  t.textContent = sub.text;
-  el.replaceChildren(...[sub.exit, ...sub.refs].filter(Boolean).map(refSpan), t);
 }
 
 // ---------- Spraak: vaste, vooraf ingesproken zinnen (map stem/), aan te zetten in het menu ----------
@@ -12294,7 +12292,7 @@ function updateNav(p) {
   if (remaining < endAlong || (nearEnd && nearEnd < endNear)) {
     $('injam').hidden = true;
     setInstrIcon('ti-flag');
-    $('instr-title').textContent = 'Je bent er';
+    setInstrTitle('Je bent er');
     setInstrSub(state.dest ? state.dest.name : '');
     if (!n.arrivedAt) {
       n.arrivedAt = Date.now();
@@ -12331,23 +12329,12 @@ function updateNav(p) {
   }
   // Scherm aan vlak voor een afslag: fietsen vanaf 100 m, lopen vanaf 30 m
   dimTick(n.mode !== 'auto' && d < (n.mode === 'bicycle' ? Math.max(100, (state.fix && state.fix.speed || 0) * 22) : 30));
-  if (simpleNav) {
-    // Pijl en afstand; rechts het afritnummer en alle wegnummers (Rik, 25 dec: op dezelfde regel), of de afslag op de
-    // rotonde. Straat of richting op de regel eronder, met wat er niet meer naast past.
-    if (typeof sub === 'object') {
-      const badges = [sub.exit, ...sub.refs].filter(Boolean);
-      if (next.type === 26 && next.roundabout_exit_count) badges.unshift({ cls: 'rbt', text: String(next.roundabout_exit_count) });
-      const rest = setInstrTitle(d < 30 ? 'Nu' : fmtDist(d), badges);
-      setInstrSub({ refs: rest, text: sub.text });
-    } else {
-      setInstrTitle(d < 30 ? 'Nu' : fmtDist(d));
-      setInstrSub(sub);
-    }
-    return;
-  }
-  if (d < (isDest && n.mode === 'pedestrian' ? 10 : 30)) setInstrTitle(isDest ? what + ' bereikt' : 'Nu ' + verb);
-  else setInstrTitle(isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`);
-  setInstrSub(sub);
+  const badges = typeof sub === 'object' ? [sub.exit, ...sub.refs].filter(Boolean) : [];
+  if (simpleNav && next.type === 26 && next.roundabout_exit_count) badges.unshift({ cls: 'rbt', text: String(next.roundabout_exit_count) });
+  setInstrTitle((typeof sub === 'object' ? sub.text : sub) || what);
+  const near = d < (!simpleNav && isDest && n.mode === 'pedestrian' ? 10 : 30);
+  setInstrSub(simpleNav ? (near ? 'Nu' : fmtDist(d))
+    : near ? (isDest ? what + ' bereikt' : 'Nu ' + verb) : isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`, badges);
 }
 
 // Pas praten als je 8 m van je vertrekpunt bent (stilstaand springt je positie wat heen en weer). Na herberekenen
