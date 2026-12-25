@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '525';
+const VERSION = '526';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -352,6 +352,47 @@ const DARK_PAINT = {
 };
 const PLACEHOLDER_DARK = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': DARK_BG } }] };
 
+// Uitgezoomd (Rik, 25 dec): van de plaatsen alleen de hoofdsteden, en deelstaten en provincies alleen als stippellijn. Hun naam
+// komt pas als er nog twee of drie in beeld passen; hoe groot ze zijn zegt 'rank' (1 = Texas, 3 = Beieren, 6 = Tirol).
+// Andere plaatsen vanaf CITY_ZOOM: dan past een land als Nederland niet meer in beeld.
+const CITY_ZOOM = 6.5;
+function zoomedOut(style, dark) {
+  const is = (k, v) => ['==', ['get', k], v], not = (k, v) => ['!=', ['get', k], v];
+  // Landsgrenzen: in licht en donker even dik, niet op zee. Betwist volgens de kaartdata (ook de hele Nederlandse grens):
+  // lange strepen, zodat hij niet op een provinciegrens lijkt
+  const at = style.layers.findIndex(l => l['source-layer'] === 'boundary');
+  if (at >= 0) {
+    const { source } = style.layers[at];
+    const line = (id, filter, paint, extra) => ({ id, type: 'line', source, 'source-layer': 'boundary', filter: ['all', not('maritime', 1), ...filter],
+      layout: { 'line-join': 'round' }, paint, ...extra });
+    const land = { 'line-color': dark ? '#70757F' : 'hsl(0,0%,70%)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 5, 1.2, 12, 3],
+      'line-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.4, 4, 1] };
+    const region = line('boundary_state', [is('admin_level', 4), not('disputed', 1)],
+      { 'line-color': dark ? '#5A5F69' : 'hsl(0,0%,70%)', 'line-dasharray': [1, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 7, 1, 12, 2] }, { minzoom: 3 });
+    // Op de lichte kaart neemt boundary_3 het vanaf zoom 8 over
+    if (!dark) region.maxzoom = 8;
+    style.layers.splice(at, 0, region,
+      line('boundary_2', [is('admin_level', 2), not('disputed', 1), ['!', ['has', 'claimed_by']]], land),
+      line('boundary_disputed', [is('admin_level', 2), is('disputed', 1)], { ...land, 'line-dasharray': [6, 1.5] }));
+    const mine = new Set(style.layers.slice(at, at + 3));
+    style.layers = style.layers.filter(l => l['source-layer'] !== 'boundary' || mine.has(l) || l.id === 'boundary_3');
+  }
+  // Namen: /country|continent/ blijft zoals het was
+  style.layers = style.layers.flatMap(l => {
+    if (l['source-layer'] !== 'place' || /country|continent/.test(l.id)) return [l];
+    if (/state/.test(l.id)) {
+      const upTo = n => ['all', is('class', 'state'), ['<=', ['coalesce', ['get', 'rank'], 6], n]];
+      return [{ ...l, minzoom: 5, filter: ['step', ['zoom'], upTo(2), 6, upTo(5), 7, is('class', 'state')] }];
+    }
+    // De naam van een hoofdstad mag om de stip heen schuiven, anders valt hij weg achter die van het land
+    const around = { 'text-variable-anchor': ['bottom', 'left', 'top', 'right'], 'text-radial-offset': 0.3, 'text-justify': 'auto' };
+    if (l.id === 'label_city_capital') return [{ ...l, layout: { ...l.layout, ...around } }];
+    const later = { ...l, minzoom: Math.max(l.minzoom || 0, CITY_ZOOM) };
+    // De donkere stijl heeft geen aparte laag voor hoofdsteden
+    return dark && l.id.startsWith('place_city') ? [{ ...l, id: l.id + '_capital', minzoom: 3, maxzoom: CITY_ZOOM, layout: { ...l.layout, ...around, 'text-size': 11, 'icon-optional': false }, filter: ['all', l.filter, is('capital', 2)] }, later] : [later];
+  });
+}
+
 let darkStyleCache = null;
 async function darkStyle() {
   if (darkStyleCache) return darkStyleCache;
@@ -374,19 +415,7 @@ async function darkStyle() {
       { id: 'park_area', type: 'fill', source: wood.source, 'source-layer': 'park',
         paint: { 'fill-color': '#22402C', 'fill-opacity': 0.75 } });
   }
-  // Landsgrenzen: net als op de lichte kaart (zelfde dikte, geen grenzen op zee, gestreept waar de kaartdata dat doet), met minstens zoveel
-  // verschil tussen lijn en land. De donkere stijl tekent ze bijna onzichtbaar.
-  const border = style.layers.findIndex(l => l.id.startsWith('boundary_country'));
-  if (border >= 0) {
-    const { source } = style.layers[border];
-    const line = (id, disputed, extra) => ({ id, type: 'line', source, 'source-layer': 'boundary',
-      filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ...(disputed ? [['==', ['get', 'disputed'], 1]] : [['!=', ['get', 'disputed'], 1], ['!', ['has', 'claimed_by']]])],
-      layout: { 'line-join': 'round' },
-      paint: { 'line-color': disputed ? '#878C96' : '#70757F', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 5, 1.2, 12, 3], ...extra } });
-    style.layers.splice(border, 0, line('boundary_2', false, { 'line-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.4, 4, 1] }),
-      line('boundary_disputed', true, { 'line-dasharray': [1, 2] }));
-    style.layers = style.layers.filter(l => !l.id.startsWith('boundary_country'));
-  }
+  zoomedOut(style, true);
   // Water ligt in deze stijl onder bos en parken: een meer in een natuurgebied werd dan groen.
   // Daarom het water boven het groen, vlak onder de rivieren.
   const water = style.layers.findIndex(l => l.id === 'water');
@@ -421,6 +450,7 @@ async function lightStyle() {
       { id: 'landcover_grass', type: 'fill', source: wood.source, 'source-layer': 'landcover',
         filter: ['==', ['get', 'class'], 'grass'], paint: { 'fill-color': '#DDE9D7', 'fill-opacity': 0.9 } });
   }
+  zoomedOut(style, false);
   lightStyleCache = style;
   return style;
 }
