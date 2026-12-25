@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '521';
+const VERSION = '522';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11152,19 +11152,26 @@ $('simplemenu').addEventListener('click', e => {
 });
 syncSimple();
 
-// Hoofdregel: tekst, en bij Simpel rechts één bordje (afrit, A- of N-weg, of rotonde-afslag)
-function setInstrTitle(text, badge) {
+// Hoofdregel: tekst, en bij Simpel rechts de bordjes (afrit, A-, N- en E-wegen, of rotonde-afslag). Geeft de bordjes terug
+// die er niet meer op passen
+function setInstrTitle(text, badges = []) {
   const t = document.createElement('span');
   t.textContent = text;
-  const kids = [t];
-  if (badge && badge.cls === 'rbt') {
+  const el = $('instr-title'), wide = () => el.scrollWidth > el.clientWidth;
+  el.classList.remove('tight');
+  el.replaceChildren(t, ...badges.map(p => {
+    if (p.cls !== 'rbt') return refSpan(p);
     const b = document.createElement('span');
     b.className = 'rbt';
-    b.setAttribute('aria-label', `${badge.text}e afslag`);
-    b.textContent = badge.text;
-    kids.push(b);
-  } else if (badge) kids.push(refSpan(badge));
-  $('instr-title').replaceChildren(...kids);
+    b.setAttribute('aria-label', `${p.text}e afslag`);
+    b.textContent = p.text;
+    return b;
+  }));
+  // Past het niet, dan eerst alles wat kleiner
+  if (badges.length > 1 && wide()) el.classList.add('tight');
+  let fit = badges.length;
+  while (fit > 1 && wide()) { el.lastChild.remove(); fit--; }
+  return badges.slice(fit);
 }
 
 function setInstrSub(sub) {
@@ -12308,14 +12315,13 @@ function updateNav(p) {
   // Scherm aan vlak voor een afslag: fietsen vanaf 100 m, lopen vanaf 30 m
   dimTick(n.mode !== 'auto' && d < (n.mode === 'bicycle' ? Math.max(100, (state.fix && state.fix.speed || 0) * 22) : 30));
   if (simpleNav) {
-    // Pijl en afstand; rechts het afritnummer, anders een A- of N-weg, of de afslag op de rotonde.
-    // De E-weg en straat of richting blijven op de regel eronder.
-    let badge = null;
+    // Pijl en afstand; rechts het afritnummer en alle wegnummers (Rik, 25 dec: op dezelfde regel), of de afslag op de
+    // rotonde. Straat of richting op de regel eronder, met wat er niet meer naast past.
     if (typeof sub === 'object') {
-      badge = sub.exit || sub.refs.find(r => r.rank < 2) || null;
-      if (!badge && next.type === 26 && next.roundabout_exit_count) badge = { cls: 'rbt', text: String(next.roundabout_exit_count) };
-      setInstrTitle(d < 30 ? 'Nu' : fmtDist(d), badge);
-      setInstrSub({ refs: sub.refs.filter(r => r !== badge && r.rank === 2), text: sub.text });
+      const badges = [sub.exit, ...sub.refs].filter(Boolean);
+      if (!badges.some(r => r.cls === 'x' || r.rank < 2) && next.type === 26 && next.roundabout_exit_count) badges.unshift({ cls: 'rbt', text: String(next.roundabout_exit_count) });
+      const rest = setInstrTitle(d < 30 ? 'Nu' : fmtDist(d), badges);
+      setInstrSub({ refs: rest, text: sub.text });
     } else {
       setInstrTitle(d < 30 ? 'Nu' : fmtDist(d));
       setInstrSub(sub);
