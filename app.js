@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '517';
+const VERSION = '518';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5440,6 +5440,11 @@ async function placeName(lat, lon) {
   return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 }
 
+// Een gestarte of afgespeelde route: bij Recent, en onthouden voor de tab Routes
+function rememberStart(list, nav) {
+  saveRecent(list[0].here && list.length === 2 ? place(list[1]) : routeEntry(list, travelMode));
+  rememberRoute(nav.legStops ? [resolveStop(list[0]), ...nav.legStops] : list.map(resolveStop), travelMode, nav);
+}
 function confirmPreview() {
   if (!previewNav) return;
   const list = filled();
@@ -5447,11 +5452,8 @@ function confirmPreview() {
   previewNav = null;
   const fromHere = list[0].here;
   state.zones = list.flatMap(st => { const r = resolveStop(st), z = r && ZONES.get(zoneKey(r)); return z ? z.shape : []; });
-  // Afspelen (simPlay) onthoudt niets: geen recente bestemming en geen route met een gespeelde plek als begin
-  if (!sim.on) {
-    saveRecent(fromHere && list.length === 2 ? place(list[1]) : routeEntry(list, travelMode));
-    rememberRoute(nav.legStops ? [resolveStop(list[0]), ...nav.legStops] : list.map(resolveStop), travelMode, nav);
-  }
+  // Afspelen (simPlay) heeft dit al gedaan, met je echte positie
+  if (!sim.on) rememberStart(list, nav);
   setHomeStart(false);
   closeSearch();
   // Eigen vertrekpunt: de route alleen tonen (gestippeld), niet navigeren. Ben je al ergens op die route, dan wel live
@@ -12369,6 +12371,8 @@ function simPlay() {
   const n0 = previewNav, v = (n0.mode === 'bicycle' ? 18 : n0.mode === 'pedestrian' ? 5 : 50) / 3.6;
   // Waar je echt bent, voor na het afspelen
   if (state.fix && !state.fix.sim) sim.real = state.fix;
+  // Ook bij Recent, net als een gewone rit (Rik, 25 dec). Nu al, voor de gespeelde plek je positie wordt
+  rememberStart(filled(), n0);
   sim.stops = [...stops];
   sim.mode = n0.mode;
   sim.on = true;
