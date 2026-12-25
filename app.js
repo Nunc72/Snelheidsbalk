@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '520';
+const VERSION = '521';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11126,7 +11126,7 @@ function maneuverSub(m) {
   const words = [...new Set([...names, ...branch])].filter(n => !refOf(n) && !/^Rijksweg\b/i.test(n));
   const parts = [];
   if (words.length) parts.push(words.slice(0, 2).join(' / '));
-  if (toward && toward.length) parts.push('richting ' + toward.map(e => e.text).slice(0, 2).join(', '));
+  if (toward && toward.length) parts.push(toward.map(e => e.text).slice(0, 2).join(', '));
   const exitNo = m.sign && m.sign.exit_number_elements && m.sign.exit_number_elements[0];
   const exit = exitNo ? { cls: 'x', text: exitNo.text, left: m.type === 21 || m.type === 19 } : null;
   // Geen straat of richting: leeg laten (de zin van de routedienst herhaalt alleen de hoofdregel)
