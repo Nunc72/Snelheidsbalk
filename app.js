@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '526';
+const VERSION = '527';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -319,6 +319,9 @@ async function preloadMap(nav, relief) {
 // Donkere kaart: de standaard 'dark'-stijl is bijna zwart. Deze kleuren maken hem
 // iets lichter, met beter zichtbare straten, groene parken en blauwig water.
 const DARK_BG = '#23262B';
+// Wegen treden terug als je uitzoomt, zoals op de lichte kaart: dan zijn de landsgrenzen de duidelijkste lijnen.
+// Vanaf zoom 11 (bij het rijden) hebben ze hun gewone kleur.
+const roadFade = (far, near) => ['interpolate', ['linear'], ['zoom'], 7, far, 11, near];
 const DARK_PAINT = {
   background: { 'background-color': DARK_BG },
   landuse_residential: { 'fill-color': '#272A30' },
@@ -333,13 +336,13 @@ const DARK_PAINT = {
   road_area_pier: { 'fill-color': DARK_BG },
   road_pier: { 'line-color': DARK_BG },
   highway_path: { 'line-color': '#4A4F58' },
-  highway_minor: { 'line-color': '#5A5F69' },
+  highway_minor: { 'line-color': roadFade('#2A2D33', '#5A5F69') },
   highway_major_casing: { 'line-color': '#2A2D33' },
   highway_major_inner: { 'line-color': '#70757F' },
-  highway_major_subtle: { 'line-color': '#5A5F69' },
+  highway_major_subtle: { 'line-color': roadFade('#2A2D33', '#5A5F69') },
   highway_motorway_casing: { 'line-color': '#2A2D33' },
-  highway_motorway_inner: { 'line-color': '#878C96' },
-  highway_motorway_subtle: { 'line-color': '#5A5F69' },
+  highway_motorway_inner: { 'line-color': roadFade('#3A3E46', '#878C96') },
+  highway_motorway_subtle: { 'line-color': '#30333A' },
   railway_transit: { 'line-color': '#3D4048' },
   railway_minor: { 'line-color': '#3D4048' },
   railway: { 'line-color': '#3D4048' },
@@ -358,27 +361,30 @@ const PLACEHOLDER_DARK = { version: 8, sources: {}, layers: [{ id: 'background',
 const CITY_ZOOM = 6.5;
 function zoomedOut(style, dark) {
   const is = (k, v) => ['==', ['get', k], v], not = (k, v) => ['!=', ['get', k], v];
-  // Landsgrenzen: in licht en donker even dik, niet op zee. Betwist volgens de kaartdata (ook de hele Nederlandse grens):
-  // lange strepen, zodat hij niet op een provinciegrens lijkt
+  // Landsgrenzen: in licht en donker even dik, niet op zee, en overal dezelfde lijn. De kaartdata noemt de hele Nederlandse
+  // grens 'betwist'; die kreeg eerst een andere lijn dan de rest.
   const at = style.layers.findIndex(l => l['source-layer'] === 'boundary');
   if (at >= 0) {
     const { source } = style.layers[at];
     const line = (id, filter, paint, extra) => ({ id, type: 'line', source, 'source-layer': 'boundary', filter: ['all', not('maritime', 1), ...filter],
       layout: { 'line-join': 'round' }, paint, ...extra });
-    const land = { 'line-color': dark ? '#70757F' : 'hsl(0,0%,70%)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 5, 1.2, 12, 3],
+    const land = { 'line-color': dark ? '#878C96' : 'hsl(0,0%,70%)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 5, 1.2, 12, 3],
       'line-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.4, 4, 1] };
     const region = line('boundary_state', [is('admin_level', 4), not('disputed', 1)],
-      { 'line-color': dark ? '#5A5F69' : 'hsl(0,0%,70%)', 'line-dasharray': [1, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 7, 1, 12, 2] }, { minzoom: 3 });
+      { 'line-color': dark ? '#4A4F58' : 'hsl(0,0%,70%)', 'line-dasharray': [1, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 7, 1, 12, 2] }, { minzoom: 3 });
     // Op de lichte kaart neemt boundary_3 het vanaf zoom 8 over
     if (!dark) region.maxzoom = 8;
     style.layers.splice(at, 0, region,
-      line('boundary_2', [is('admin_level', 2), not('disputed', 1), ['!', ['has', 'claimed_by']]], land),
-      line('boundary_disputed', [is('admin_level', 2), is('disputed', 1)], { ...land, 'line-dasharray': [6, 1.5] }));
-    const mine = new Set(style.layers.slice(at, at + 3));
+      line('boundary_2', [is('admin_level', 2)], land));
+    const mine = new Set(style.layers.slice(at, at + 2));
     style.layers = style.layers.filter(l => l['source-layer'] !== 'boundary' || mine.has(l) || l.id === 'boundary_3');
   }
   // Namen: /country|continent/ blijft zoals het was
   style.layers = style.layers.flatMap(l => {
+    // Wegnummers op de donkere kaart pas vanaf waar de lichte ze toont
+    if (/^highway_name/.test(l.id)) return [{ ...l, minzoom: 11 }];
+    // Landnamen vet, net als op de lichte kaart
+    if (dark && l.id.startsWith('place_country')) return [{ ...l, layout: { ...l.layout, 'text-font': ['Noto Sans Bold'] } }];
     if (l['source-layer'] !== 'place' || /country|continent/.test(l.id)) return [l];
     if (/state/.test(l.id)) {
       const upTo = n => ['all', is('class', 'state'), ['<=', ['coalesce', ['get', 'rank'], 6], n]];
@@ -388,8 +394,26 @@ function zoomedOut(style, dark) {
     const around = { 'text-variable-anchor': ['bottom', 'left', 'top', 'right'], 'text-radial-offset': 0.3, 'text-justify': 'auto' };
     if (l.id === 'label_city_capital') return [{ ...l, layout: { ...l.layout, ...around } }];
     const later = { ...l, minzoom: Math.max(l.minzoom || 0, CITY_ZOOM) };
-    // De donkere stijl heeft geen aparte laag voor hoofdsteden
-    return dark && l.id.startsWith('place_city') ? [{ ...l, id: l.id + '_capital', minzoom: 3, maxzoom: CITY_ZOOM, layout: { ...l.layout, ...around, 'text-size': 11, 'icon-optional': false }, filter: ['all', l.filter, is('capital', 2)] }, later] : [later];
+    if (!dark || !l.id.startsWith('place_city')) return [later];
+    // De donkere stijl heeft geen aparte laag voor hoofdsteden: die krijgen tot zoom 9 een stip en een vette naam, net als op de
+    // lichte kaart (de stip uit de stijl zelf bestaat niet in de plaatjes van de kaart; zie capitalDot)
+    const capital = ['all', l.filter, is('capital', 2)], small = { minzoom: 3, maxzoom: 9, filter: capital };
+    return [{ ...l, id: l.id + '_capital', ...small, paint: { ...l.paint, 'icon-opacity': 1 }, layout: { ...l.layout, ...around, 'icon-image': 'capital', 'icon-size': 1, 'icon-optional': false, 'icon-allow-overlap': true, 'text-radial-offset': 0.4, 'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 7, 13] } },
+      { ...later, filter: ['step', ['zoom'], ['all', l.filter, not('capital', 2)], 9, l.filter] }];
+  });
+}
+
+// Het stipje van een hoofdstad op de donkere kaart, in de kleur van de namen
+function capitalDot(m) {
+  m.on('styleimagemissing', e => {
+    if (e.id !== 'capital' || m.hasImage('capital')) return;
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = c.height = 12;
+    g.arc(6, 6, 5, 0, 2 * Math.PI);
+    g.fillStyle = '#B9BCC3';
+    g.fill();
+    m.addImage('capital', g.getImageData(0, 0, 12, 12), { pixelRatio: 2 });
   });
 }
 
@@ -780,6 +804,7 @@ const map = new maplibregl.Map({
   dragRotate: false,
   pitchWithRotate: false,
 });
+capitalDot(map);
 // Twee vingers: samen omhoog of omlaag schuiven kantelt, tegen elkaar in draaien roteert.
 // De gekozen kanteling blijft staan, ook als de kaart je weer volgt; navigeren en de
 // kaart zonder route hebben elk hun eigen kanteling.
@@ -8245,6 +8270,7 @@ async function ensureZmap(at) {
   if (!zmap) {
     const style = await currentStyle(true);
     zmap = new maplibregl.Map({ container: 'zmap', style, center: at, zoom: 14, attributionControl: false, ...SMALL_MAP });
+    capitalDot(zmap);
     zmap.on('style.load', () => {
       zmap.addSource('zones', { type: 'geojson', data: EMPTY_FC });
       zmap.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': '#1F6FE0', 'fill-opacity': ['case', ['get', 'hit'], 0.28, 0.05] } });
