@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '524';
+const VERSION = '525';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -373,6 +373,19 @@ async function darkStyle() {
         filter: ['==', ['get', 'class'], 'grass'], paint: { 'fill-color': '#213A29', 'fill-opacity': 0.85 } },
       { id: 'park_area', type: 'fill', source: wood.source, 'source-layer': 'park',
         paint: { 'fill-color': '#22402C', 'fill-opacity': 0.75 } });
+  }
+  // Landsgrenzen: net als op de lichte kaart (zelfde dikte, geen grenzen op zee, gestreept waar de kaartdata dat doet), met minstens zoveel
+  // verschil tussen lijn en land. De donkere stijl tekent ze bijna onzichtbaar.
+  const border = style.layers.findIndex(l => l.id.startsWith('boundary_country'));
+  if (border >= 0) {
+    const { source } = style.layers[border];
+    const line = (id, disputed, extra) => ({ id, type: 'line', source, 'source-layer': 'boundary',
+      filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ...(disputed ? [['==', ['get', 'disputed'], 1]] : [['!=', ['get', 'disputed'], 1], ['!', ['has', 'claimed_by']]])],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': disputed ? '#878C96' : '#70757F', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 5, 1.2, 12, 3], ...extra } });
+    style.layers.splice(border, 0, line('boundary_2', false, { 'line-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.4, 4, 1] }),
+      line('boundary_disputed', true, { 'line-dasharray': [1, 2] }));
+    style.layers = style.layers.filter(l => !l.id.startsWith('boundary_country'));
   }
   // Water ligt in deze stijl onder bos en parken: een meer in een natuurgebied werd dan groen.
   // Daarom het water boven het groen, vlak onder de rivieren.
@@ -11111,7 +11124,7 @@ function maneuverInfo(m) {
 }
 
 // Onder de instructie staat altijd iets (Rik, 25 dec): de richting van het bord, anders de naam van de straat of weg. De
-// wegnummers komen als bordje op de bovenste regel (alleen als ze anders zijn dan de weg waar je nu op rijdt)
+// wegnummers komen als bordje naast de afstand, ook als je op dezelfde weg blijft
 const TOWARD = / (?:richting|toward|Richtung|vers|en dirección a|verso|em direção a) (.+?)\.?$/;
 function towardOf(m) {
   let l = ((m.sign && m.sign.exit_toward_elements) || []).map(e => e.text);
@@ -11138,10 +11151,13 @@ function maneuverSub(m) {
     const x = (m.instruction || '').match(/ naar (.+?)\.?$/);
     if (x) { const l = x[1].split('/').map(y => y.trim()).filter(Boolean); said = l.filter(y => !refOf(y)).slice(0, 2).join(' / '); if (!names.length) names = l; }
   }
-  const branch = ((to.sign && to.sign.exit_branch_elements) || []).map(e => e.text), here = (roadKey || '').split('|');
-  const refs = roadParts([...names, ...branch]).filter(r => !here.includes(r.text));
+  const branch = ((to.sign && to.sign.exit_branch_elements) || []).map(e => e.text);
   const exitNo = m.sign && m.sign.exit_number_elements && m.sign.exit_number_elements[0];
   const exit = exitNo ? { cls: 'x', text: exitNo.text, left: m.type === 21 || m.type === 19 } : null;
+  // De weg waar je nu op rijdt alleen weglaten als je eraf gaat: er komt een andere van dezelfde soort voor in de plaats
+  // (van de A1 de A27 op), of je neemt een afrit naar een andere weg
+  const all = roadParts([...names, ...branch]), here = (roadKey || '').split('|');
+  const refs = all.filter(r => !here.includes(r.text) || !all.some(x => (exit || x.rank === r.rank) && !here.includes(x.text)));
   let text = towardOf(to) || (to !== m ? streetOf(to) : '') || said || streetOf(m);
   // Een pad zonder naam, of een weg met alleen een nummer: waar je daarna naartoe gaat. Anders het nummer zelf
   for (let k = i + 1; !text && i >= 0 && k < list.length; k++) {
