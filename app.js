@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '522';
+const VERSION = '523';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11110,28 +11110,45 @@ function maneuverInfo(m) {
   return { verb, icon };
 }
 
-// Onder de instructie: wegnummers als bordje (alleen als ze anders zijn dan de weg
-// waar je nu op rijdt), daarna straatnaam en richting als tekst
-function maneuverSub(m) {
-  let names = m.street_names || m.begin_street_names || [];
-  // Rotonde zonder straatnaam: de naam staat alleen in de zin ("… 2e afslag naar Talmalaan.")
-  if (!names.length && m.type === 26) {
-    const to = (m.instruction || '').match(/ naar (.+?)\.?$/);
-    if (to) names = to[1].split('/').map(x => x.trim()).filter(Boolean);
+// Onder de instructie staat altijd iets (Rik, 25 dec): de richting van het bord, anders de naam van de straat of weg. De
+// wegnummers komen als bordje op de bovenste regel (alleen als ze anders zijn dan de weg waar je nu op rijdt)
+const TOWARD = / (?:richting|toward|Richtung|vers|en dirección a|verso|em direção a) (.+?)\.?$/;
+function towardOf(m) {
+  let l = ((m.sign && m.sign.exit_toward_elements) || []).map(e => e.text);
+  // Soms staat de richting alleen in de zin ("… te blijven richting Rotterdam-Centrum.")
+  const s = !l.length && m.sign && (m.instruction || '').match(TOWARD);
+  if (s) l = s[1].split('/').map(x => x.trim()).filter(x => x && !refOf(x));
+  return l.slice(0, 2).join(', ');
+}
+function streetOf(m) {
+  for (const l of [m.street_names, m.begin_street_names, ((m.sign && m.sign.exit_branch_elements) || []).map(e => e.text)]) {
+    const t = [...new Set(l || [])].filter(n => !refOf(n) && !/^Rijksweg\b/i.test(n)).slice(0, 2).join(' / ');
+    if (t) return t;
   }
-  const toward = m.sign && m.sign.exit_toward_elements;
-  const branch = (m.sign && m.sign.exit_branch_elements || []).map(e => e.text);
-  const here = (roadKey || '').split('|');
+  return '';
+}
+function maneuverSub(m) {
+  const list = (state.nav && state.nav.maneuvers) || [], i = list.indexOf(m);
+  // Een rotonde: de weg waar je hem op verlaat, niet de naam van het plein
+  const off = m.type === 26 && i >= 0 ? list.slice(i + 1).find(x => x.type === 27 || !SKIP_TYPES.has(x.type)) : null, to = off && off.type === 27 ? off : m;
+  let names = to.street_names || to.begin_street_names || [];
+  // Rotonde zonder straatnaam: de naam staat alleen in de zin ("… 2e afslag naar Talmalaan.")
+  let said = '';
+  if (m.type === 26 && !(to !== m && names.length)) {
+    const x = (m.instruction || '').match(/ naar (.+?)\.?$/);
+    if (x) { const l = x[1].split('/').map(y => y.trim()).filter(Boolean); said = l.filter(y => !refOf(y)).slice(0, 2).join(' / '); if (!names.length) names = l; }
+  }
+  const branch = ((to.sign && to.sign.exit_branch_elements) || []).map(e => e.text), here = (roadKey || '').split('|');
   const refs = roadParts([...names, ...branch]).filter(r => !here.includes(r.text));
-  const words = [...new Set([...names, ...branch])].filter(n => !refOf(n) && !/^Rijksweg\b/i.test(n));
-  const parts = [];
-  if (words.length) parts.push(words.slice(0, 2).join(' / '));
-  if (toward && toward.length) parts.push(toward.map(e => e.text).slice(0, 2).join(', '));
   const exitNo = m.sign && m.sign.exit_number_elements && m.sign.exit_number_elements[0];
   const exit = exitNo ? { cls: 'x', text: exitNo.text, left: m.type === 21 || m.type === 19 } : null;
-  // Geen straat of richting: leeg laten (de zin van de routedienst herhaalt alleen de hoofdregel)
-  const text = parts.join(' · ');
-  return { refs, text, exit };
+  let text = towardOf(to) || (to !== m ? streetOf(to) : '') || said || streetOf(m);
+  // Een pad zonder naam, of een weg met alleen een nummer: waar je daarna naartoe gaat. Anders het nummer zelf
+  for (let k = i + 1; !text && i >= 0 && k < list.length; k++) {
+    if (list[k].type >= 4 && list[k].type <= 6) { const stop = state.nav.legStops && state.nav.legStops[list[k].leg]; text = (stop && stop.name) || ''; break; }
+    text = towardOf(list[k]) || streetOf(list[k]);
+  }
+  return { refs, text: text || roadParts([...names, ...branch]).map(r => r.text).join(' / '), exit };
 }
 
 // Standaard korte instructies (pijl en afstand); 'Meer tekst' in het menu geeft de hele zin
@@ -12319,7 +12336,7 @@ function updateNav(p) {
     // rotonde. Straat of richting op de regel eronder, met wat er niet meer naast past.
     if (typeof sub === 'object') {
       const badges = [sub.exit, ...sub.refs].filter(Boolean);
-      if (!badges.some(r => r.cls === 'x' || r.rank < 2) && next.type === 26 && next.roundabout_exit_count) badges.unshift({ cls: 'rbt', text: String(next.roundabout_exit_count) });
+      if (next.type === 26 && next.roundabout_exit_count) badges.unshift({ cls: 'rbt', text: String(next.roundabout_exit_count) });
       const rest = setInstrTitle(d < 30 ? 'Nu' : fmtDist(d), badges);
       setInstrSub({ refs: rest, text: sub.text });
     } else {
