@@ -123,6 +123,8 @@ function tegenkomen(r) {
       const over = r.wide.some(x => x > h.van - 8 && x < h.tot + 14);
       if (over || h.bij * -h.naar >= STEM.FLAUW) { uit.push({ at: h.tot, tot: h.tot, soort: 'afslag', voeg: over ? h.at : null, kant: -h.naar, zeg: ['flauw-' + kant(-h.naar) + 'af'] }); recht.push(h); continue; }
     }
+    // Na het begin de straat over naar de andere kant: geen knik maar oversteken (Rik, 25 dec)
+    if (h.knik && r.steek && h.van < r.steek[1] && h.tot > r.steek[0]) { uit.push({ at: h.at, tot: h.tot, soort: 'oversteek', straat: true, zeg: ['oversteken'] }); continue; }
     if (h.knik) { uit.push({ at: h.at, tot: h.tot, soort: 'knik', breed: h.breed, zeg: ['knik', 'rechtdoor-aanhouden'] }); continue; }
     const a = Math.abs(h.t), k = knoop(h.at), open = k ? takken(k) : [], d = Math.sign(h.t);
     const echt = Math.abs(g180(richting(r, h.tot + 1, h.tot + 21) - richting(r, h.van - 21, h.van - 1)));
@@ -238,7 +240,7 @@ function bijElkaar(r, l) {
   // Oversteken en meteen het park in: een zin. Alle hoekjes van de lijn daar horen bij het oversteken
   for (const p of l.filter(x => x.soort === 'park-in')) {
     const keten = []; let tot = p.at;
-    for (const x of l.filter(x => x.at <= p.at && x !== p).reverse()) { if (tot - x.at > 30 || p.at - x.at > 60 || x.soort === 'stop') break; keten.push(x); tot = x.at; }
+    for (const x of l.filter(x => x.at <= p.at && x !== p).reverse()) { if (!x.straat && (tot - x.at > 30 || p.at - x.at > 60) || x.straat && tot - x.tot > 40 || x.soort === 'stop') break; keten.push(x); tot = x.at; }
     const o = keten.find(x => x.soort === 'oversteek');
     if (!o || !keten.some(x => x.soort === 'afslag' || x.soort === 'knik') || keten.some(x => x.soort === 'afslag' && x.at > o.at + 7)) continue;
     keten.forEach(x => { x.weg = true; }); o.weg = false; o.at = keten[keten.length - 1].at; o.park = p; p.weg = true; o.zeg = ['oversteken', 'park-in']; o.tot = p.at;
@@ -270,7 +272,7 @@ function bijElkaar(r, l) {
       const bij = l.some(x => x !== a && (x.soort === 'afslag' || x.soort === 'knik') && x.at >= a.at - 14 && x.at <= a.tot + 7 && !(x.at > a.at + 6.9));
       if (bij) continue;
       if (b && b.soort === 'park-in' && gat < 30) { a.zeg = ['oversteken', 'park-in']; b.op = true; a.tot = b.at; }
-      else if (!(t && t.soort === 'afslag' && !t.zeg[0].startsWith('volg-') && t.at - a.at >= 7 && t.at - a.at < STEM.SAMEN)) { if (!(b && (DRAAI.has(b.soort) || b.soort === 'brug') && gat < 25)) uit.push({ at: a.at, soort: 'recht', los: ['rechtdoor'], samen: ['rechtdoor'] }); continue; }
+      else if (!(t && t.soort === 'afslag' && !t.zeg[0].startsWith('volg-') && t.at - a.at >= 7 && t.at - a.at < STEM.SAMEN)) { if (!(b && (DRAAI.has(b.soort) || b.soort === 'brug') && gat < 25)) uit.push({ at: a.at, soort: 'recht', los: a.straat ? ['rechtdoor', 'oversteken'] : ['rechtdoor'], samen: a.straat ? ['rechtdoor', 'oversteken'] : ['rechtdoor'] }); continue; }
     }
     // Bij een tussenstop: hoe je daarna verder gaat
     if (a.soort === 'stop') {

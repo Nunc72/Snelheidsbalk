@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '518';
+const VERSION = '519';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2734,14 +2734,14 @@ const poiTileTpl = () => poiTpl || (poiTpl = mapFetch(OFM_TILEJSON).then(r => r.
 
 // Een vectortegel (protobuf) uitpakken: de punten uit de lagen 'poi' en 'place', en de omtrek van parken (zie parkRanges)
 const utf8 = new TextDecoder();
-function decodePois(buf, tx, ty, z = POI_Z) {
+function decodePois(buf, tx, ty, z = POI_Z, straat = null) {
   const b = new Uint8Array(buf);
   let pos = 0;
   const varint = () => { let r = 0, m = 1, x; do { x = b[pos++]; r += (x & 0x7f) * m; m *= 128; } while (x & 0x80); return r; };
   const skip = wt => { if (wt === 0) varint(); else if (wt === 1) pos += 8; else if (wt === 2) pos += varint(); else if (wt === 5) pos += 4; };
   const str = () => { const len = varint(), t = utf8.decode(b.subarray(pos, pos + len)); pos += len; return t; };
   const zz = n => (n % 2 ? -(n + 1) / 2 : n / 2);
-  const out = { pois: [], places: [], parks: [], size: b.length };
+  const out = { pois: [], places: [], parks: [], straat: [], size: b.length };
   const n = 2 ** z;
   function value(end) {
     let v = null;
@@ -2774,7 +2774,7 @@ function decodePois(buf, tx, ty, z = POI_Z) {
     const keys = [], vals = [], feats = [];
     while (pos < end) {
       const key = varint(), tag = key >> 3, wt = key & 7;
-      if (tag === 1 && wt === 2) { name = str(); if (name !== 'poi' && name !== 'place' && name !== 'landcover') { pos = end; return; } }
+      if (tag === 1 && wt === 2) { name = str(); if (straat ? !straat.has(name) : name !== 'poi' && name !== 'place' && name !== 'landcover') { pos = end; return; } }
       else if (tag === 2 && wt === 2) { const len = varint(); feats.push([pos, pos + len]); pos += len; }
       else if (tag === 3 && wt === 2) keys.push(str());
       else if (tag === 4 && wt === 2) { const len = varint(); vals.push(value(pos + len)); }
@@ -2787,9 +2787,10 @@ function decodePois(buf, tx, ty, z = POI_Z) {
       while (pos < fend) {
         const key = varint(), tag = key >> 3, wt = key & 7;
         if (tag === 2 && wt === 2) { const e = varint() + pos; while (pos < e) tags.push(varint()); }
-        else if (tag === 4 && wt === 2) { const e = varint() + pos; while (pos < e && (name === 'landcover' || g.length < 3)) g.push(varint()); pos = e; }
+        else if (tag === 4 && wt === 2) { const e = varint() + pos; while (pos < e && (straat || name === 'landcover' || g.length < 3)) g.push(varint()); pos = e; }
         else skip(wt);
       }
+      if (straat) { const i = tags.findIndex((k, i) => i % 2 === 0 && keys[k] === 'class'); out.straat.push({ laag: name, soort: i < 0 ? '' : vals[tags[i + 1]], lijnen: rings(g, extent) }); continue; }
       if (name === 'landcover') { if (tags.some((k, i) => i % 2 === 0 && keys[k] === 'subclass' && vals[tags[i + 1]] === 'park')) out.parks.push(rings(g, extent)); continue; }
       if (g.length < 3 || (g[0] & 7) !== 1) continue;
       const px = zz(g[1]), py = zz(g[2]);
@@ -9810,10 +9811,85 @@ async function walkCuts(route, walk) {
   if (!changed) return null;
   return { legs, distance: legs.reduce((t, l) => t + l.distance, 0), duration: legs.reduce((t, l) => t + l.duration, 0), cut: true };
 }
+// ---------- Het begin: naar de overkant ----------
+// Begint de route op de stoep of het fietspad aan de ene kant van de straat en gaat hij verderop over naar de andere kant,
+// dan leek dat een knik in de weg (Rik, 25 dec: "beter eerst vanuit huis meteen oversteken, vervolgens linksaf en dan eerste
+// rechts"). Dit zoekt dat stukje: { a, b } (punten van de lijn), naar (-1 links, 1 rechts) en opzij (meters). Alleen als er
+// volgens de kaart over de hele lengte een gewone straat tussen ligt, en geen water, spoor, gebouw of heel grote weg
+const OVER_VER = 150, OVER_MIN = 10, OVER_LAGEN = new Set(['transportation', 'water', 'waterway', 'building']);
+const overTiles = new Map();
+function overTile(x, y) {
+  const key = x + '/' + y;
+  if (!overTiles.has(key)) overTiles.set(key, (async () => {
+    const res = await mapFetch(tileUrl(await poiTileTpl(), POI_Z, x, y));
+    if (!res.ok) throw new Error('kaarttegel ' + res.status);
+    return decodePois(await res.arrayBuffer(), x, y, POI_Z, OVER_LAGEN).straat;
+  })().catch(e => { overTiles.delete(key); throw e; }));
+  if (overTiles.size > 8) overTiles.delete(overTiles.keys().next().value);
+  return overTiles.get(key);
+}
+const kruist = (p, q, a, b) => {
+  const z = (o, u, w) => (u[0] - o[0]) * (w[1] - o[1]) - (u[1] - o[1]) * (w[0] - o[0]);
+  return z(p, q, a) > 0 !== z(p, q, b) > 0 && z(a, b, p) > 0 !== z(a, b, q) > 0;
+};
+// Een punt, zoveel meter naar rechts (min: links) van de richting h
+const naast = (p, h, m) => [p[0] + m * Math.cos(rad(h)) / (111320 * Math.cos(rad(p[1]))), p[1] - m * Math.sin(rad(h)) / 110540];
+async function beginOver(shape) {
+  const cum = [0];
+  for (let i = 1; i < shape.length && cum[i - 1] < OVER_VER + 100; i++) cum.push(cum[i - 1] + dist(shape[i - 1], shape[i]));
+  const n = { shape: shape.slice(0, cum.length), cum, total: cum.at(-1), nodes: [] };
+  if (n.total < 60) return null;
+  const x = Stem.hoeken(n).find(h => h.breed >= OVER_MIN || Math.abs(h.t) >= SILLY_MAX);
+  if (!x || !x.breed || x.van > OVER_VER || x.van < 10) return null;
+  const a = cum.findIndex(c => c >= x.van - 0.1), b = cum.findIndex(c => c >= x.tot - 0.1), h = bearing(shape[0], shape[a]), m = x.naar * x.breed;
+  const tests = [];
+  for (let at = 0; at < x.van + 9; at += 10) { const p = shapeAt(n.shape, cum, Math.min(at, x.van)); tests.push([p, naast(p, h, m)]); }
+  const keys = new Set(tests.flat().map(p => tileAt(...p, POI_Z).join('/')));
+  const lagen = (await Promise.all([...keys].map(k => overTile(...k.split('/').map(Number))))).flat();
+  // Alleen wat in de buurt ligt
+  const vak = tests.flat(), W = Math.min(...vak.map(p => p[0])), O = Math.max(...vak.map(p => p[0])), Z = Math.min(...vak.map(p => p[1])), N = Math.max(...vak.map(p => p[1]));
+  const straat = [], dicht = [];
+  for (const { laag, soort, lijnen } of lagen) {
+    const weg = laag === 'transportation', gewoon = weg && /^(secondary|tertiary|minor)/.test(soort);
+    if (weg && !gewoon && !/^(motorway|trunk|primary|rail)/.test(soort)) continue;
+    for (const l of lijnen) for (let i = laag === 'water' || laag === 'building' ? 0 : 1; i < l.length; i++) {
+      const p = l[(i || l.length) - 1], q = l[i];
+      if (Math.max(p[0], q[0]) < W || Math.min(p[0], q[0]) > O || Math.max(p[1], q[1]) < Z || Math.min(p[1], q[1]) > N) continue;
+      (gewoon ? straat : dicht).push([p, q]);
+    }
+  }
+  const raakt = (t, l) => l.some(s => kruist(...t, ...s));
+  if (!tests.every(t => raakt(t, straat) && !raakt(t, dicht))) return null;
+  return { a, b, h, naar: x.naar, opzij: x.breed, van: x.van, tot: x.tot };
+}
+// Waar je links rijdt
+const LINKS_CC = new Set(['GB', 'IE', 'MT', 'CY', 'AU', 'NZ', 'JP', 'IN', 'ZA', 'TH', 'SG', 'MY', 'ID', 'HK', 'KE', 'LK']);
+// Rijd je dat eerste stuk aan de verkeerde kant van de straat, dan meteen bij het begin oversteken en aan de goede kant verder.
+// Aan de goede kant: de route blijft zoals hij is (je steekt verderop over). Niet als je al rijdt. leg.over: de punten zoals
+// de routedienst ze gaf (voor de kruispunten, zie walkCrossings)
+async function meteenOver(trip) {
+  if (state.speedKmh > 5) return;
+  const leg = trip.legs[0], pts = decodePolyline6(leg.shape), o = await beginOver(pts).catch(() => null);
+  if (!o || o.naar !== (LINKS_CC.has(roadCC) ? -1 : 1) || leg.maneuvers.some(m => m.type >= 26 && m.type <= 29 && m.begin_shape_index <= o.b)) return;
+  const zij = pts.slice(0, o.a + 1).map(p => naast(p, o.h, o.naar * o.opzij)), tussen = o.b - o.a - 1, van = zij.at(-1), tot = pts[o.b];
+  // Een punt erbij (de overkant bij het begin), verder evenveel punten als eerst
+  const rest = Array.from({ length: tussen }, (_, i) => [0, 1].map(k => van[k] + (tot[k] - van[k]) * (i + 1) / (tussen + 1)));
+  leg.shape = encodePolyline6([pts[0], ...zij, ...rest, ...pts.slice(o.b)]);
+  leg.over = pts.slice(0, o.b + 1);
+  leg.overVan = o.a;
+  const [start, ...mans] = leg.maneuvers, weg = m => m.begin_shape_index <= o.b && m.type < 4 || m.begin_shape_index <= o.b && m.type > 6;
+  const eruit = mans.filter(weg), erna = mans.filter(m => !weg(m)).map(m => ({ ...m, begin_shape_index: m.begin_shape_index + 1, end_shape_index: m.end_shape_index + 1 }));
+  const som = k => eruit.reduce((t, m) => t + m[k], start[k]), eind = erna.length ? erna[0].begin_shape_index : start.end_shape_index + 1;
+  const f = Math.min(1, o.opzij / 1000 / (som('length') || 1));
+  leg.maneuvers = [{ ...start, end_shape_index: 1, length: som('length') * f, time: som('time') * f },
+    { ...start, type: o.naar > 0 ? 15 : 10, begin_shape_index: 1, end_shape_index: eind, length: som('length') * (1 - f), time: som('time') * (1 - f) }, ...erna];
+  leg.walk = leg.walk.filter(([, z]) => z > o.b).map(([a, z]) => [a && a + 1, z + 1]);
+}
 // De routes van OSRM als navigatie
 async function osrmNavs(routes, legStops) {
   const trips = routes.map(osrmTrip);
   await Promise.all(trips.map(t => ferryTime(t, 'bicycle')));
+  await Promise.all(trips.map(meteenOver));
   return trips.map(t => {
     const n = navFromTrip(t, 'bicycle', legStops);
     // De stukken met de fiets aan de hand: gestippeld op de kaart, en daar geen afslag bij elk voetpaadje
@@ -10449,6 +10525,8 @@ function navFromTrip(trip, mode, legStops) {
   for (const l of legs) { l.begin = begin; l.end = cum[l.endIdx]; begin = l.end; }
   const nav = { shape, cum, maneuvers, legs, legStops, total: cum[cum.length - 1], time: trip.summary.time, mode,
     idx: 0, along: 0, off: 0, arrivedAt: 0, legIdx: 0 };
+  // Meteen bij het begin naar de overkant (zie meteenOver): halverwege de straat
+  if (trip.legs[0].over) nav.over = cum[1] / 2;
   // De ruwe route van de dienst, niet opgeslagen (zie legAlternates)
   Object.defineProperty(nav, 'trip', { value: trip, enumerable: false });
   return nav;
@@ -11484,7 +11562,7 @@ function stemRoute(n) {
   return { mode: n.mode, total: n.total, shape: n.shape, cum: n.cum, kaal: !!n.trail, legs: n.legs.map(l => [l.begin, l.end]),
     mans: n.maneuvers.filter(m => !m.extra).map(m => ({ type: m.was != null ? m.was : m.type, at: at(m), exit: m.roundabout_exit_count })),
     side: n.maneuvers.filter(m => m.type >= 4 && m.type <= 6).map(m => [at(m), m.type, m.leg]),
-    nodes: n.nodes || [], wide: n.wide || [], bridges: n.bridges || [], brugTot: n.brugTot || [], parken: n.parken || [], zonder: n.zonder || [], lopen: (n.mode === 'bicycle' && n.walkParts) || [] };
+    nodes: n.nodes || [], wide: n.over ? [n.over, ...(n.wide || [])] : n.wide || [], steek: n.steek || null, bridges: n.bridges || [], brugTot: n.brugTot || [], parken: n.parken || [], zonder: n.zonder || [], lopen: (n.mode === 'bicycle' && n.walkParts) || [] };
 }
 function stemMaak(n) {
   // Niet in de opslag bij de route (een functie kan daar niet in)
@@ -11530,10 +11608,14 @@ async function walkCrossings(n) {
   const walk = n.mode === 'pedestrian', nodes = [], wide = [], bridges = [], zonder = [];
   // Tegelijk met de kruispunten; lukt dat niet, dan zonder
   const green = Promise.race([parkRanges(n), new Promise(r => setTimeout(r, 12000, []))]).catch(() => []);
+  // Steek je na het begin de straat over (zie beginOver), dan is dat geen knik
+  const steek = n.trip.legs[0].over ? null : Promise.race([beginOver(n.shape), new Promise(r => setTimeout(r, 12000, null))]).catch(() => null);
   let off = 0;
   for (const leg of n.trip.legs) {
+    // De lijn zoals de routedienst hem gaf; op de onze zit er na het begin een punt meer in (zie meteenOver)
+    const over = leg.over ? leg.over.length : 0, ruw = over ? encodePolyline6([...leg.over, ...decodePolyline6(leg.shape).slice(over + 1)]) : leg.shape;
     // Ook voor de fiets als voetganger nalopen: die mag overal waar de fiets mag, en volgt de lijn precies
-    const body = { encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'pedestrian',
+    const body = { encoded_polyline: ruw, shape_match: 'edge_walk', costing: 'pedestrian',
       filters: { attributes: ['edge.begin_shape_index', 'edge.end_shape_index', 'edge.bridge', 'edge.names', 'edge.use', 'edge.length',
         'edge.begin_heading', 'edge.end_heading', 'node.intersecting_edge.road_class', 'node.intersecting_edge.use',
         'node.intersecting_edge.begin_heading', 'node.intersecting_edge.cyclability'], action: 'include' } };
@@ -11544,7 +11626,7 @@ async function walkCrossings(n) {
       let r = await ask(body);
       // Een aan elkaar gezette route (fiets over de looproute, met omwegen) past niet precies op de wegen:
       // dan op de kaart leggen. Ook als maar een deel paste (de rest van de route had dan geen kruisingen)
-      let at = i => n.cum[i + off];
+      let at = i => n.cum[i + off + (over && i ? 1 : 0)];
       const legPts = decodePolyline6(leg.shape).length, lastEdge = (r.edges || []).at(-1);
       if (r.error_code || !lastEdge || lastEdge.end_shape_index == null || lastEdge.end_shape_index < legPts * 0.9 - 2) {
         r = await ask({ ...body, shape_match: 'walk_or_snap', filters: { ...body.filters, attributes: [...body.filters.attributes, 'shape'] } });
@@ -11603,15 +11685,19 @@ async function walkCrossings(n) {
     } catch (err) { /* zonder kruisingen */ }
     off += decodePolyline6(leg.shape).length - 1;
   }
-  n.nodes = nodes.sort((a, b) => a.at - b.at);
-  n.wide = wide.sort((a, b) => a - b);
+  // Wat er lag waar de route eerst overstak telt niet meer
+  const l0 = n.trip.legs[0], blijft = x => !l0.over || x < n.cum[l0.overVan + 1] - 1 || x > n.cum[l0.over.length] + 1;
+  n.nodes = nodes.filter(k => blijft(k.at)).sort((a, b) => a.at - b.at);
+  n.wide = wide.filter(blijft).sort((a, b) => a - b);
   bridges.sort((a, b) => a[0] - b[0]);
   n.bridges = bridges.map(b => b[0]);
   n.brugTot = bridges.map(b => b[1]);
   n.zonder = zonder.map(z => [z[0], z[1]]);
   stemMaak(n);
+  const s = await steek;
+  n.steek = s && [s.van, s.tot];
   n.parken = await green;
-  if (n.parken.length) stemMaak(n);
+  if (n.parken.length || n.steek) stemMaak(n);
 }
 
 // Weer onderweg, in volgorde van belang: de eerste die in de komende uren voorkomt
