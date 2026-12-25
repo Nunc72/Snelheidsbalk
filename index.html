@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=519">
+<link rel="stylesheet" href="style.css?v=520">
 </head>
 <body>
 <div id="map"></div>
@@ -59,7 +59,7 @@
 <div class="injam" id="injam" hidden><i class="ti ti-car" aria-hidden="true"></i><span id="injamtxt"></span></div>
 
 <button class="recenter voicemute" id="voicemute" hidden aria-label="Spraak uit"><i class="ti ti-volume" aria-hidden="true"></i></button>
-<!-- Stem testen (aan in het menu): een melding als de stem iets niet goed zei -->
+<!-- Route testen (aan in het menu): een melding als de stem iets niet goed zei -->
 <button class="recenter voicebad" id="voicebad" hidden aria-label="Stem was niet goed"><i class="ti ti-thumb-down" aria-hidden="true"></i></button>
 <div class="dimmer" id="dimmer" hidden role="button" aria-label="Scherm aan"><span>Tik om het scherm aan te zetten</span></div>
 <button class="recenter" id="recenter" hidden aria-label="Centreer op je positie"><i class="ti ti-current-location" aria-hidden="true"></i></button>
@@ -140,7 +140,7 @@
         <button type="button" role="menuitemcheckbox" class="swrow" id="voicemenu" aria-checked="false"><i class="ti ti-volume" aria-hidden="true"></i>Spraak<span class="tsw" aria-hidden="true"></span></button>
         <button type="button" role="menuitem" id="voicepick" hidden aria-expanded="false"><i class="ti ti-microphone" aria-hidden="true"></i>Stem<span class="cnt" id="voicename"></span><i class="ti ti-chevron-down vpchev" aria-hidden="true"></i></button>
         <div class="voicelist" id="voicelist" role="group" aria-label="Stem" hidden></div>
-        <button type="button" role="menuitemcheckbox" class="swrow" id="vtestmenu" hidden aria-checked="false"><i class="ti ti-thumb-down" aria-hidden="true"></i>Stem testen<span class="tsw" aria-hidden="true"></span></button>
+        <button type="button" role="menuitemcheckbox" class="swrow" id="vtestmenu" aria-checked="false"><i class="ti ti-thumb-down" aria-hidden="true"></i>Route testen<span class="tsw" aria-hidden="true"></span></button>
         <button type="button" role="menuitem" id="vlogmenu" hidden><i class="ti ti-share-2" aria-hidden="true"></i>Meldingen delen<span class="cnt" id="vlogcnt" data-nt></span></button>
         <button type="button" role="menuitem" id="langpick" aria-expanded="false"><i class="ti ti-language" aria-hidden="true"></i>Taal<span class="cnt" id="langname" data-nt></span><i class="ti ti-chevron-down vpchev" aria-hidden="true"></i></button>
         <div class="voicelist" id="langlist" role="group" aria-label="Taal" hidden></div>
@@ -162,7 +162,7 @@
   <div class="pbtns">
     <button type="button" class="roundbtn stopbig" id="stop" aria-label="Terug naar de kaart, route stoppen"><i class="ti ti-x" aria-hidden="true"></i></button>
     <button type="button" class="roundbtn addbig" id="qadd" aria-label="Adresregel toevoegen"><i class="ti ti-plus" aria-hidden="true"></i></button>
-    <button type="button" class="roundbtn addbig playbig" id="qplay" aria-label="Route afspelen, twee keer zo snel, met stem"><i class="ti ti-player-play" aria-hidden="true"></i></button>
+    <button type="button" class="roundbtn addbig playbig" id="qplay" aria-label="Route afspelen"><i class="ti ti-player-play" aria-hidden="true"></i></button>
     <button type="button" class="roundbtn okbig" id="qok" aria-label="Navigatie starten"><i class="ti ti-arrow-ramp-right" aria-hidden="true"></i></button>
   </div>
 </div>
@@ -226,9 +226,9 @@
 
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="i18n.js?v=519"></script>
-<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=519"><\/script>');</script>
-<script src="stem.js?v=519"></script>
-<script src="app.js?v=519"></script>
+<script src="i18n.js?v=520"></script>
+<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=520"><\/script>');</script>
+<script src="stem.js?v=520"></script>
+<script src="app.js?v=520"></script>
 </body>
 </html>

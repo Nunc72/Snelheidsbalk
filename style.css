@@ -213,9 +213,9 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .lookpin circle { fill: #fff; }
 .viewbig { background: #1F6FE0; }
 .addbig { background: #F1F0EC; color: #3a3a3c; }
-/* Stem testen: de route afspelen (zie simPlay) */
+/* Route testen: de route afspelen (zie simPlay) */
 .playbig { display: none; }
-body.voicetest .playbig { display: flex; }
+body.routetest .playbig { display: flex; }
 .yellowbig { background: #F5A524; }
 
 /* Adresregels in het overzicht: greep, stip, adres, kaartpin en kruisje */
@@ -442,7 +442,7 @@ body.voicetest .playbig { display: flex; }
 /* Spraak even uit tijdens de rit: linksonder, zichtbaar na een tik op de kaart */
 .recenter.voicemute { right: auto; left: 16px; }
 .voicemute.off { color: #8e8e93; }
-/* Stem testen: de meldknop staat linksonder, het spraakknopje dan erboven */
+/* Route testen: de meldknop staat linksonder, het spraakknopje dan erboven */
 .recenter.voicebad { right: auto; left: 16px; }
 /* Onderweg tik je niet precies: ook net naast de knop telt mee */
 .voicebad::before { content: ""; position: absolute; inset: -6px -20px -20px -16px; border-radius: 26px; }

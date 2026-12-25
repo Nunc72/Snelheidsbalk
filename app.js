@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '519';
+const VERSION = '520';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11913,7 +11913,7 @@ document.addEventListener('visibilitychange', () => {
 $('voicemenu').setAttribute('aria-checked', String(voice.on));
 syncVoicePick();
 
-// ---------- Stem testen: een knop op het live scherm voor als de stem iets niet goed zei ----------
+// ---------- Route testen: een knop op het live scherm voor als de stem iets niet goed zei ----------
 // Een tik bewaart wat er de laatste twee minuten gezegd is, waar je reed, en de afslagen en de lijn van de route
 // 500 m terug en vooruit (ook de afslagen die we stil houden). Geen adressen of namen van je bestemming. Het
 // blijft op de telefoon (spraak naar tekst kan wel via Apple of Google lopen); alleen jij deelt het, als bestandje, via het menu.
@@ -11926,7 +11926,7 @@ function vtestSaid(keys) {
   vtest.said.push({ t: Date.now(), at: state.nav ? Math.round(state.nav.along) : null, say: keys.join(' '), nav: state.nav });
   if (vtest.said.length > 30) vtest.said.shift();
 }
-// Ook zonder route: de knop staat er zodra "Stem testen" aan staat, en het spoor loopt mee
+// Ook zonder route: de knop staat er zodra "Route testen" aan staat, en het spoor loopt mee
 function vtestTick(n, p) {
   const show = vtest.on && voice.on && !(n && n.trail);
   if ($('voicebad').hidden === show) $('voicebad').hidden = !show;
@@ -12140,11 +12140,12 @@ function vtestSave() {
 }
 function syncVtest() {
   const on = vtest.on && voice.on;
-  $('vtestmenu').hidden = !voice.on;
   $('vtestmenu').setAttribute('aria-checked', String(vtest.on));
   // Nog iets te delen: ook als je het testen weer uit hebt gezet
   $('vlogmenu').hidden = !vtest.log.length;
   $('vlogcnt').textContent = vtest.log.length;
+  // De afspeelknop staat er ook zonder spraak; de duim gaat over de stem en dus alleen met spraak
+  document.body.classList.toggle('routetest', vtest.on);
   document.body.classList.toggle('voicetest', on);
   // Ook zonder route (zie vtestTick)
   $('voicebad').hidden = !on || !!(state.nav && state.nav.trail);
@@ -12397,8 +12398,8 @@ function pointAlong(n, s) {
   return { pt: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], heading: bearing(a, b) };
 }
 
-// ---------- Stem testen zonder te fietsen: de route afspelen ----------
-// Met "Stem testen" aan staat in het overzicht een afspeelknop: de route wordt live gereden, met de stem erbij (18
+// ---------- Route testen zonder te fietsen: de route afspelen ----------
+// Met "Route testen" aan staat in het overzicht een afspeelknop: de route wordt live gereden, met de stem erbij (18
 // dec: "dan hoef ik niet steeds op de fiets te stappen"). Elke halve seconde een stap: de app denkt dat je 18 km/u
 // fietst (lopen 5, auto 50), alleen de klok gaat sneller. Twee keer zo snel zodra de stem iets zegt, tot en met de
 // afslag, kruising of stop waar het over gaat (zie simHeard); daartussen vier keer (19 dec). De klok van de stem
