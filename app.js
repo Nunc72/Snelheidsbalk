@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '527';
+const VERSION = '528';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -357,8 +357,10 @@ const PLACEHOLDER_DARK = { version: 8, sources: {}, layers: [{ id: 'background',
 
 // Uitgezoomd (Rik, 25 dec): van de plaatsen alleen de hoofdsteden, en deelstaten en provincies alleen als stippellijn. Hun naam
 // komt pas als er nog twee of drie in beeld passen; hoe groot ze zijn zegt 'rank' (1 = Texas, 3 = Beieren, 6 = Tirol).
-// Andere plaatsen vanaf CITY_ZOOM: dan past een land als Nederland niet meer in beeld.
+// Past er ongeveer een land in beeld, dan ook de vier of vijf belangrijkste steden (Rik, 26 dec): MAIN_CITIES, zoom: hoogste 'rank' (2 = Chicago,
+// 3 = Hamburg, 6 = Rotterdam). Alle plaatsen vanaf CITY_ZOOM: dan past een land als Nederland niet meer in beeld.
 const CITY_ZOOM = 6.5;
+const MAIN_CITIES = { 3: 2, 5: 5, 6: 7 };
 function zoomedOut(style, dark) {
   const is = (k, v) => ['==', ['get', k], v], not = (k, v) => ['!=', ['get', k], v];
   // Landsgrenzen: in licht en donker even dik, niet op zee, en overal dezelfde lijn. De kaartdata noemt de hele Nederlandse
@@ -394,12 +396,21 @@ function zoomedOut(style, dark) {
     const around = { 'text-variable-anchor': ['bottom', 'left', 'top', 'right'], 'text-radial-offset': 0.3, 'text-justify': 'auto' };
     if (l.id === 'label_city_capital') return [{ ...l, layout: { ...l.layout, ...around } }];
     const later = { ...l, minzoom: Math.max(l.minzoom || 0, CITY_ZOOM) };
-    if (!dark || !l.id.startsWith('place_city')) return [later];
+    if (!/city/.test(l.id)) return [later];
+    // Botsen twee namen, dan wint de belangrijkste stad; naast een vliegtuigje of treintje schuift de naam opzij (Rotterdam viel weg)
+    later.layout = { ...l.layout, ...around, 'symbol-sort-key': ['get', 'rank'],
+      ...(dark ? { 'icon-image': ['step', ['zoom'], 'capital', 9, ''], 'icon-size': 0.7, 'icon-optional': false, 'icon-allow-overlap': true, 'text-radial-offset': ['step', ['zoom'], 0.6, 9, 1] } : {}) };
+    // De vier of vijf grootste steden van een land: gewone letter en een kleinere stip, zodat de hoofdstad eruit springt
+    const top = n => ['all', l.filter, not('capital', 2), ['<=', ['get', 'rank'], n]];
+    // Ver uitgezoomd geen hoofdsteden van een deelstaat of kanton: anders stond Genève als enige gewone stad op de kaart van Europa
+    const main = { ...l, id: l.id + '_main', minzoom: 3, maxzoom: CITY_ZOOM, filter: ['step', ['zoom'], ['all', top(MAIN_CITIES[3]), not('capital', 4)], 5, top(MAIN_CITIES[5]), 6, top(MAIN_CITIES[6])],
+      layout: { ...l.layout, ...around, 'symbol-sort-key': ['get', 'rank'], ...(dark ? { 'icon-image': 'capital', 'icon-size': 0.7, 'icon-optional': false, 'icon-allow-overlap': true, 'text-size': 10 } : {}) } };
+    if (!dark) return [main, later];
     // De donkere stijl heeft geen aparte laag voor hoofdsteden: die krijgen tot zoom 9 een stip en een vette naam, net als op de
     // lichte kaart (de stip uit de stijl zelf bestaat niet in de plaatjes van de kaart; zie capitalDot)
     const capital = ['all', l.filter, is('capital', 2)], small = { minzoom: 3, maxzoom: 9, filter: capital };
-    return [{ ...l, id: l.id + '_capital', ...small, paint: { ...l.paint, 'icon-opacity': 1 }, layout: { ...l.layout, ...around, 'icon-image': 'capital', 'icon-size': 1, 'icon-optional': false, 'icon-allow-overlap': true, 'text-radial-offset': 0.4, 'text-font': ['Noto Sans Bold'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 7, 13] } },
+    return [main, { ...l, id: l.id + '_capital', ...small, paint: { ...l.paint, 'icon-opacity': 1 }, layout: { ...l.layout, ...around, 'icon-image': 'capital', 'icon-size': 1, 'icon-optional': false, 'icon-allow-overlap': true, 'text-radial-offset': 0.4, 'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 7, 14] } },
       { ...later, filter: ['step', ['zoom'], ['all', l.filter, not('capital', 2)], 9, l.filter] }];
   });
 }
