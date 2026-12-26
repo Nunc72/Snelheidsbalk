@@ -338,7 +338,8 @@ body.routetest .playbig { display: flex; }
 .shopinfo li .k { flex: 0 0 78px; color: #8a8a8a; }
 .shopinfo li .v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shopinfo a.v { color: #1F6FE0; text-decoration: none; }
-.shopinfo .week { display: grid; grid-template-columns: 30px 1fr; row-gap: 1px; white-space: normal; }
+/* De dagen links in een smalle kolom: dan past ook een middagpauze op één regel */
+.shopinfo li .week { display: grid; grid-template-columns: 38px minmax(0, 1fr); column-gap: 6px; row-gap: 1px; white-space: normal; }
 .shopinfo .week span { color: #8a8a8a; }
 .shopinfo .week span:nth-child(even) { color: inherit; }
 .shopinfo .week .now { font-weight: 600; color: #1c1c1e; }

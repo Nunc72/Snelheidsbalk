@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '534';
+const VERSION = '535';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -6197,7 +6197,7 @@ function fillShopInfo(box, p, done = () => {}) {
       + '<ul>'
       + (phone ? `<li><span class="k">Telefoon</span><a class="v" href="tel:${phone.split(';')[0].replace(/[^+\d]/g, '')}"></a></li>` : '')
       + (web ? `<li><span class="k">Website</span><a class="v web" target="_blank" rel="noopener"></a></li>` : '')
-      + (week ? `<li><span class="k">Deze week</span><span class="v week">${week.map((w, d) =>
+      + (week ? `<li><span class="v week" role="group" aria-label="Deze week">${week.map((w, d) =>
         `<span${d === today ? ' class="now"' : ''}>${DAY_SHORT[d]}</span><span${d === today ? ' class="now"' : ''}>${ohDay(w) || '?'}</span>`).join('')}</span></li>` : '')
       + '</ul>';
     if (phone) box.querySelector('a[href^="tel:"]').textContent = phoneText(phone);
