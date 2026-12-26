@@ -1269,6 +1269,12 @@ body.driving .wx { opacity: 0; pointer-events: none; }
 .wxv { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 2px; }
 .wxv > .ti { font-size: 20px; transition: transform .3s; }
 .wxv small { margin-left: -1px; }
+/* Zon op, hoogst en onder: één vak, elk woord zo breed als het is */
+.wxsun { display: flex; justify-content: space-between; gap: 4px; margin: 14px 0; padding: 10px 10px 9px; border-radius: 16px; background: #F4F3EF; text-align: center; }
+.wxsun .wxl { font-size: 11.5px; white-space: nowrap; }
+.wxsun .wxv { font-size: 16.5px; }
+.wxsun .wxv > .ti { font-size: 18px; }
+@media (prefers-color-scheme: dark) { .wxsun { background: #2c2c2e; } }
 .wxsheet .ti.uv1 { color: #1E7B3A; } .wxsheet .ti.uv2 { color: #C99700; } .wxsheet .ti.uv3 { color: #E0620F; }
 .wxsheet .ti.uv4 { color: #C8102E; } .wxsheet .ti.uv5 { color: #6E3AB8; }
 @media (prefers-color-scheme: dark) {

@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '535';
+const VERSION = '536';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -7049,6 +7049,32 @@ function wxPrecipTile(day, cur) {
   return `<div class="wxtile"><div class="wxl">Neerslag</div><div class="wxv">${wxDrop(rain)}${Math.round(rain)} <small>mm</small></div><div class="wxs">${nu}</div></div>`;
 }
 
+// Zonsopgang, hoogste stand en zonsondergang vandaag, in minuten van de dag in de tijd van daar ('off': seconden voor UTC).
+// Formules van NOAA, voor het midden van de kaart zelf (het weer geldt voor een vak van kilometers, dat scheelt al gauw een minuut).
+// Zon de hele dag op of onder: geen op- en ondergang (null)
+function sunTimes(lat, lon, off, now = Date.now()) {
+  const day0 = Math.floor((now + off * 1000) / 864e5) * 864e5 - off * 1000, S = x => Math.sin(rad(x)), C = x => Math.cos(rad(x));
+  // Declinatie (graden) en tijdsvereffening (minuten) op een moment
+  const sun = ms => {
+    const T = (ms / 864e5 - 10957.5) / 36525, L = (280.46646 + T * (36000.76983 + T * 0.0003032)) % 360, M = 357.52911 + T * (35999.05029 - T * 0.0001537);
+    const e = 0.016708634 - T * 0.000042037, c = S(M) * (1.914602 - T * 0.004817) + S(2 * M) * 0.019993 + S(3 * M) * 0.000289;
+    const om = 125.04 - 1934.136 * T, lam = L + c - 0.00569 - 0.00478 * S(om), eps = 23.439291 - T * 0.0130042 + 0.00256 * C(om);
+    const y = Math.tan(rad(eps / 2)) ** 2;
+    return { dec: Math.asin(S(eps) * S(lam)), eq: 4 / rad(1) * (y * S(2 * L) - 2 * e * S(M) + 4 * e * y * S(M) * C(2 * L) - y * y / 2 * S(4 * L) - 1.25 * e * e * S(2 * M)) };
+  };
+  // side: -1 op, 0 hoogste stand, 1 onder; een paar keer, met de zon zoals hij op dat moment staat
+  const at = side => {
+    let m = 720;
+    for (let k = 0; k < 4; k++) {
+      const { dec, eq } = sun(day0 + m * 6e4), h = (S(-0.833) - S(lat) * Math.sin(dec)) / (C(lat) * Math.cos(dec));
+      if (side && Math.abs(h) > 1) return null;
+      m = 720 - 4 * lon - eq + off / 60 + (side ? side * 4 * Math.acos(h) / rad(1) : 0);
+    }
+    return ((Math.round(m) % 1440) + 1440) % 1440;
+  };
+  return { up: at(-1), noon: at(0), down: at(1) };
+}
+
 async function openWeather() {
   const d = wx.data;
   if (!d) return;
@@ -7104,6 +7130,10 @@ async function openWeather() {
       + `<span class="wxex"><i class="ti ti-uv-index ${uvLevel(u)[2]}" aria-hidden="true"></i>${u}</span>`
       + `<span class="wxex"><i class="ti ti-arrow-up wxarrow" style="color:${wxWindCol(b)};transform:rotate(${day.wind_direction_10m_dominant[k] + 180}deg)" aria-hidden="true"></i>${b} ${compassNL(day.wind_direction_10m_dominant[k])}</span></div>`;
   });
+  // Zon: op, op zijn hoogst en onder
+  const zon = sunTimes(wx.c[1], wx.c[0], d.utc_offset_seconds || 0);
+  html += '</div><div class="wxsun">' + [['Zonsopgang', 'ti-sunrise', zon.up], ['Hoogste stand', 'ti-sun', zon.noon], ['Zonsondergang', 'ti-sunset', zon.down]]
+    .map(([l, icon, m]) => `<div><div class="wxl">${l}</div><div class="wxv"><i class="ti ${icon} sun" aria-hidden="true"></i>${m == null ? '–' : ohTime(m)}</div></div>`).join('');
   html += '</div><div class="vexpl">Weer van Open-Meteo, voor het midden van de kaart. Waarschuwingen zijn een eigen inschatting, geen officiële code.</div>';
   body.innerHTML = html;
   // Tik op een uur of dag met een driehoekje: wat de waarschuwing betekent

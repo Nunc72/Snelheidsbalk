@@ -626,5 +626,8 @@
  "Je opname is bewaard": "Your recording is saved",
  "Geld": "Cash",
  "Pinautomaat": "ATM",
- "Bank": "Bank"
+ "Bank": "Bank",
+ "Zonsopgang": "Sunrise",
+ "Hoogste stand": "Solar noon",
+ "Zonsondergang": "Sunset"
 }

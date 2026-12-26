@@ -626,5 +626,8 @@
  "Je opname is bewaard": "Votre enregistrement est sauvegardé",
  "Geld": "Argent",
  "Pinautomaat": "Distributeur",
- "Bank": "Banque"
+ "Bank": "Banque",
+ "Zonsopgang": "Lever",
+ "Hoogste stand": "Midi solaire",
+ "Zonsondergang": "Coucher"
 }
