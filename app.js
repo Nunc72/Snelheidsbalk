@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '528';
+const VERSION = '529';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -357,10 +357,9 @@ const PLACEHOLDER_DARK = { version: 8, sources: {}, layers: [{ id: 'background',
 
 // Uitgezoomd (Rik, 25 dec): van de plaatsen alleen de hoofdsteden, en deelstaten en provincies alleen als stippellijn. Hun naam
 // komt pas als er nog twee of drie in beeld passen; hoe groot ze zijn zegt 'rank' (1 = Texas, 3 = Beieren, 6 = Tirol).
-// Past er ongeveer een land in beeld, dan ook de vier of vijf belangrijkste steden (Rik, 26 dec): MAIN_CITIES, zoom: hoogste 'rank' (2 = Chicago,
-// 3 = Hamburg, 6 = Rotterdam). Alle plaatsen vanaf CITY_ZOOM: dan past een land als Nederland niet meer in beeld.
+// Past er ongeveer een land in beeld, dan ook de belangrijkste steden (Rik, 26 dec), uit cities.json (zie tools/cities.py): de
+// kaarttegels weten niet bij welk land een stad hoort. Alle plaatsen vanaf CITY_ZOOM: dan past Nederland niet meer in beeld.
 const CITY_ZOOM = 6.5;
-const MAIN_CITIES = { 3: 2, 5: 5, 6: 7 };
 function zoomedOut(style, dark) {
   const is = (k, v) => ['==', ['get', k], v], not = (k, v) => ['!=', ['get', k], v];
   // Landsgrenzen: in licht en donker even dik, niet op zee, en overal dezelfde lijn. De kaartdata noemt de hele Nederlandse
@@ -400,19 +399,37 @@ function zoomedOut(style, dark) {
     // Botsen twee namen, dan wint de belangrijkste stad; naast een vliegtuigje of treintje schuift de naam opzij (Rotterdam viel weg)
     later.layout = { ...l.layout, ...around, 'symbol-sort-key': ['get', 'rank'],
       ...(dark ? { 'icon-image': ['step', ['zoom'], 'capital', 9, ''], 'icon-size': 0.7, 'icon-optional': false, 'icon-allow-overlap': true, 'text-radial-offset': ['step', ['zoom'], 0.6, 9, 1] } : {}) };
-    // De vier of vijf grootste steden van een land: gewone letter en een kleinere stip, zodat de hoofdstad eruit springt
-    const top = n => ['all', l.filter, not('capital', 2), ['<=', ['get', 'rank'], n]];
-    // Ver uitgezoomd geen hoofdsteden van een deelstaat of kanton: anders stond Genève als enige gewone stad op de kaart van Europa
-    const main = { ...l, id: l.id + '_main', minzoom: 3, maxzoom: CITY_ZOOM, filter: ['step', ['zoom'], ['all', top(MAIN_CITIES[3]), not('capital', 4)], 5, top(MAIN_CITIES[5]), 6, top(MAIN_CITIES[6])],
-      layout: { ...l.layout, ...around, 'symbol-sort-key': ['get', 'rank'], ...(dark ? { 'icon-image': 'capital', 'icon-size': 0.7, 'icon-optional': false, 'icon-allow-overlap': true, 'text-size': 10 } : {}) } };
-    if (!dark) return [main, later];
+    if (!dark || !l.id.startsWith('place_city')) return [later];
     // De donkere stijl heeft geen aparte laag voor hoofdsteden: die krijgen tot zoom 9 een stip en een vette naam, net als op de
     // lichte kaart (de stip uit de stijl zelf bestaat niet in de plaatjes van de kaart; zie capitalDot)
     const capital = ['all', l.filter, is('capital', 2)], small = { minzoom: 3, maxzoom: 9, filter: capital };
-    return [main, { ...l, id: l.id + '_capital', ...small, paint: { ...l.paint, 'icon-opacity': 1 }, layout: { ...l.layout, ...around, 'icon-image': 'capital', 'icon-size': 1, 'icon-optional': false, 'icon-allow-overlap': true, 'text-radial-offset': 0.4, 'text-font': ['Noto Sans Bold'],
+    return [{ ...l, id: l.id + '_capital', ...small, paint: { ...l.paint, 'icon-opacity': 1 }, layout: { ...l.layout, ...around, 'icon-image': 'capital', 'icon-size': 1, 'icon-optional': false, 'icon-allow-overlap': true, 'text-radial-offset': 0.4, 'text-font': ['Noto Sans Bold'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 7, 14] } },
       { ...later, filter: ['step', ['zoom'], ['all', l.filter, not('capital', 2)], 9, l.filter] }];
   });
+  // De steden per land: gewone letter en (in donker) een kleinere stip, zodat de hoofdstad eruit springt. Onder zoom 3 hebben de
+  // tegels bijna geen hoofdsteden; die komen dan ook uit cities.json. Onder de landnamen, dus die gaan voor.
+  const country = style.layers.findIndex(l => l['source-layer'] === 'place' && /country/.test(l.id));
+  if (country < 0) return;
+  style.sources = { ...style.sources, cities: { type: 'geojson', data: new URL(`cities.json?v=${VERSION}`, location.href).href } };
+  const city = (id, capital, extra) => ({ id, type: 'symbol', source: 'cities', ...extra,
+    layout: { 'text-field': ['get', 'name'], 'text-font': [capital ? 'Noto Sans Bold' : 'Noto Sans Regular'], 'text-size': dark ? 10 : capital ? 11 : 12, 'text-max-width': 8,
+      ...(dark ? { 'text-transform': 'uppercase' } : {}), 'text-variable-anchor': ['bottom', 'left', 'top', 'right'], 'text-radial-offset': 0.4, 'text-justify': 'auto',
+      'icon-image': dark ? 'capital' : 'circle_11_black', 'icon-size': dark ? (capital ? 1 : 0.7) : capital ? 0.5 : 0.4, 'icon-allow-overlap': true, 'symbol-sort-key': ['get', 'sort'] },
+    paint: dark ? { 'text-color': '#B9BCC3', 'text-halo-color': 'rgba(35,38,43,0.85)', 'text-halo-width': 1, 'text-halo-blur': 1 }
+      : { 'text-color': '#000', 'text-halo-color': '#fff', 'text-halo-width': 1, 'text-halo-blur': 1 } });
+  // Elke stad vanaf zijn eigen zoom, in stappen van een halve (filters kennen alleen hele zoomstanden)
+  const main = [];
+  for (let z = 2; z < CITY_ZOOM; z += 0.5) {
+    const l = city('cities_' + z * 10, false, { minzoom: z, maxzoom: z + 0.5 });
+    l.filter = ['all', ['!', ['has', 'capital']], ['<=', ['get', 'zoom'], z]];
+    main.push(l);
+  }
+  const capitals = city('cities_capital', true, { minzoom: 1.5, maxzoom: 3 });
+  capitals.filter = ['has', 'capital'];
+  style.layers.splice(country, 0, capitals);
+  // Onder de hoofdsteden: Brasília gaat voor Goiânia
+  style.layers.splice(style.layers.findIndex(l => l.id.endsWith('_capital')), 0, ...main);
 }
 
 // Het stipje van een hoofdstad op de donkere kaart, in de kleur van de namen

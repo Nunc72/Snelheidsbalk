@@ -11,3 +11,5 @@ Live: https://nunc72.github.io/Snelheidsbalk/
 Demo zonder GPS (rijdt zelf over de route): https://nunc72.github.io/Snelheidsbalk/?demo=1
 
 Geen build-stap: index.html, style.css en app.js worden direct geserveerd.
+
+Steden op de uitgezoomde kaart (`cities.json`) en de keuze van steden in `exonyms/`: [GeoNames](https://www.geonames.org) (CC BY 4.0).
