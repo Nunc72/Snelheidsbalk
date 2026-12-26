@@ -1167,9 +1167,10 @@ svg.mi.si { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: r
   height: 32px; padding: 0 10px 0 8px; border-radius: 16px; background: rgba(255,255,255,.94); color: #1c1c1e;
   font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; box-shadow: 0 1px 4px rgba(0,0,0,.14); }
 .wx .ti { font-size: 19px; color: #6b6b6b; }
-.wxcolt { display: flex; flex-direction: column; line-height: 1.15; text-align: left; }
+.wx { flex-direction: column; justify-content: center; gap: 0; line-height: 1.15; }
+.wxrow { display: flex; align-items: center; gap: 4px; }
 .wxtime { color: #8E8E93; font-size: 12px; font-weight: 500; }
-.wx:has(.wxtime:not([hidden])) { height: 42px; }
+.wx:has(.wxtime:not([hidden])) { height: 44px; }
 .wx .sun { color: #F29D0B; }
 .wx .wet { color: #1F6FE0; }
 .wx .ti.wxalert { font-size: 15px; color: #E8590C; margin-left: 1px; }

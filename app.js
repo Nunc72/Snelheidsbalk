@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '533';
+const VERSION = '534';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -6989,7 +6989,7 @@ function wxChip() {
   const time = $('wxtime').textContent;
   $('wx').setAttribute('aria-label', `${c.text}, ${wxDeg(d.current.temperature_2m)}${time ? `, ${time}` : ''}`);
 }
-// Is het daar nu een andere tijd dan hier: de tijd van daar, klein en grijs onder de temperatuur (Rik, 26 dec)
+// Is het daar nu een andere tijd dan hier: de tijd van daar, klein en grijs onder het icoon en de temperatuur (Rik, 26 dec)
 const wxThere = d => typeof d.utc_offset_seconds === 'number' && d.utc_offset_seconds !== -new Date().getTimezoneOffset() * 60;
 function wxClock() {
   const d = wx.data, on = d && wxThere(d);
