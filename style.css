@@ -25,7 +25,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 body.nobar .bar { transform: translateY(-100%); }
 body.nobar .instr { top: calc(env(safe-area-inset-top) + 10px); }
 body.nobar .toast { top: calc(env(safe-area-inset-top) + 12px); }
-body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 110px); }
+body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 110px + var(--lanesh, 0px)); }
 .spd {
   font-size: min(11vw, 48px); line-height: min(14vw, 60px);
   font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
@@ -456,8 +456,8 @@ body.planning .voicebad { display: none; }
 .mapctl { position: absolute; right: 16px; top: calc(env(safe-area-inset-top) + 10px); z-index: 6;
   display: flex; flex-direction: column; align-items: center; gap: 4px; transition: opacity .3s; }
 body:not(.nobar) .mapctl { top: calc(15vh + 10px); }
-.instr:not([hidden]) ~ .mapctl { top: calc(15vh + 120px); }
-body.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 120px); }
+.instr:not([hidden]) ~ .mapctl { top: calc(15vh + 120px + var(--lanesh, 0px)); }
+body.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 120px + var(--lanesh, 0px)); }
 /* In het overzicht is de instructie weg (display: none, niet hidden): het menu dan niet lager */
 body.planning .instr:not([hidden]) ~ .mapctl { top: calc(15vh + 10px); }
 body.planning.nobar .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 10px); }
@@ -541,7 +541,7 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
   top: calc(15vh + 12px); max-width: calc(100% - 32px);
   background: rgba(28,28,30,.92); color: #fff; font-size: 15px; padding: 10px 14px; border-radius: 12px; text-align: center;
 }
-.instr:not([hidden]) ~ .toast { top: calc(15vh + 110px); }
+.instr:not([hidden]) ~ .toast { top: calc(15vh + 110px + var(--lanesh, 0px)); }
 
 .sheet {
   position: absolute; inset: 0; z-index: 20; background: #fff;
@@ -1327,6 +1327,14 @@ body.driving .wx { opacity: 0; pointer-events: none; }
   display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; }
 #instr-icon.rbtic { width: 42px; height: 42px; flex: none; display: flex; }
 #instr-icon.rbtic svg { width: 100%; height: 100%; }
+/* Rijstroken om voor te sorteren: een rij pijlen onder in de kaart, met een streep tussen de stroken */
+.instr { flex-wrap: wrap; row-gap: 10px; }
+.lanes { flex: 0 0 100%; display: flex; justify-content: center; }
+.lanes[hidden] { display: none; }
+.lanes svg { flex: 0 1 44px; min-width: 0; height: 32px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.lanes svg + svg { border-left: 1px dashed rgba(255,255,255,.3); }
+.lanes .no { stroke: #8E8E93; }
+.instr.withlanes ~ .mapctl, .instr.withlanes ~ .toast { --lanesh: 42px; }
 /* Rotonde: Tabler heeft geen rotonde-icoon, dus een eigen tekening (ring met toerit en afslag) */
 .ti-roundabout-right::before { content: ""; display: inline-block; width: 1em; height: 1em; background: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2211%22%20cy%3D%2211%22%20r%3D%226%22%20stroke-width%3D%221.4%22%20stroke-opacity%3D%22.45%22/%3E%3Cpath%20stroke-width%3D%222.2%22%20d%3D%22M11%2023v-6a6%206%200%200%200%206-6h5.5M19.8%208.3l2.7%202.7-2.7%202.7%22/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2211%22%20cy%3D%2211%22%20r%3D%226%22%20stroke-width%3D%221.4%22%20stroke-opacity%3D%22.45%22/%3E%3Cpath%20stroke-width%3D%222.2%22%20d%3D%22M11%2023v-6a6%206%200%200%200%206-6h5.5M19.8%208.3l2.7%202.7-2.7%202.7%22/%3E%3C/svg%3E") center / contain no-repeat; }

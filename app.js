@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '529';
+const VERSION = '530';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -9125,6 +9125,8 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null, 
     costing,
     language: VALHALLA_LANG,
     directions_options: { units: 'kilometers', language: VALHALLA_LANG },
+    // Auto: ook de rijstroken bij elke afslag (zie setLanes)
+    ...(costing === 'auto' && { turn_lanes: true }),
   };
   // Fietsen en lopen: de pont zonder extra straf. De routedienst telt er standaard 5 minuten bij op, bovenop
   // de overtocht zelf (al 6 minuten voor de 300 m van de Buiksloterwegpont, wachten meegerekend); dan ging
@@ -11298,6 +11300,49 @@ function setInstrSub(text, badges = []) {
   }));
 }
 
+// Rijstroken om voor te sorteren (Rik, 26 dec), alleen met de auto: onder in de kaart één pijl per rijstrook, wit waar je
+// moet rijden, grijs de rest. Op snelle wegen vanaf 1500 m ervoor; in de stad pas vanaf 400 m, anders hoort de rij bij een kruising
+// die nog komt. De routedienst geeft per strook de richtingen als optelsom; 'active' is de beste strook, 'valid' kan ook.
+// Weet hij niet welke strook goed is, dan geen rij
+const LANES_FAST = 1500, LANES_TOWN = 400, LANES_KMH = 70;
+const LANE_DIRS = [[2, 0], [16, -45], [32, 45], [8, -90], [64, 90], [4, -135], [128, 135], [512, -45], [1024, 45]];
+function laneSvg(l) {
+  const good = l.active || l.valid || 0, f = x => +x.toFixed(1);
+  const path = (d, on) => `<path d="${d}"${on ? '' : ' class="no"'}/>`;
+  // De pijl begint links in het vakje als hij naar rechts wijst en andersom, dan staat hij in het midden
+  const dirs = LANE_DIRS.filter(([bit]) => l.directions & bit), has = s => dirs.some(([, deg]) => deg * s > 0);
+  const x0 = 12 - 3.5 * (has(1) - has(-1));
+  // Naast een pijl rechtdoor buigt hij lager af, anders lopen de punten door elkaar
+  const low = l.directions & 2 ? 4 : 0;
+  const arms = dirs.map(([bit, deg]) => {
+    const a = rad(deg), y0 = { 0: 22, 45: 13, 90: 10, 135: 6 }[Math.abs(deg)] + (deg && low), len = deg ? 9.5 : 19;
+    const x = x0 + Math.sin(a) * len, y = y0 - Math.cos(a) * len;
+    const barb = t => `${f(x - Math.sin(a + t) * 5)} ${f(y + Math.cos(a + t) * 5)}`;
+    return [`M${x0} 22${deg ? 'V' + y0 : ''}L${f(x)} ${f(y)}M${barb(0.75)}L${f(x)} ${f(y)}L${barb(-0.75)}`, good & bit];
+  });
+  // Keren
+  if (l.directions & 256) arms.push(['M16 22V9a4 4 0 0 0-8 0v8M4 13l4 4 4-4', good & 256]);
+  // Geen pijl op de weg: alleen een streep
+  if (!arms.length) arms.push(['M12 22V4', good]);
+  // De goede richting bovenop
+  arms.sort((a, b) => !!a[1] - !!b[1]);
+  return `<svg viewBox="0 0 24 24">${arms.map(([d, on]) => path(d, on)).join('')}</svg>`;
+}
+function setLanes(n, m, d) {
+  let lanes = n && n.mode === 'auto' && m && m.lanes;
+  if (lanes) {
+    const prev = n.maneuvers[n.maneuvers.indexOf(m) - 1];
+    const fast = prev && prev.length / prev.time * 3600 >= LANES_KMH;
+    if (lanes.length < 2 || d > (fast ? LANES_FAST : LANES_TOWN) || !lanes.some(l => l.active || l.valid)) lanes = null;
+  }
+  const el = $('lanes'), key = lanes ? JSON.stringify(lanes) : '';
+  el.hidden = !lanes;
+  $('instr').classList.toggle('withlanes', !!lanes);
+  if (!lanes || el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.innerHTML = lanes.map(laneSvg).join('');
+}
+
 // ---------- Spraak: vaste, vooraf ingesproken zinnen (map stem/), aan te zetten in het menu ----------
 // Alleen de hoofdzin, nooit straatnamen. "Over 300 meter" + "sla linksaf" worden aan elkaar geplakt.
 const VOICE_CLIPS = ['over-100m', 'over-200m', 'over-300m', 'over-500m', 'over-800m', 'over-1km', 'over-1500m', 'over-2km',
@@ -12392,6 +12437,7 @@ function updateNav(p) {
   if (remaining < endAlong || (nearEnd && nearEnd < endNear)) {
     $('injam').hidden = true;
     setInstrIcon('ti-flag');
+    setLanes();
     setInstrTitle('Je bent er');
     setInstrSub(state.dest ? state.dest.name : '');
     if (!n.arrivedAt) {
@@ -12435,6 +12481,7 @@ function updateNav(p) {
   const near = d < (!simpleNav && isDest && n.mode === 'pedestrian' ? 10 : 30);
   setInstrSub(simpleNav ? (near ? 'Nu' : fmtDist(d))
     : near ? (isDest ? what + ' bereikt' : 'Nu ' + verb) : isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`, badges);
+  setLanes(n, next, d);
 }
 
 // Pas praten als je 8 m van je vertrekpunt bent (stilstaand springt je positie wat heen en weer). Na herberekenen
