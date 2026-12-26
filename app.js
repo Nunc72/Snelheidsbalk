@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '531';
+const VERSION = '532';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -6985,13 +6985,25 @@ function wxChip() {
   $('wxt').textContent = wxDeg(d.current.temperature_2m);
   const i = wxNowIdx(d);
   $('wxalert').hidden = !wxAlerts(d, i, i + 12).length;
-  $('wx').setAttribute('aria-label', `${c.text}, ${wxDeg(d.current.temperature_2m)}`);
+  wxClock();
+  const time = $('wxtime').textContent;
+  $('wx').setAttribute('aria-label', `${c.text}, ${wxDeg(d.current.temperature_2m)}${time ? `, ${time}` : ''}`);
 }
+// Is het daar nu een andere tijd dan hier: de tijd van daar, in grijs naast de temperatuur (Rik, 26 dec)
+const wxThere = d => typeof d.utc_offset_seconds === 'number' && d.utc_offset_seconds !== -new Date().getTimezoneOffset() * 60;
+function wxClock() {
+  const d = wx.data, on = d && wxThere(d);
+  $('wxtime').hidden = !on;
+  $('wxtime').textContent = on ? new Date(Date.now() + d.utc_offset_seconds * 1000)
+    .toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : '';
+}
+// Gelijk met de klok verspringen
+(function tick() { setTimeout(() => { wxClock(); tick(); }, 60000 - Date.now() % 60000 + 50); })();
 function wxSoon() { clearTimeout(wx.timer); wx.timer = setTimeout(wxFetch, 700); }
 map.on('moveend', wxSoon);
 map.once('load', wxSoon);
 setInterval(wxFetch, 60000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wxSoon(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { wxClock(); wxSoon(); } });
 
 // Plaatsnaam bij het weer: de stad of het dorp, buiten Nederland met het land
 // De plaatsnaam boven het weerpaneel. Photon is soms traag of overbelast: dan na 4 s Nominatim.
@@ -7042,7 +7054,7 @@ async function openWeather() {
   if (!d) return;
   const cur = d.current, day = d.daily, now = wxNowIdx(d), c = wxCode(cur.weather_code, cur.is_day);
   // In een andere tijdzone: de tijden zijn die van daar
-  const there = d.utc_offset_seconds !== -new Date().getTimezoneOffset() * 60;
+  const there = wxThere(d);
   const body = parkSheetShell('Weer', `Bijgewerkt ${cur.time.slice(11, 16)}${there ? ' (tijd daar)' : ''}`, `<span class="wxbig">${wxIcon(cur.weather_code, cur.is_day)}</span>`);
   body.closest('.psheet').classList.add('wxsheet');
   const head = body.closest('.psheet').querySelector('.t1');
