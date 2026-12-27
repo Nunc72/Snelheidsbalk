@@ -17,6 +17,12 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 #tabs button { flex: none; padding: 7px 11px; border-radius: 16px; background: var(--card); font-size: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 #tabs button[aria-pressed="true"] { background: var(--blue); color: #fff; }
 #card { position: absolute; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 10px); max-width: 420px; margin: 0 auto; padding: 12px; border-radius: 18px; background: var(--card); box-shadow: 0 2px 12px rgba(0,0,0,.25); z-index: 2; }
+#card { transition: transform .3s ease; }
+#card > * { transition: opacity .2s; }
+#card::before { content: ''; position: absolute; left: 50%; top: 9px; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: #8E8E93; opacity: 0; transition: opacity .2s; }
+#card.peek { transform: translateY(calc(100% + 10px + env(safe-area-inset-bottom) - 24px)); cursor: pointer; }
+#card.peek > * { opacity: 0; pointer-events: none; }
+#card.peek::before { opacity: 1; }
 .trips { display: flex; flex-direction: column; gap: 6px; }
 .trip { display: block; width: 100%; padding: 7px 10px; border-radius: 10px; background: var(--soft); }
 .trip.on { box-shadow: inset 0 0 0 2px var(--blue); }
@@ -58,14 +64,14 @@ function decode(s, p) {
   while (i < s.length) { a += n(); o += n(); out.push([o / 10 ** p, a / 10 ** p]); }
   return out;
 }
-let trip0 = 0, sel = DATA[0].sel, steps = false, layers = [], sources = [], marks = [];
+let peek = false, trip0 = 0, sel = DATA[0].sel, steps = false, layers = [], sources = [], marks = [];
 const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/' + (dark ? 'dark' : 'positron'), center: [5, 51], zoom: 5, attributionControl: false, dragRotate: false, pitchWithRotate: false });
 map.touchZoomRotate.disableRotation();
 const trip = () => DATA[trip0].trips[sel];
 const km = (a, b) => { const k = Math.cos(a[1] * Math.PI / 180); return Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111.32; };
 function fit(points) {
   const b = points.reduce((x, c) => x.extend(c), new maplibregl.LngLatBounds(points[0], points[0]));
-  map.fitBounds(b, { padding: { top: 70, left: 40, right: 40, bottom: $('#card').offsetHeight + 40 }, maxZoom: 16, duration: 700 });
+  map.fitBounds(b, { padding: { top: 70, left: 40, right: 40, bottom: (peek ? 24 : $('#card').offsetHeight) + 40 }, maxZoom: 16, duration: 700 });
 }
 function draw() {
   layers.forEach(l => map.removeLayer(l)); sources.forEach(s => map.removeSource(s)); marks.forEach(m => m.remove());
@@ -139,10 +145,14 @@ function card() {
   });
   $('#card').innerHTML = `<div class="head"><button class="back" data-back aria-label="Terug"><i class="ti ti-arrow-left"></i></button><span>${hm(t.a)} – ${hm(t.b)}</span><b>${dur(t.d)}</b></div><div class="steps">${rows.join('')}${row('e', t.legs.length - 1, 'transparent', hm(t.b), d.to, '')}</div>${source}`;
 }
+// Tik op de kaart: het kaartje zakt weg, net als de planner in de app. Nog een tik, of een tik op het randje: weer omhoog
+function setPeek(on) { peek = on; $('#card').classList.toggle('peek', on); }
+map.on('click', () => setPeek(!peek));
 document.addEventListener('click', e => {
+  if (peek && e.target.closest('#card')) return setPeek(false);
   const b = e.target.closest('button'); if (!b) return;
   const v = b.dataset;
-  if (v.tab !== undefined) { trip0 = +v.tab; sel = DATA[trip0].sel; steps = false; card(); draw(); whole(); }
+  if (v.tab !== undefined) { setPeek(false); trip0 = +v.tab; sel = DATA[trip0].sel; steps = false; card(); draw(); whole(); }
   else if (v.trip !== undefined) { sel = +v.trip; card(); draw(); whole(); }
   else if (v.steps !== undefined || v.back !== undefined) { steps = v.steps !== undefined; card(); whole(); }
   else if (v.leg !== undefined) fit(trip().legs[+v.leg].line);
