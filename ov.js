@@ -211,13 +211,14 @@ function ovRender() {
   // Schuift de lijst, dan is omlaag vegen daar schuiven; anders klapt het de planner in
   list.classList.toggle('scrolls', list.scrollHeight > list.clientHeight + 2);
 }
-// Een andere reis: op de kaart en in de lijst, zonder opnieuw in te zoomen
+// Een andere reis: op de kaart en in de lijst; in de lijst blijft de kaart staan
 function ovSelect(i) {
   if (i === ov.sel || !ov.trips[i]) return;
   ov.sel = i;
   if (!ov.steps) ovRender();
   else [...$('ovcards').children].forEach((c, k) => c.classList.toggle('on', k === i));
   ovDraw();
+  if (ov.steps) ovFit();
 }
 // De stappen van elke reis naast elkaar; de vorige en volgende piepen opzij
 function ovCards() {
@@ -232,7 +233,7 @@ function ovCards() {
     back.type = go.type = 'button';
     back.setAttribute('aria-label', 'Terug');
     go.setAttribute('aria-label', 'Navigatie starten');
-    back.addEventListener('click', () => { ov.steps = false; ovRender(); });
+    back.addEventListener('click', () => { ov.steps = false; ovRender(); ovFit(); });
     go.addEventListener('click', () => ovGo(go));
     btns.append(back, go);
     c.append(ovHead(tr), rows, btns);
@@ -320,6 +321,7 @@ $('qok').addEventListener('click', e => {
   const list = filled();
   saveRecent(list[0].here && list.length === 2 ? place(list[1]) : routeEntry(list, 'ov'));
   ovRender();
+  ovFit();
 }, true);
 let ovTyping = 0;
 $('ovwhen').addEventListener('click', e => { try { e.target.showPicker(); } catch (err) { /* de telefoon opent hem zelf */ } });
@@ -454,6 +456,24 @@ function ovDraw() {
 const ovCoords = () => (ov.trips[ov.sel] ? ov.trips[ov.sel].legs.flatMap(l => l.line) : []);
 // Een tik op een stap: dat stuk in beeld
 function ovZoom(l) {
-  const c = l.line.length ? l.line : [ll(l.from), ll(l.to)];
-  map.fitBounds(c.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(c[0], c[0])), { padding: planPadding(), maxZoom: 16, duration: 700, bearing: 0, pitch: 0 });
+  ovFit(l.line.length ? l.line : [ll(l.from), ll(l.to)]);
+}
+// De hele gekozen reis in beeld: bij het openen van de stappen, bij een andere reis daar, en terug bij de (hogere) lijst
+function ovFit(c = ovCoords()) {
+  if (!c.length) return;
+  const b = c.reduce((x, p) => x.extend(p), new maplibregl.LngLatBounds(c[0], c[0])), pad = planPadding();
+  if (ov.steps) {
+    // Zo groot mogelijk; alleen als de route onder de ronde knoppen rechts zou liggen, daar ruimte laten
+    pad.left = pad.right = 28;
+    const cam = map.cameraForBounds(b, { padding: pad, maxZoom: 16, bearing: 0 }), box = $('overview').querySelector('.pfloats').getBoundingClientRect();
+    if (cam) {
+      const at = p => maplibregl.MercatorCoordinate.fromLngLat(p), mid = at(cam.center), size = 512 * 2 ** cam.zoom, el = map.getContainer();
+      const under = c.some(p => {
+        const m = at(p), x = el.clientWidth / 2 + (m.x - mid.x) * size, y = el.clientHeight / 2 + (m.y - mid.y) * size;
+        return x > box.left - 10 && y > box.top - 10;
+      });
+      if (under) pad.right = 66;
+    }
+  }
+  map.fitBounds(b, { padding: pad, maxZoom: 16, duration: 700, bearing: 0, pitch: 0 });
 }
