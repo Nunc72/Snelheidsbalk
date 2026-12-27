@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '538';
+const VERSION = '539';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1668,6 +1668,8 @@ const ICON_STROKES = {
   // Kiezen op de kaart: een pin op een landkaartje (ook bij het zoekveld, in index.html)
   pinmap: '<path d="M12 15.5c-2.6-2.6-4.5-4.7-4.5-7a4.5 4.5 0 0 1 9 0c0 2.3-1.9 4.4-4.5 7z"/><path d="M12 8.5v.01"/><path d="M5.5 12.5L3 20.5h18l-2.5-8"/>',
   // Dierentuin: de set heeft alleen een pootje, en dat is ook de dierenwinkel
+  // De stappen van een reis met OV: haltes onder elkaar
+  steps: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10"/><path d="M12 5h8"/><path d="M12 12h8"/><path d="M12 19h8"/>',
   elephant: '<path d="M9 5h5a7 7 0 0 1 7 7v7h-3v-4h-6v4h-3v-4.5"/><path d="M9 5a6 6 0 0 0 -6 6v6a1 1 0 0 0 2 0v-4a4 4 0 0 0 4 1.5"/>'
     + '<path d="M11 6v3a3 3 0 0 0 3 3h1"/><path d="M6.5 9h.01"/>',
 };
@@ -2308,16 +2310,25 @@ let editRow = 1;         // de adresregel die het tekst-zoekscherm invult
 let textFrom = 'home';   // vanwaar het tekst-zoekscherm kwam: 'home' of 'overview'
 const field = () => $('q');
 
-const MODE_LABEL = { auto: 'auto', bicycle: 'fiets', pedestrian: 'lopen' };
-const MODE_ICON = { auto: 'ti-car', bicycle: 'ti-bike', pedestrian: 'ti-walk' };
+const MODE_LABEL = { auto: 'auto', bicycle: 'fiets', pedestrian: 'lopen', ov: 'OV' };
+const MODE_ICON = { auto: 'ti-car', bicycle: 'ti-bike', pedestrian: 'ti-walk', ov: 'ti-bus' };
 
 let travelMode = 'auto';
 try { travelMode = localStorage.getItem('travelMode') || 'auto'; } catch (e) { /* geen opslag */ }
 
+// OV (zie ov.js) is er alleen in de planner; daarbuiten (Nabij, zoeken op kaart, de reistijden) telt het als lopen
+let ovOn = false;
+try { ovOn = localStorage.getItem('ov') === '1' && travelMode === 'pedestrian'; } catch (e) { /* geen opslag */ }
+const modeNow = () => (ovOn ? 'ov' : travelMode);
+// Bij zoeken op kaart is er geen OV-knop: daar staat dan Lopen aan
+function markModes() {
+  document.querySelectorAll('.modes button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === (b.closest('.mstop') ? travelMode : modeNow()))));
+}
 function setTravelMode(mode) {
-  travelMode = mode;
-  try { localStorage.setItem('travelMode', mode); } catch (e) { /* geen opslag */ }
-  document.querySelectorAll('.modes button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
+  ovOn = mode === 'ov';
+  travelMode = ovOn ? 'pedestrian' : mode;
+  try { localStorage.setItem('travelMode', travelMode); localStorage.setItem('ov', ovOn ? '1' : ''); } catch (e) { /* geen opslag */ }
+  markModes();
   updateTrails(map);
   syncTraffic();
 }
@@ -3504,7 +3515,7 @@ const inSearch = () => !$('search').hidden || !$('overview').hidden;
 // Wat er bij het openen van de planner gold: liep er een route, en hoe stond de kaart
 // from: de gevonden plek waar de planner vandaan kwam (Vanaf, Route): terug gaat weer naar die plek
 const plan = { live: false, sig0: '', altPicked: false, wasFollowing: false, backHome: false, from: null, cam: null, jams: false };
-const planSig = () => JSON.stringify([stops.map(s => s && (s.here ? 'here' : [s.lat, s.lon])), travelMode]);
+const planSig = () => JSON.stringify([stops.map(s => s && (s.here ? 'here' : [s.lat, s.lon])), modeNow()]);
 // Iets gewijzigd sinds je de planner opende (een andere route kiezen telt ook)
 const planDirty = () => plan.altPicked || planSig() !== plan.sig0;
 // Linksonder: tijdens een route de rode X (stoppen) zolang je niets wijzigt. Na een wijziging,
@@ -3515,7 +3526,7 @@ function syncStopBtn() {
   $('stop').classList.toggle('backbig', !red);
   $('stop').innerHTML = `<i class="ti ti-${red ? 'x' : 'arrow-left'}" aria-hidden="true"></i>`;
   $('stop').setAttribute('aria-label', red ? 'Route stoppen' : plan.live ? 'Wijziging weggooien' : 'Terug naar de kaart');
-  $('qok').setAttribute('aria-label', lookMode() ? 'Bekijk op de kaart' : red ? 'Doorrijden' : 'Navigatie starten');
+  $('qok').setAttribute('aria-label', lookMode() ? 'Bekijk op de kaart' : ovOn ? 'Stappen' : red ? 'Doorrijden' : 'Navigatie starten');
   // Een lege regel eerst invullen voordat er nog een bij komt
   $('qadd').disabled = stops.some(s => !s);
   syncOldRoute();
@@ -3529,6 +3540,7 @@ function showPane(id) {
   const row = $('moderow');
   if (id === 'mapsearch') $('mstop').appendChild(row);
   else if (id === 'overview' && row.parentElement !== $('overview')) $('overview').insertBefore(row, $('stops'));
+  markModes();
   setPlanning(id === 'overview');
   if (id === 'overview') syncStopBtn();
 }
@@ -3568,8 +3580,9 @@ function openSheet() {
   closePlaceMenu();
   clearLook();
   homeControls(false);
-  modeAtOpen = travelMode;
-  setTravelMode(travelMode);
+  modeAtOpen = modeNow();
+  setTravelMode(modeAtOpen);
+  ovNew();
   savedPick = null;
   streetCtx = null;
   firstResult = null;
@@ -3634,7 +3647,12 @@ function pickStart(d) {
 // Wat er nu gepland staat: de lopende route, de conceptroute of alleen een gekozen vertrekpunt.
 // Zet ook het vervoer van die route. Niets gepland: null.
 function plannedStops() {
-  const n = state.nav, c = state.concept;
+  const n = state.nav, c = state.concept, o = ovLive();
+  // Je loopt een stuk van een reis met OV: de planner toont die hele reis
+  if (o) {
+    setTravelMode('ov');
+    return [...o.stops];
+  }
   if (n) {
     setTravelMode(n.mode);
     return [HERE, ...n.legStops.slice(n.legIdx).map(place)];
@@ -5264,6 +5282,7 @@ function addPlanLayers(m) {
   // Tijdens een route iets gewijzigd: de lopende route gestippeld eronder, zodat je het verschil ziet
   m.addLayer({ id: 'pold-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' },
     paint: { 'line-color': dark ? '#3D8BFF' : '#1F6FE0', 'line-opacity': 0.6, 'line-width': 4, 'line-dasharray': [0.6, 2] } });
+  addOvLayers(m);
   line('proute-casing', 'proute', dark ? DARK_BG : '#ffffff', 11);
   line('proute-line', 'proute', dark ? '#3D8BFF' : '#1F6FE0', 7);
 }
@@ -5275,7 +5294,7 @@ function addPlanEnds(m) {
 // Alleen zichtbaar zolang de planner open is; dan is de lopende route zelf even weg
 function syncPlanLayers() {
   const on = planning();
-  for (const id of PLAN_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  for (const id of [...PLAN_LAYERS, ...OV_LAYERS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   showMainLayers(!on && !msmap);
   syncOldRoute();
   syncWalk();
@@ -5293,7 +5312,7 @@ function planPadding() {
   document.body.appendChild(probe);
   const top = probe.offsetHeight;
   probe.remove();
-  return { top: top + 30, bottom: Math.max(120, h - card.top + 64), left: 40, right: 40 };
+  return { top: top + 30, bottom: Math.max(120, h - card.top + (ovOn ? 22 : 64)), left: 40, right: 40 };
 }
 
 function drawPreview() {
@@ -5304,6 +5323,7 @@ function drawPreview() {
     features: (routes || []).map((r, i) => ({ ...lineFeature(r.shape), properties: { i } })).filter((_, i) => i !== sel) });
   map.getSource('pends').setData(stopPoints(pts, planning() ? rowKinds() : null));
   syncWalk();
+  ovDraw();
   if (!planning()) return;
   drawNavJams();
   // Eén keer inzoomen op nieuwe routes; daarna blijft de kaart waar jij hem neerzet
@@ -5311,6 +5331,7 @@ function drawPreview() {
   if (!d.fitted && !(routes || []).length && !coords.length && pts.length === 1) d.fitted = true;
   if (!d.fitted) {
     const all = (routes || []).flatMap(r => r.shape);
+    if (d.ov) all.push(...ovCoords());
     if (!all.length) all.push(...(coords.length ? coords : pts.map(p => [p.lon, p.lat])));
     if (all.length) {
       d.fitted = true;
@@ -5389,7 +5410,7 @@ $('overview').addEventListener('click', e => {
 }, true);
 // Omlaag vegen klapt hem in, omhoog vegen haalt hem terug
 let planY = null;
-$('overview').addEventListener('pointerdown', e => { planY = e.target.closest('.stops, .mapmenu, .pfloats') ? null : e.clientY; });
+$('overview').addEventListener('pointerdown', e => { planY = e.target.closest('.stops, .mapmenu, .pfloats, .ovlist.scrolls, .ovrows') ? null : e.clientY; });
 $('overview').addEventListener('pointerup', e => {
   if (planY == null) return;
   const dy = e.clientY - planY;
@@ -5404,10 +5425,12 @@ const MAX_DIST = { bicycle: 150000, pedestrian: 100000 };
 // Maar één plek (geen route): de groene knop wordt een blauwe verrekijker
 const lookMode = () => stops.length === 1 && !!stops[0] && !stops[0].here;
 function syncOk() {
-  const look = lookMode(), b = $('qok');
-  b.classList.toggle('okbig', !look);
+  // OV: een grijze knop naar de stappen van de reis; daar staat de groene (zie ov.js)
+  const look = lookMode(), steps = ovOn && !look, b = $('qok');
+  b.classList.toggle('okbig', !look && !steps);
+  b.classList.toggle('addbig', steps);
   b.classList.toggle('lookbig', look);
-  b.querySelector('.ti').className = 'ti ' + (look ? 'ti-binoculars' : 'ti-arrow-ramp-right');
+  b.innerHTML = iconHtml(look ? 'ti-binoculars' : steps ? 'si-steps' : 'ti-arrow-ramp-right');
   syncStopBtn();
 }
 
@@ -5485,6 +5508,7 @@ async function computePreview(note) {
     hideParkChip();
   };
   syncOk();
+  ovClear();
   if (lookMode()) {
     noRoute('Eén plek: bekijk hem op de kaart');
     $('qok').disabled = false;
@@ -5492,6 +5516,19 @@ async function computePreview(note) {
   }
   if (list.length < 2) { noRoute(list.length && stops.length === 1 ? 'Vul nog een adres in' : ''); return; }
   if (pts.some(p => !p)) { noRoute('Nog geen GPS-positie voor "Huidige locatie"'); return; }
+  if (ovOn) {
+    const l = ov.keep || ovLive();
+    ov.keep = null;
+    noRoute('', true);
+    if (l && l.stops.length === stops.length && l.stops.every((s, i) => s === stops[i])) {
+      ovRestore(l);
+      previewData = { coords: [], pts, routes: null, sel: 0, note, ov: true };
+      $('qok').disabled = false;
+      ovRender();
+      drawPreview();
+    } else ovLoad(seq, pts, { note });
+    return;
+  }
   // Een route langs een wandelpad (Start of Bewaar bij een pad), ongewijzigd: de lijn van het pad zelf,
   // niet opnieuw berekenen (dat zou de kortste weg tussen de punten worden)
   const tp = savedPick && savedPick.trail && savedPick.sig === sigOf(list, travelMode) ? freshNav(savedPick.nav) : null;
@@ -7743,7 +7780,7 @@ $('q').addEventListener('focus', () => { if (!$('q').value.trim() && !$('textpan
 $('qform').addEventListener('submit', e => { e.preventDefault(); submitSearch(); });
 $('q').addEventListener('input', onSearchInput);
 document.querySelectorAll('.modes button').forEach(b => b.addEventListener('click', () => {
-  if (b.dataset.mode === travelMode) return;
+  if (b.dataset.mode === (b.closest('.mstop') ? travelMode : modeNow())) return;
   setTravelMode(b.dataset.mode);
   savedPick = null;
   if (!$('mapsearch').hidden) msRecompute();
@@ -12542,7 +12579,12 @@ function updateNav(p) {
       // "Je bent op je bestemming", en aan welke kant hij ligt
       if (voice.on) voicePlay(['bestemming', ...(lastT === 5 ? ['bestemming-rechts'] : lastT === 6 ? ['bestemming-links'] : [])]);
       if (n.mode === 'auto') parkArrive(state.fix || state.dest);
-    } else if (Date.now() - n.arrivedAt > 15000) stopRoute();
+    } else if (Date.now() - n.arrivedAt > 15000) {
+      const o = ovLive();
+      stopRoute();
+      // Bij de halte: de stappen van de reis weer in beeld
+      if (o && !inSearch()) ovArrived(o);
+    }
     return;
   }
 

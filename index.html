@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=538">
+<link rel="stylesheet" href="style.css?v=539">
 </head>
 <body>
 <div id="map"></div>
@@ -125,6 +125,7 @@
       <button type="button" role="radio" data-mode="auto"><i class="ti ti-car" aria-hidden="true"></i>Auto</button>
       <button type="button" role="radio" data-mode="bicycle"><i class="ti ti-bike" aria-hidden="true"></i>Fiets</button>
       <button type="button" role="radio" data-mode="pedestrian"><i class="ti ti-walk" aria-hidden="true"></i>Lopen</button>
+      <button type="button" role="radio" data-mode="ov"><i class="ti ti-bus" aria-hidden="true"></i>OV</button>
     </div>
     <div class="mapset">
       <button type="button" class="setbtn" id="mapset" aria-label="Menu" aria-haspopup="menu" aria-expanded="false"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
@@ -156,6 +157,13 @@
   </div>
   <ul class="stops" id="stops" aria-label="Adressen van de route"></ul>
   <div class="psumrow"><div class="psum" id="psum"></div><button type="button" class="pchip" id="pchip" hidden></button></div>
+  <!-- OV (zie ov.js): vertrektijd en drie reizen, of de stappen per reis naast elkaar -->
+  <div class="ovbox" id="ovbox" hidden>
+    <label class="ovwhen"><span id="ovtime"></span><i class="ti ti-chevron-down" aria-hidden="true"></i><input type="datetime-local" id="ovwhen" aria-label="Vertrektijd"></label>
+    <div class="ovlist" id="ovlist"></div>
+    <div class="ovsrc"><a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://github.com/Nunc72/Snelheidsbalk" target="_blank" rel="noopener">Contact</a></div>
+  </div>
+  <div class="ovcards" id="ovcards" hidden></div>
   <!-- Weer onderweg: alleen als er iets is om op te letten (mist, gladheid, onweer, storm, veel regen, sneeuw) -->
   <div class="pwx" id="pwx" hidden></div>
   <!-- Verkeersinformatie voor deze rit: één regel met de files (of 'Verkeersinformatie') en de schakelaar -->
@@ -227,9 +235,10 @@
 
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="i18n.js?v=538"></script>
-<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=538"><\/script>');</script>
-<script src="stem.js?v=538"></script>
-<script src="app.js?v=538"></script>
+<script src="i18n.js?v=539"></script>
+<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=539"><\/script>');</script>
+<script src="stem.js?v=539"></script>
+<script src="app.js?v=539"></script>
+<script src="ov.js?v=539"></script>
 </body>
 </html>

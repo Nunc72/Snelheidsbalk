@@ -629,5 +629,20 @@
  "Bank": "Bank",
  "Zonsopgang": "Sunrise",
  "Hoogste stand": "Solar noon",
- "Zonsondergang": "Sunset"
+ "Zonsondergang": "Sunset",
+ "OV": "Transit",
+ "Vertrek nu": "Leave now",
+ "Vertrek {0}": "Leave {0}",
+ "Vertrektijd": "Departure time",
+ "Stappen": "Steps",
+ "Verblijfstijd": "Length of stay",
+ "Meteen verder": "Continue right away",
+ "{0} blijven": "Stay {0}",
+ "Overstappen": "Change",
+ "Spoor {0}": "Platform {0}",
+ "{0} halte": "{0} stop",
+ "Geen reis met OV gevonden": "No transit trip found",
+ "geen verbinding": "no connection",
+ "Geen stuk om te lopen": "No part to walk",
+ "Contact": "Contact"
 }

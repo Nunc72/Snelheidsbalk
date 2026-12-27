@@ -629,5 +629,20 @@
  "Bank": "Bank",
  "Zonsopgang": "Aufgang",
  "Hoogste stand": "Höchststand",
- "Zonsondergang": "Untergang"
+ "Zonsondergang": "Untergang",
+ "OV": "ÖPNV",
+ "Vertrek nu": "Abfahrt jetzt",
+ "Vertrek {0}": "Abfahrt {0}",
+ "Vertrektijd": "Abfahrtszeit",
+ "Stappen": "Schritte",
+ "Verblijfstijd": "Aufenthaltsdauer",
+ "Meteen verder": "Direkt weiter",
+ "{0} blijven": "{0} bleiben",
+ "Overstappen": "Umsteigen",
+ "Spoor {0}": "Gleis {0}",
+ "{0} halte": "{0} Haltestelle",
+ "Geen reis met OV gevonden": "Keine ÖPNV-Verbindung gefunden",
+ "geen verbinding": "keine Verbindung",
+ "Geen stuk om te lopen": "Kein Fußweg dabei",
+ "Contact": "Kontakt"
 }

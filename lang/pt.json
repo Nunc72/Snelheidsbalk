@@ -629,5 +629,20 @@
  "Bank": "Banco",
  "Zonsopgang": "Nascer do sol",
  "Hoogste stand": "Meio-dia solar",
- "Zonsondergang": "Pôr do sol"
+ "Zonsondergang": "Pôr do sol",
+ "OV": "Transportes",
+ "Vertrek nu": "Partir agora",
+ "Vertrek {0}": "Partida {0}",
+ "Vertrektijd": "Hora de partida",
+ "Stappen": "Etapas",
+ "Verblijfstijd": "Tempo de paragem",
+ "Meteen verder": "Continuar já",
+ "{0} blijven": "Ficar {0}",
+ "Overstappen": "Transbordo",
+ "Spoor {0}": "Linha {0}",
+ "{0} halte": "{0} paragem",
+ "Geen reis met OV gevonden": "Nenhuma viagem de transportes encontrada",
+ "geen verbinding": "sem ligação",
+ "Geen stuk om te lopen": "Nenhum troço a pé",
+ "Contact": "Contacto"
 }

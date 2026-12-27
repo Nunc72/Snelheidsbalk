@@ -629,5 +629,20 @@
  "Bank": "Banque",
  "Zonsopgang": "Lever",
  "Hoogste stand": "Midi solaire",
- "Zonsondergang": "Coucher"
+ "Zonsondergang": "Coucher",
+ "OV": "Transports",
+ "Vertrek nu": "Départ maintenant",
+ "Vertrek {0}": "Départ {0}",
+ "Vertrektijd": "Heure de départ",
+ "Stappen": "Étapes",
+ "Verblijfstijd": "Durée de l'arrêt",
+ "Meteen verder": "Continuer aussitôt",
+ "{0} blijven": "Rester {0}",
+ "Overstappen": "Correspondance",
+ "Spoor {0}": "Voie {0}",
+ "{0} halte": "{0} arrêt",
+ "Geen reis met OV gevonden": "Aucun trajet en transports trouvé",
+ "geen verbinding": "pas de connexion",
+ "Geen stuk om te lopen": "Aucune partie à pied",
+ "Contact": "Contact"
 }

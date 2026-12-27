@@ -629,5 +629,20 @@
  "Bank": "Banca",
  "Zonsopgang": "Alba",
  "Hoogste stand": "Mezzogiorno solare",
- "Zonsondergang": "Tramonto"
+ "Zonsondergang": "Tramonto",
+ "OV": "Mezzi",
+ "Vertrek nu": "Parti ora",
+ "Vertrek {0}": "Partenza {0}",
+ "Vertrektijd": "Ora di partenza",
+ "Stappen": "Tappe",
+ "Verblijfstijd": "Durata della sosta",
+ "Meteen verder": "Prosegui subito",
+ "{0} blijven": "Resta {0}",
+ "Overstappen": "Cambio",
+ "Spoor {0}": "Binario {0}",
+ "{0} halte": "{0} fermata",
+ "Geen reis met OV gevonden": "Nessun viaggio con i mezzi trovato",
+ "geen verbinding": "nessuna connessione",
+ "Geen stuk om te lopen": "Nessun tratto a piedi",
+ "Contact": "Contatto"
 }
