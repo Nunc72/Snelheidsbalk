@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '542';
+const VERSION = '543';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5409,6 +5409,7 @@ function planPeek(on) {
   const card = $('overview');
   if (card.classList.contains('peek') === on) return;
   if (on) toggleMapMenu(false);
+  ovLift();
   card.classList.toggle('peek', on);
 }
 $('overview').addEventListener('click', e => {

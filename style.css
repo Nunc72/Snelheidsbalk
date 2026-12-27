@@ -1408,6 +1408,9 @@ body.driving .wx { opacity: 0; pointer-events: none; }
 .planner .ovcard .roundbtn .ti { font-size: 24px; }
 .planner.ov.ovsteps.peek > .ovcards.ovcards { opacity: 1; }
 .planner.peek .ovcard > * { opacity: 0; }
+.ovcard { transition: transform .3s ease; }
+.planner.peek .ovcard { transform: translateY(var(--lift, 0)); }
+.planner.ovsteps.peek > .grab { z-index: 2; }
 .ovrow { display: grid; grid-template-columns: 42px 14px 1fr; gap: 8px; font-size: 15px; cursor: pointer; }
 .ovt { text-align: right; font-size: 14px; line-height: 20px; color: #3a3a3c; }
 .ovt em { display: block; font-style: normal; font-size: 12px; line-height: 14px; color: #E5484D; }

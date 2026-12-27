@@ -267,8 +267,14 @@ function ovCards() {
     if (tops.length === ov.trips.length) rows.scrollTop = tops[i];
     else if (now && +new Date(tr.b) > Date.now()) rows.scrollTop = now.getBoundingClientRect().top - rows.getBoundingClientRect().top;
   });
+  ovLift();
   const on = box.children[ov.sel];
   box.scrollLeft = on.offsetLeft - box.children[0].offsetLeft;
+}
+// Ingeklapt zakt alles zover als het hoogste kaartje hoog is: een korter kaartje komt dat verschil omhoog, anders is het uit beeld
+function ovLift() {
+  const cards = [...$('ovcards').children], top = Math.max(0, ...cards.map(c => c.offsetHeight));
+  for (const c of cards) c.style.setProperty('--lift', `${c.offsetHeight - top}px`);
 }
 let ovSlide = 0;
 $('ovcards').addEventListener('scroll', () => {
