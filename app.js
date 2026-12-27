@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '540';
+const VERSION = '541';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1217,7 +1217,7 @@ let metroNav = null;
 function metroGo(p, list = null, from = null) {
   if (list && list.length) {
     // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht)
-    const at = from || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'kaart' });
+    const at = from || cardFrom();
     metroNav = { list, i: Math.max(0, list.indexOf(p)), at };
     $('q').blur();
     $('search').hidden = true;
@@ -2763,10 +2763,19 @@ function isPoi(d) {
   const [a, b] = (d.name || '').split(', ');
   return !!b && !/\d/.test(a) && /^\D+ \d+\s?[a-z]?$/i.test(b) && !b.startsWith(a) && !/station|centraal|airport|luchthaven|bahnhof|gare|aeroport/i.test(a);
 }
+// Waar de stippellijn en de afstand van zo'n kaartje beginnen: bij de plek ervoor in de planner (Vanaf, of de vorige stop);
+// kies je het vertrekpunt, dan bij de plek erna. Anders bij je eigen positie (of het midden van de kaart).
+function cardFrom() {
+  if (inSearch() && textFrom !== 'start') {
+    const i = editRow > 0 ? editRow - 1 : 1, s = stops[i];
+    if (s && !s.here && s.lat != null) return { lat: s.lat, lon: s.lon, from: s.name, kind: i === 0 ? 'start' : i === stops.length - 1 ? 'end' : 'via' };
+  }
+  return state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' };
+}
 function openPoi(d) {
   const parts = d.name.split(', ');
   const item = { lat: d.lat, lon: d.lon, title: parts[0], sub: parts.at(-1) === parts[0] ? '' : parts.filter(x => !/\d/.test(x)).slice(1).at(-1) || '',
-    name: d.name, d: dist(ll(searchFocus()), [d.lon, d.lat]), icon: (d.poi && savedIcon(d.poi)) || 'ti-building-store', kind: (d.poi && d.poi.kind) || '', named: true };
+    name: d.name, d: dist(ll(cardFrom()), [d.lon, d.lat]), icon: (d.poi && savedIcon(d.poi)) || 'ti-building-store', kind: (d.poi && d.poi.kind) || '', named: true };
   openPlaces(item, [item]);
 }
 
@@ -4656,7 +4665,7 @@ function fillTrailCard(c, t, info) {
 const PLACE_CARDS = new Set(['shops', 'food', 'shop', 'sleep', 'culture', 'money']);
 function openPlaces(p, list) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
-  let at = list.nearAt || (state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' });
+  let at = list.nearAt || cardFrom();
   // Een waypoint van de lopende route: het Nabij-punt precies op de stip van de route (die ligt op de weg), anders zie je er twee
   const n = state.nav;
   if (n && ['start', 'via', 'end'].includes(at.kind)) {
