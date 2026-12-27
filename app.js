@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '544';
+const VERSION = '545';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5430,8 +5430,6 @@ $('overview').addEventListener('pointerup', e => {
 });
 $('overview').addEventListener('pointercancel', () => { planY = null; });
 
-const MAX_DIST = { bicycle: 150000, pedestrian: 100000 };
-
 // Maar één plek (geen route): de groene knop wordt een blauwe verrekijker
 const lookMode = () => stops.length === 1 && !!stops[0] && !stops[0].here;
 function syncOk() {
@@ -5551,14 +5549,6 @@ async function computePreview(note) {
     previewWx();
     $('qok').disabled = false;
     return;
-  }
-  // Fietsen en lopen rekent de routedienst niet verder dan 150 en 100 km hemelsbreed
-  const max = MAX_DIST[travelMode];
-  const span = pts.slice(1).reduce((s, p, i) => s + dist([pts[i].lon, pts[i].lat], [p.lon, p.lat]), 0);
-  // Verder dan dat: dan met de auto
-  if (max && span > max) {
-    setTravelMode('auto');
-    savedPick = null;
   }
   noRoute('Route berekenen…', true);
   // Fiets en lopen: de lijn van de mooie route meteen vragen, tegelijk met de gewone routes; die tonen we niet later
@@ -9294,6 +9284,8 @@ async function fetchRoutes(pts, alternates = 0, mode = travelMode, opts = null, 
   const post = b => once(b).catch(() => new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(() => once(b)));
   let data = await post(body);
   if (!data.trip && ex.length) { delete body.exclude_locations; data = await post(body); }
+  // Lopen rekent de routedienst niet verder dan 100 km: dan met OSRM (alleen de gewone route, geen varianten)
+  if (!data.trip && data.error_code === 154 && mode === 'pedestrian' && !opts && !avoid && plainStops(pts)) return farWalk(pts);
   if (!data.trip) throw new Error(data.error || 'Geen route gevonden');
   let trips = [data.trip, ...(data.alternates || []).map(a => a.trip)];
   if (mode === 'auto') trips.forEach(slowFloor);
@@ -9712,18 +9704,28 @@ async function alongAsk(seg, bear, stops, line, budget, limits = []) {
   }
   return r;
 }
-async function osrmAsk(pts, stops, alternates, bearings, straight = false) {
+async function osrmAsk(pts, stops, alternates, bearings, straight = false, base = OSRM_BIKE) {
   const coords = pts.map(p => `${(+p.lon).toFixed(6)},${(+p.lat).toFixed(6)}`).join(';');
   const q = ['overview=false', 'steps=true', 'geometries=geojson', `continue_straight=${straight}`,
     `alternatives=${alternates && pts.length === 2 ? alternates : 'false'}`,
     ...(stops.length < pts.length ? [`waypoints=${stops.join(';')}`] : []),
     ...(bearings && bearings.some(Boolean) ? [`bearings=${bearings.join(';')}`, `radiuses=${bearings.map(x => (x ? 30 : 'unlimited')).join(';')}`] : [])];
-  const once = () => fetch(`${OSRM_BIKE}/route/v1/driving/${coords}?${q.join('&')}`, { signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined })
+  const once = () => fetch(`${base}/route/v1/driving/${coords}?${q.join('&')}`, { signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined })
     .then(r => (r.status === 429 || r.status >= 500 ? Promise.reject(new Error('routedienst bezet')) : r.json()));
   const data = await once().catch(() => new Promise(ok => setTimeout(ok, 1000 + Math.random() * 1000)).then(once));
   if (!data.routes || !data.routes.length) throw new Error(data.message || 'Geen route gevonden');
+  // Ligt een punt ver van elke weg (New York: de kaart van deze dienst is alleen Europa), dan is de route onzin
+  if ((data.waypoints || []).some(w => w.distance > 10000)) throw new Error('Geen route gevonden');
   // snaps: hoe ver elk punt van de weg lag waar OSRM het neerlegde (zie walkCuts)
   return data.routes.map(r => Object.assign(sharedSpeed(r), { snaps: (data.waypoints || []).map(w => w.distance) }));
+}
+// Een heel lange wandeling (zie fetchRoutes)
+const plainStops = pts => !pts.some(p => p.through || p.via);
+async function farWalk(pts) {
+  const [r] = await osrmAsk(pts, pts.map((p, i) => i), 0, null, false, 'https://routing.openstreetmap.de/routed-foot');
+  const t = osrmTrip(r);
+  await ferryTime(t, 'pedestrian');
+  return [navFromTrip(t, 'pedestrian', pts.slice(1))];
 }
 // Keert de route in de eerste 600 m: een U-bocht, of hij komt terug bij een punt waar hij al langs kwam (een rondje
 // door een parkeergarage was 330 m)
@@ -9758,7 +9760,8 @@ async function osrmRoutes(pts, alternates = 0) {
   const head = pts[0].here && state.heading != null && state.speedKmh > 5 ? `${Math.round(state.heading)},60` : '';
   const plain = stops.length === pts.length;
   let [routes, walk] = await Promise.all([osrmAsk(pts, stops, alternates, head && [head, ...pts.slice(1).map(() => '')]),
-    plain ? fetchRoutes(pts, 0, 'pedestrian').then(r => r[0]).catch(() => null) : null]);
+    // (verder dan 100 km niet: zo'n lange looproute vergelijken maakt de app traag)
+    plain && crowDist(pts) < 100000 ? fetchRoutes(pts, 0, 'pedestrian').then(r => r[0]).catch(() => null) : null]);
   // In je rijrichting vertrekken kan een onzinroute geven: 26 m door en dan keren, of een rondje door een
   // parkeergarage om te kunnen keren (Oostpoort, 18 dec: "linksaf, daarna linksaf" terwijl je rechtsaf moest). Keert
   // de route in het begin (zie turnsBack), dan zonder rijrichting vragen, en die nemen als hij korter is
