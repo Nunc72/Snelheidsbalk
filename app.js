@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '536';
+const VERSION = '537';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -369,7 +369,8 @@ function zoomedOut(style, dark) {
     const { source } = style.layers[at];
     const line = (id, filter, paint, extra) => ({ id, type: 'line', source, 'source-layer': 'boundary', filter: ['all', not('maritime', 1), ...filter],
       layout: { 'line-join': 'round' }, paint, ...extra });
-    const land = { 'line-color': dark ? '#878C96' : 'hsl(0,0%,70%)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 5, 1.2, 12, 3],
+    // Uitgezoomd steviger dan de wegen en het spoor (farLines), zodat de landen het eerst opvallen
+    const land = { 'line-color': ['interpolate', ['linear'], ['zoom'], 7, dark ? '#D5D8DD' : 'hsl(0,0%,35%)', 10, dark ? '#878C96' : 'hsl(0,0%,70%)'], 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.2, 5, 2, 12, 3],
       'line-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.4, 4, 1] };
     const region = line('boundary_state', [is('admin_level', 4), not('disputed', 1)],
       { 'line-color': dark ? '#4A4F58' : 'hsl(0,0%,70%)', 'line-dasharray': [1, 2], 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 7, 1, 12, 2] }, { minzoom: 3 });
@@ -380,6 +381,7 @@ function zoomedOut(style, dark) {
     const mine = new Set(style.layers.slice(at, at + 2));
     style.layers = style.layers.filter(l => l['source-layer'] !== 'boundary' || mine.has(l) || l.id === 'boundary_3');
   }
+  farLines(style, dark);
   // Namen: /country|continent/ blijft zoals het was
   style.layers = style.layers.flatMap(l => {
     // Wegnummers op de donkere kaart pas vanaf waar de lichte ze toont
@@ -430,6 +432,48 @@ function zoomedOut(style, dark) {
   style.layers.splice(country, 0, capitals);
   // Onder de hoofdsteden: Brasília gaat voor Goiânia
   style.layers.splice(style.layers.findIndex(l => l.id.endsWith('_capital')), 0, ...main);
+}
+
+// Grote wegen en spoor op de uitgezoomde kaart (Rik, 27 dec). Over landen heen de E-wegen en andere internationale wegen, uit
+// lines.json (zie tools/lines.py); past er ongeveer een land in beeld, dan de snelwegen uit de tegels. Spoor op elk niveau, met
+// dwarsstreepjes: onder zoom 8 staat het niet in de tegels en komt het ook uit lines.json, vanaf 13 tekent de stijl het zelf.
+const LINES_TO = 8;
+function farLines(style, dark) {
+  const road = ['interpolate', ['linear'], ['zoom'], 3, dark ? '#6E737D' : '#ACACB1', 6, dark ? '#8C919B' : '#8E8E93'];
+  const near7 = dark ? '#8C919B' : '#8E8E93', rail = dark ? '#5F646E' : '#A5A5AA';
+  const width = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
+  const tiles = style.layers.find(l => l.id === 'highway_motorway_inner');
+  if (!tiles) return;
+  for (const l of style.layers) {
+    if (l.id === 'highway_motorway_subtle') Object.assign(l, { minzoom: 5, paint: { 'line-color': road, 'line-opacity': 0.6, 'line-width': width(5, 0.4, 6, 1.4) } });
+    if (!dark && /motorway.*casing/.test(l.id)) l.paint = { ...l.paint, 'line-color': ['interpolate', ['linear'], ['zoom'], 8, near7, 11, 'rgb(213, 213, 213)'] };
+    if (l.id === 'railway') l.paint = { ...l.paint, 'line-color': rail };
+    if (dark && l.id === 'highway_motorway_inner') l.paint = { ...l.paint, 'line-color': ['interpolate', ['linear'], ['zoom'], 7, near7, 11, '#878C96'] };
+  }
+  style.sources = { ...style.sources, lines: { type: 'geojson', data: EMPTY_FC, tolerance: 0.2 } };
+  const line = (id, extra, paint) => ({ id, type: 'line', ...extra, layout: { 'line-join': 'round' }, paint });
+  const kind = (t, z) => ['all', ['==', ['get', 't'], t], ['==', ['get', 'z'], z]];
+  // Dun lijntje, en eroverheen een brede lijn met heel korte streepjes: de bielzen
+  const track = (id, extra) => [line(id, extra, { 'line-color': rail, 'line-width': width(3, 0.5, 8, 1, 13, 1.4) }),
+    line(id + '_ties', extra, { 'line-color': rail, 'line-width': width(3, 2, 5, 2.5, 8, 4, 13, 6), 'line-dasharray': ['step', ['zoom'], ['literal', [0.3, 3]], 8, ['literal', [0.25, 2.5]]] })];
+  const far = [3, 4, 5, 6, 7].flatMap(z => track('rail_' + z, { source: 'lines', filter: kind('rail', z), minzoom: z, maxzoom: LINES_TO }));
+  const near = track('rail_near', { source: tiles.source, 'source-layer': 'transportation', filter: ['all', ['==', ['get', 'class'], 'rail'], ['!', ['has', 'service']]], minzoom: LINES_TO, maxzoom: 13 });
+  const main = [3, 5].map(z => line('road_' + z, { source: 'lines', filter: kind('road', z), minzoom: z === 3 ? 2.5 : 4.5, maxzoom: 6 }, { 'line-color': road, 'line-width': z === 3 ? width(2.5, 0.6, 4, 1.2, 6, 2.2) : width(4.5, 0.6, 6, 1.4) }));
+  // Spoor onder de wegen, de internationale wegen er bovenop
+  style.layers.splice(style.layers.findIndex(l => /^highway_|^tunnel_/.test(l.id)), 0, ...far, ...near);
+  style.layers.splice(style.layers.findIndex(l => l['source-layer'] === 'boundary'), 0, ...main);
+}
+// lines.json is groot (ongeveer 0,8 MB): pas ophalen als je zover uitzoomt. Een nieuwe stijl begint weer leeg
+function lineData(m) {
+  let done = null;
+  const load = () => {
+    const s = m.getZoom() < LINES_TO && m.getSource('lines');
+    if (!s || s === done) return;
+    done = s;
+    s.setData(new URL('lines.json?v=1', location.href).href);
+  };
+  m.on('zoom', load);
+  m.on('styledata', load);
 }
 
 // Het stipje van een hoofdstad op de donkere kaart, in de kleur van de namen
@@ -833,6 +877,7 @@ const map = new maplibregl.Map({
   pitchWithRotate: false,
 });
 capitalDot(map);
+lineData(map);
 // Twee vingers: samen omhoog of omlaag schuiven kantelt, tegen elkaar in draaien roteert.
 // De gekozen kanteling blijft staan, ook als de kaart je weer volgt; navigeren en de
 // kaart zonder route hebben elk hun eigen kanteling.
@@ -8341,6 +8386,7 @@ async function ensureZmap(at) {
     const style = await currentStyle(true);
     zmap = new maplibregl.Map({ container: 'zmap', style, center: at, zoom: 14, attributionControl: false, ...SMALL_MAP });
     capitalDot(zmap);
+    lineData(zmap);
     zmap.on('style.load', () => {
       zmap.addSource('zones', { type: 'geojson', data: EMPTY_FC });
       zmap.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': '#1F6FE0', 'fill-opacity': ['case', ['get', 'hit'], 0.28, 0.05] } });

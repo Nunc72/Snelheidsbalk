@@ -13,3 +13,5 @@ Demo zonder GPS (rijdt zelf over de route): https://nunc72.github.io/Snelheidsba
 Geen build-stap: index.html, style.css en app.js worden direct geserveerd.
 
 Steden op de uitgezoomde kaart (`cities.json`) en de keuze van steden in `exonyms/`: [GeoNames](https://www.geonames.org) (CC BY 4.0).
+
+Internationale wegen en spoorlijnen op de uitgezoomde kaart (`lines.json`): [Natural Earth](https://www.naturalearthdata.com) (publiek domein).
