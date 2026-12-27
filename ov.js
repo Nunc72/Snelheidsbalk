@@ -49,7 +49,8 @@ async function ovFetch(url) {
     const res = await fetch(url, { signal: stop.signal });
     if (!res.ok) throw new Error('fout ' + res.status);
     const d = await res.json();
-    return [...(d.itineraries || []), ...(d.direct || [])].filter(x => !x.legs.some(l => l.cancelled)).map(ovTrip);
+    // Een loopstukje kan ook als vervallen gemarkeerd zijn; alleen de ritten zelf tellen
+    return [...(d.itineraries || []), ...(d.direct || [])].filter(x => !x.legs.some(l => l.cancelled && l.mode !== 'WALK')).map(ovTrip);
   } catch (e) {
     throw e.name === 'AbortError' ? new Error('te traag') : e instanceof TypeError ? new Error('geen verbinding') : e;
   } finally { clearTimeout(timer); }
@@ -67,7 +68,9 @@ function ovTrip(i) {
     const n = l.routeShortName || l.displayName || '', h = l.headsign || '';
     leg.name = !n || n.includes('->') || n.length > 14 ? l.agencyName || n : n;
     leg.head = /^[A-Z]{4}$/.test(h) ? '' : h;
-    leg.track = l.mode.includes('RAIL') && l.from.track || '';
+    const spoor = x => /RAIL|SUBURBAN/.test(l.mode) && x.track || '';
+    leg.track = spoor(l.from);
+    leg.trackTo = spoor(l.to);
     leg.route = l.routeId;
     // De kleur van de vervoerder; geeft die er geen (of bijna wit), dan het blauw van de app
     const c = /^[0-9a-f]{6}$/i.test(l.routeColor || '') ? l.routeColor : '';
@@ -112,11 +115,14 @@ async function ovStation(s) {
 }
 // Het perron van de trein of metro ligt bij dat station (dus niet: de tram om de hoek, of een ander station)
 const ovAtStation = (s, stop, ride) => /RAIL|SUBURBAN|SUBWAY|METRO/.test(ride.mode) && dist(ll(s), ll(stop)) < 350;
+// Alles voor de laatste trein vanaf je beginstation valt weg (ook een bus om het blok terug naar datzelfde station), en alles na
+// de eerste trein die op je eindstation aankomt
 function ovTrim(tr, a, b, aStation, bStation) {
-  const legs = [...tr.legs];
-  let near = false;
-  if (legs.length > 1 && legs[0].walk && !legs[1].walk && aStation && ovAtStation(a, legs[1].from, legs[1])) { legs.shift(); near = true; }
-  if (legs.length > 1 && legs.at(-1).walk && !legs.at(-2).walk && bStation && ovAtStation(b, legs.at(-2).to, legs.at(-2))) legs.pop();
+  let legs = tr.legs, near = false;
+  const from = aStation ? legs.reduce((n, l, i) => (!l.walk && ovAtStation(a, l.from, l) ? i : n), -1) : -1;
+  if (from > 0) { legs = legs.slice(from); near = true; }
+  const to = bStation ? legs.findIndex(l => !l.walk && ovAtStation(b, l.to, l)) : -1;
+  if (to >= 0) legs = legs.slice(0, to + 1);
   if (legs.length === tr.legs.length) return tr;
   if (near) legs[0] = { ...legs[0], near };
   return { a: legs[0].a, b: legs.at(-1).b, legs };
@@ -315,9 +321,11 @@ function ovSteps(tr) {
         return;
       }
     }
+    // Overstappen: ook op welk spoor je aankomt
+    const arrive = prev && !prev.walk && !via && prev.trackTo ? [ovEl('div', 'ovi', '', `Aankomst spoor ${prev.trackTo}`)] : [];
     if (l.walk) {
       const body = row('o-walk' + (start ? ' o-start' : ''), '#8E8E93', l.a, l.from.tz, name, l);
-      body.append(change ? ovEl('div', 'ovi', '', `Overstappen · ${fmtDuration(ovSecs(l.a, next.a))}`) : ovEl('div', 'ovi', iconHtml('ti-walk'), `${fmtDuration(ovSecs(l.a, l.b))} lopen`));
+      body.append(...(next ? arrive : []), change ? ovEl('div', 'ovi', '', `Overstappen · ${fmtDuration(ovSecs(l.a, next.a))}`) : ovEl('div', 'ovi', iconHtml('ti-walk'), `${fmtDuration(ovSecs(l.a, l.b))} lopen`));
       return;
     }
     // Na een overstap op hetzelfde station de naam niet herhalen
@@ -328,7 +336,7 @@ function ovSteps(tr) {
     line.append(ovBadge(l));
     if (l.head) { const h = ovEl('span', '', '', ' ' + l.head); h.dataset.nt = ''; line.append(h); }
     const n = l.stops.length + 1;
-    body.append(line, ovEl('div', 'ovi', '', [l.track && `Spoor ${l.track}`, `${n} ${n > 1 ? 'haltes' : 'halte'}`, fmtDuration(ovSecs(l.a, l.b))].filter(Boolean).join(' · ')));
+    body.append(...arrive, line, ovEl('div', 'ovi', '', [l.track && `Spoor ${l.track}`, `${n} ${n > 1 ? 'haltes' : 'halte'}`, fmtDuration(ovSecs(l.a, l.b))].filter(Boolean).join(' · ')));
   });
   row('o-end', 'transparent', tr.b, last.to.tz, short(list.at(-1)), last);
   return rows;
