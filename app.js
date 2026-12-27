@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '537';
+const VERSION = '538';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -454,11 +454,17 @@ function farLines(style, dark) {
   const line = (id, extra, paint) => ({ id, type: 'line', ...extra, layout: { 'line-join': 'round' }, paint });
   const kind = (t, z) => ['all', ['==', ['get', 't'], t], ['==', ['get', 'z'], z]];
   // Dun lijntje, en eroverheen een brede lijn met heel korte streepjes: de bielzen
-  const track = (id, extra) => [line(id, extra, { 'line-color': rail, 'line-width': width(3, 0.5, 8, 1, 13, 1.4) }),
-    line(id + '_ties', extra, { 'line-color': rail, 'line-width': width(3, 2, 5, 2.5, 8, 4, 13, 6), 'line-dasharray': ['step', ['zoom'], ['literal', [0.3, 3]], 8, ['literal', [0.25, 2.5]]] })];
-  const far = [3, 4, 5, 6, 7].flatMap(z => track('rail_' + z, { source: 'lines', filter: kind('rail', z), minzoom: z, maxzoom: LINES_TO }));
+  // Uitgezoomd steviger, anders lijkt het op de stippellijn van een provincie
+  const railFar = ['interpolate', ['linear'], ['zoom'], 5, dark ? '#7F848F' : '#7C7C82', 8, rail];
+  const track = (id, extra) => [line(id, extra, { 'line-color': railFar, 'line-width': width(2, 0.7, 4, 0.9, 8, 1, 13, 1.4) }),
+    line(id + '_ties', extra, { 'line-color': railFar, 'line-width': width(2, 2.4, 4, 3, 8, 4, 13, 6), 'line-dasharray': ['step', ['zoom'], ['literal', [0.3, 2.2]], 6, ['literal', [0.3, 3]], 8, ['literal', [0.25, 2.5]]] })];
+  // De belangrijkste lijnen al vanaf de hele wereld, de rest vanaf hun eigen zoom
+  const far = [3, 4, 5, 6, 7].flatMap(z => track('rail_' + z, { source: 'lines', filter: kind('rail', z), minzoom: z === 3 ? 1.5 : z === 4 ? 3.3 : z, maxzoom: LINES_TO }));
   const near = track('rail_near', { source: tiles.source, 'source-layer': 'transportation', filter: ['all', ['==', ['get', 'class'], 'rail'], ['!', ['has', 'service']]], minzoom: LINES_TO, maxzoom: 13 });
-  const main = [3, 5].map(z => line('road_' + z, { source: 'lines', filter: kind('road', z), minzoom: z === 3 ? 2.5 : 4.5, maxzoom: 6 }, { 'line-color': road, 'line-width': z === 3 ? width(2.5, 0.6, 4, 1.2, 6, 2.2) : width(4.5, 0.6, 6, 1.4) }));
+  // Wit met een randje, net als de snelwegen van dichtbij (donker: een lichte lijn met een donker randje). Eerst alle randjes en
+  // dan pas de binnenkanten, zodat kruisingen open zijn. Bij zoom 6 even breed als de snelwegen uit de tegels, die het daar overnemen
+  const main = [['casing', dark ? '#2A2D33' : near7, { 3: [2, 1.6, 4, 2.4, 6, 3], 5: [4.5, 1.8, 6, 2.6] }], ['inner', dark ? road : '#fff', { 3: [2, 0.7, 4, 1.1, 6, 1.4], 5: [4.5, 0.8, 6, 1.2] }]]
+    .flatMap(([part, color, wide]) => [5, 3].map(z => line(`road_${z}_${part}`, { source: 'lines', filter: kind('road', z), minzoom: z === 3 ? 2 : 4.5, maxzoom: 6 }, { 'line-color': color, 'line-width': width(...wide[z]) })));
   // Spoor onder de wegen, de internationale wegen er bovenop
   style.layers.splice(style.layers.findIndex(l => /^highway_|^tunnel_/.test(l.id)), 0, ...far, ...near);
   style.layers.splice(style.layers.findIndex(l => l['source-layer'] === 'boundary'), 0, ...main);
