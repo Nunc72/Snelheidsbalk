@@ -100,13 +100,36 @@ function ovPick(list) {
   return uniq.map(x => ({ x, r: rank(x) })).sort((p, q) => p.r - q.r || (p.x.b < q.x.b ? -1 : p.x.b > q.x.b ? 1 : 0))
     .slice(0, OV_MAX).map(o => o.x).sort((p, q) => (p.a < q.a ? -1 : p.a > q.a ? 1 : p.b < q.b ? -1 : 1));
 }
+// ---------- Begint of eindigt de reis bij een station, dan geen loopstukje door dat station ----------
+const ovWords = n => n.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}]+/u).filter(w => w.length > 3 && !['station', 'gare'].includes(w));
+// Is deze plek zelf een station? Een adres of je eigen positie ernaast niet: daar loop je echt
+async function ovStation(s) {
+  const name = s.here ? '' : withoutPostcode(s.name || '').split(',')[0];
+  if (!name || /\d/.test(name)) return false;
+  if (/\b(station|terminal|gare|bahnhof|hauptbahnhof|hbf|stazione|estaci[oó]n|esta[cç][aã]o)\b/i.test(name)) return true;
+  const words = ovWords(name);
+  return (await loadStations()).some(x => dist([x[2], x[1]], ll(s)) < 300 && ovWords(x[0]).some(w => words.includes(w)));
+}
+// Het perron van de trein of metro ligt bij dat station (dus niet: de tram om de hoek, of een ander station)
+const ovAtStation = (s, stop, ride) => /RAIL|SUBURBAN|SUBWAY|METRO/.test(ride.mode) && dist(ll(s), ll(stop)) < 350;
+function ovTrim(tr, a, b, aStation, bStation) {
+  const legs = [...tr.legs];
+  let near = false;
+  if (legs.length > 1 && legs[0].walk && !legs[1].walk && aStation && ovAtStation(a, legs[1].from, legs[1])) { legs.shift(); near = true; }
+  if (legs.length > 1 && legs.at(-1).walk && !legs.at(-2).walk && bStation && ovAtStation(b, legs.at(-2).to, legs.at(-2))) legs.pop();
+  if (legs.length === tr.legs.length) return tr;
+  if (near) legs[0] = { ...legs[0], near };
+  return { a: legs[0].a, b: legs.at(-1).b, legs };
+}
 const ovBest = list => list.reduce((s, x) => (!s || x.b < s.b || (x.b === s.b && x.a > s.a) ? x : s), null);
 // Door de tussenstops heen: per reis verder vanaf de aankomst, plus hoelang je daar blijft
-async function ovSearch(pts, stays) {
-  let trips = ovPick(await ovPlan(pts[0], pts[1], ovWhen()));
+async function ovSearch(pts, stays, places) {
+  const station = await Promise.all(places.map(ovStation));
+  const plan = async (k, when) => (await ovPlan(pts[k], pts[k + 1], when)).map(tr => ovTrim(tr, pts[k], pts[k + 1], station[k], station[k + 1]));
+  let trips = ovPick(await plan(0, ovWhen()));
   for (let k = 1; k < pts.length - 1; k++) {
     const found = await Promise.all(trips.map(async tr => {
-      const next = ovBest(await ovPlan(pts[k], pts[k + 1], new Date(+new Date(tr.b) + stays[k] * 6e4)));
+      const next = ovBest(await plan(k, new Date(+new Date(tr.b) + stays[k] * 6e4)));
       return next && { a: tr.a, b: next.b, legs: [...tr.legs, ...next.legs.map((l, i) => (i ? l : { ...l, via: k, arr: tr.b }))] };
     }));
     trips = ovPick(found.filter(Boolean));
@@ -123,7 +146,7 @@ async function ovLoad(seq, pts, { fitted = false, note, undo = null } = {}) {
   const show = msg => { ov.busy = false; $('psum').textContent = msg; ovRender(); };
   try {
     if (!navigator.onLine) throw new Error('geen verbinding');
-    const trips = await ovSearch(pts, stays);
+    const trips = await ovSearch(pts, stays, filled());
     if (seq !== previewSeq) return;
     ov.trips = trips;
     ov.sel = Math.max(0, trips.indexOf(ovBest(trips)));
@@ -235,6 +258,7 @@ function ovCards() {
     go.setAttribute('aria-label', 'Navigatie starten');
     back.addEventListener('click', () => { ov.steps = false; ovRender(); ovFit(); });
     go.addEventListener('click', () => ovGo(go));
+    go.disabled = !ovWalk(tr);
     btns.append(back, go);
     c.append(ovHead(tr), rows, btns);
     box.append(c);
@@ -293,7 +317,7 @@ function ovSteps(tr) {
     // Na een overstap op hetzelfde station de naam niet herhalen
     const same = prev && prev.walk && prev.via == null && i > 1 && prev.from.name === prev.to.name;
     const late = l.live ? Math.round(ovSecs(l.sa, l.a) / 60) : 0;
-    const body = row(start ? 'o-start' : '', l.color, l.a, l.from.tz, same ? '' : via ? l.from.name : name, l, Math.max(0, late));
+    const body = row(start ? 'o-start' : '', l.color, l.a, l.from.tz, same || (via && l.near) ? '' : via ? l.from.name : name, l, Math.max(0, late));
     const line = ovEl('div', 'ovi');
     line.append(ovBadge(l));
     if (l.head) { const h = ovEl('span', '', '', ' ' + l.head); h.dataset.nt = ''; line.append(h); }
