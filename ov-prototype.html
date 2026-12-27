@@ -16,13 +16,12 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 #tabs { position: absolute; top: calc(env(safe-area-inset-top) + 10px); left: 0; right: 0; display: flex; gap: 6px; padding: 0 10px 6px; overflow-x: auto; scrollbar-width: none; z-index: 2; }
 #tabs button { flex: none; padding: 7px 11px; border-radius: 16px; background: var(--card); font-size: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 #tabs button[aria-pressed="true"] { background: var(--blue); color: #fff; }
-#card { position: absolute; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 10px); max-width: 420px; margin: 0 auto; padding: 12px; border-radius: 18px; background: var(--card); box-shadow: 0 2px 12px rgba(0,0,0,.25); z-index: 2; }
+#card { position: absolute; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 10px); max-width: 420px; margin: 0 auto; padding: 20px 12px 12px; border-radius: 18px; touch-action: none; background: var(--card); box-shadow: 0 2px 12px rgba(0,0,0,.25); z-index: 2; }
 #card { transition: transform .3s ease; }
 #card > * { transition: opacity .2s; }
-#card::before { content: ''; position: absolute; left: 50%; top: 9px; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: #8E8E93; opacity: 0; transition: opacity .2s; }
+#card::before { content: ''; position: absolute; left: 50%; top: 9px; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: #8E8E93; }
 #card.peek { transform: translateY(calc(100% + 10px + env(safe-area-inset-bottom) - 24px)); cursor: pointer; }
 #card.peek > * { opacity: 0; pointer-events: none; }
-#card.peek::before { opacity: 1; }
 .trips { display: flex; flex-direction: column; gap: 6px; }
 .trip { display: block; width: 100%; padding: 7px 10px; border-radius: 10px; background: var(--soft); }
 .trip.on { box-shadow: inset 0 0 0 2px var(--blue); }
@@ -32,7 +31,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .go { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 8px; padding: 10px; border-radius: 10px; background: #008000; color: #fff; font-size: 16px; font-weight: 600; }
 .head { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; margin-bottom: 8px; white-space: nowrap; } .head b { margin-left: auto; }
 .back { width: 36px; height: 36px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; font-size: 20px; }
-.steps { max-height: 38vh; overflow-y: auto; }
+.steps { touch-action: pan-y; max-height: 38vh; overflow-y: auto; }
 .st { display: grid; grid-template-columns: 42px 14px 1fr; gap: 8px; width: 100%; font-size: 15px; }
 .st .h { text-align: right; font-size: 14px; line-height: 20px; color: var(--ink2); }
 .st .r { position: relative; } .st .r::before { content: ''; position: absolute; left: 5px; top: 10px; bottom: -10px; border-left: 4px solid var(--c); }
@@ -148,7 +147,25 @@ function card() {
 // Tik op de kaart: het kaartje zakt weg, net als de planner in de app. Nog een tik, of een tik op het randje: weer omhoog
 function setPeek(on) { peek = on; $('#card').classList.toggle('peek', on); }
 map.on('click', () => setPeek(!peek));
+// Op een telefoon zelf de tik herkennen, zodat een vinger die iets beweegt ook telt
+let press = null;
+$('#map').addEventListener('touchstart', e => { const t = e.touches[0]; press = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { capture: true, passive: true });
+$('#map').addEventListener('touchend', e => {
+  const t = e.changedTouches[0], p = press; press = null;
+  if (!p || Date.now() - p.at > 500 || Math.hypot(t.clientX - p.x, t.clientY - p.y) > 12) return;
+  e.preventDefault(); setPeek(!peek); // preventDefault: dan volgt er geen tweede tik (click)
+}, { capture: true, passive: false });
+// Omlaag vegen gooit het kaartje weg, omhoog vegen haalt het terug
+let swipe = null, swiped = 0;
+$('#card').addEventListener('pointerdown', e => { swipe = e.target.closest('.steps') ? null : e.clientY; });
+document.addEventListener('pointerup', e => {
+  if (swipe === null) return;
+  const dy = e.clientY - swipe; swipe = null;
+  if (Math.abs(dy) > 25) { swiped = Date.now(); setPeek(dy > 0); }
+});
+document.addEventListener('pointercancel', () => { swipe = null; });
 document.addEventListener('click', e => {
+  if (Date.now() - swiped < 400) return; // de klik die nog bij het vegen hoort
   if (peek && e.target.closest('#card')) return setPeek(false);
   const b = e.target.closest('button'); if (!b) return;
   const v = b.dataset;
