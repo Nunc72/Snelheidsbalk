@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '550';
+const VERSION = '551';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11512,14 +11512,15 @@ function setInstrTitle(text) {
   if (el.dataset.key === key && el.firstChild) return;
   const t = document.createElement('span'), first = text.split(/, | \/ /)[0];
   el.replaceChildren(t);
-  for (const [txt, cls] of [[text, ''], [text, 'tight'], [first, ''], [first, 'tight'], [first, 'small'], [first, 'small wrap']]) {
+  for (const [txt, cls] of [[text, ''], [text, 'tight'], [first, ''], [first, 'tight'], [first, 'small'], [first, 'mini'], [first, 'small wrap']]) {
     el.className = 'instr-title ' + cls;
     t.textContent = txt;
     if (t.scrollWidth <= el.clientWidth) break;
   }
   el.dataset.key = key;
 }
-// Daaronder, kleiner: de afstand (met 'Meer tekst' de zin), en rechts het afritnummer, de afslag van de rotonde en de wegnummers
+// Onder het icoon de afstand. Onder de titel, links uitgelijnd: de zin van 'Meer tekst', het afritnummer, de afslag van de
+// rotonde en de wegnummers (Rik, 28 dec). De afstand eerst zetten: die bepaalt hoe breed de titel mag zijn
 function setInstrSub(text, badges = []) {
   const t = document.createElement('span');
   t.className = 't';
@@ -12424,7 +12425,7 @@ function vtestAdd() {
     audio: voice.ac ? voice.ac.state : 'geen',
     ...(!voice.on && { spraak: 'uit' }),
     // Auto: wat er op het scherm stond, en of de rijstroken te zien waren
-    ...(n && n.mode === 'auto' && { scherm: [$('instr-title').textContent, $('instr-sub').textContent, $('lanes').hidden ? 0 : $('lanes').children.length] }),
+    ...(n && n.mode === 'auto' && { scherm: [$('instr-title').textContent, $('instr-dist').textContent + ' ' + $('instr-sub').textContent, $('lanes').hidden ? 0 : $('lanes').children.length] }),
     // Waar je tikte ten opzichte van de knop, en of de pagina verschoven staat (23 dec: "je moet er net naast klikken")
     tik: { af: vtest.taps, view: [...vvOff(), innerHeight, Math.round(window.visualViewport ? visualViewport.height : 0)] },
     ...(vtest.woke && { woke: vtest.woke.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), ok: x.ok })) }),
@@ -12746,7 +12747,8 @@ function updateNav(p) {
     $('injam').hidden = true;
     setInstrIcon('ti-flag');
     setLanes();
-    setInstrTitle('Je bent er');
+    $('instr-dist').textContent = '';
+    setInstrTitle(t('Je bent er'));
     setInstrSub(state.dest ? state.dest.name : '');
     if (!n.arrivedAt) {
       n.arrivedAt = Date.now();
@@ -12790,19 +12792,19 @@ function updateNav(p) {
   dimTick(n.mode !== 'auto' && d < (n.mode === 'bicycle' ? Math.max(100, (state.fix && state.fix.speed || 0) * 22) : 30));
   const badges = typeof sub === 'object' ? [sub.exit, ...sub.refs].filter(Boolean) : [];
   if (simpleNav && next.type === 26 && next.roundabout_exit_count) badges.unshift({ cls: 'rbt', text: String(next.roundabout_exit_count) });
-  setInstrTitle((typeof sub === 'object' ? sub.text : sub) || what);
+  const near = d < (!simpleNav && isDest && n.mode === 'pedestrian' ? 10 : 30);
+  $('instr-dist').textContent = near ? 'Nu' : fmtDist(d);
   const stay = n.mode === 'auto' && !NAVDEMO && d > STAY_FROM ? stayInfo(n) : null;
   if (stay) {
     if (voiceGo(n, p)) voiceStay(n, next, stay.cur);
     setInstrIcon('ti-arrow-up');
     setInstrTitle(stay.text);
-    setInstrSub(simpleNav || !stay.refs.length ? fmtDist(d) : `Blijf ${fmtDist(d)} op`, stay.refs);
+    setInstrSub(simpleNav || !stay.refs.length ? '' : 'Blijf op', stay.refs);
     setLanes(n, next, d);
     return;
   }
-  const near = d < (!simpleNav && isDest && n.mode === 'pedestrian' ? 10 : 30);
-  setInstrSub(simpleNav ? (near ? 'Nu' : fmtDist(d))
-    : near ? (isDest ? what + ' bereikt' : 'Nu ' + verb) : isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`, badges);
+  setInstrTitle((typeof sub === 'object' ? sub.text : sub) || what);
+  setInstrSub(simpleNav ? '' : isDest ? (near ? what + ' bereikt' : what) : verb, badges);
   setLanes(n, next, d);
 }
 

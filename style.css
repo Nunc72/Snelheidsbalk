@@ -122,11 +122,10 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 }
 .instr .ti { font-size: 42px; flex: none; }
 .instr-title { font-size: 21px; font-weight: 600; line-height: 1.25; }
-.instr-sub { font-size: 15px; margin-top: 4px; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.instr-sub { font-size: 15px; display: flex; align-items: center; gap: 5px; min-width: 0; }
 .instr-sub .ref { font-size: 14px; }
 .instr-sub .t { opacity: .7; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .instr-sub .t:empty { display: none; }
-.instr-text { min-width: 0; }
 
 .bottom {
   bottom: calc(env(safe-area-inset-bottom) + 12px);
@@ -181,7 +180,7 @@ body.legback #bottom-next { transform: translateX(calc(200% + 12px)); }
 .noanim { transition: none !important; }
 .destlbl.legs { display: flex; justify-content: center; }
 .destlbl .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.destlbl .leg { flex: none; white-space: pre; color: #b0b0b0; }
+.destlbl .leg { flex: none; white-space: pre; font-weight: 700; color: #1c1c1e; }
 
 /* Zoekscherm */
 .icon-btn { width: 40px; height: 40px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
@@ -914,7 +913,7 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .actcard .pgo { color: #8e8e93; }
   #results .sect .go { color: #4C9BFF; }
   .msmap { background: #23262B; }
-  .destlbl .leg { color: #636366; }
+  .destlbl .leg { color: #f2f2f7; }
   .edit { background: #2c2c2e; color: #f2f2f7; }
   .meta, .lbl { color: #8e8e93; }
   .recenter { background: #2c2c2e; color: #5EA0FF; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
@@ -1323,17 +1322,22 @@ body.driving .wx { opacity: 0; pointer-events: none; }
 .ref.x { background: #1D4F9C; color: #fff; display: inline-flex; align-items: center; gap: 2px; }
 .ref.x .ti { font-size: 1.15em; margin: -2px 0; }
 .instr .ref .ti { font-size: 1.15em; }
-/* Groot: waar je heen gaat. Daaronder de afstand, met de bordjes rechts */
-.instr-text { flex: 1; }
+/* Links het icoon met de afstand eronder; rechts groot waar je heen gaat, met daaronder de zin (Meer tekst) en de bordjes */
+.instr { display: grid; grid-template-columns: minmax(48px, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: center; justify-items: start; }
+.instr-title, .instr-sub { width: 100%; }
+/* Het icoon heeft lege randen: zo staat het recht boven de afstand */
+.instr > .ti { margin-left: -4px; }
+.instr-dist { align-self: start; font-size: 16px; font-weight: 600; line-height: 23px; white-space: nowrap; }
 .instr-title { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
 .instr-title > span { display: block; white-space: nowrap; }
 .instr-title.tight { font-size: 23px; }
 .instr-title.small { font-size: 19px; }
+.instr-title.mini { font-size: 17px; }
 .instr-title.wrap > span { white-space: normal; overflow-wrap: anywhere; }
-.instr-sub { font-size: 19px; font-weight: 600; flex-wrap: wrap; }
-.instr-sub .t { opacity: .85; margin-right: auto; }
+.instr-sub { font-size: 16px; font-weight: 600; flex-wrap: wrap; }
+.instr-sub .t { opacity: .85; }
+.instr-sub .t::first-letter { text-transform: uppercase; }
 /* Meer tekst: de hele zin, nooit afgekapt */
-.instr:not(.simple) .instr-sub { font-size: 15px; }
 .instr:not(.simple) .instr-sub .t { white-space: normal; }
 .instr-sub .rbt { width: 27px; height: 27px; border-width: 3px; font-size: 14px; }
 .rbt { flex: none; width: 40px; height: 40px; box-sizing: border-box; border: 4px solid currentColor; border-radius: 50%;
@@ -1341,8 +1345,7 @@ body.driving .wx { opacity: 0; pointer-events: none; }
 #instr-icon.rbtic { width: 42px; height: 42px; flex: none; display: flex; }
 #instr-icon.rbtic svg { width: 100%; height: 100%; }
 /* Rijstroken om voor te sorteren: een rij pijlen onder in de kaart, met een streep tussen de stroken */
-.instr { flex-wrap: wrap; row-gap: 10px; }
-.lanes { flex: 0 0 100%; display: flex; justify-content: center; }
+.lanes { grid-column: 1 / -1; width: 100%; margin-top: 6px; display: flex; justify-content: center; }
 .lanes[hidden] { display: none; }
 .lanes svg { flex: 0 1 44px; min-width: 0; height: 32px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .lanes svg + svg { border-left: 1px dashed rgba(255,255,255,.3); }
