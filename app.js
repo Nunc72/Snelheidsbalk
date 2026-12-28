@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '546';
+const VERSION = '547';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -12096,7 +12096,7 @@ $('voicemute').addEventListener('click', () => {
   if (voice.muted) voiceStop(); else voiceWake();
   syncMute(true);
 });
-// Een tik op de kaart tijdens het navigeren: 5 seconden het spraakknopje en het menu, ook terwijl je rijdt
+// Een tik op de kaart tijdens het navigeren: 5 seconden het spraakknopje, het menu en de duim van Route testen, ook terwijl je rijdt
 let ctlTimer = 0;
 map.on('click', () => {
   if (!state.nav) return;
@@ -12269,7 +12269,7 @@ function vtestTick(n, p) {
 vtest.taps = [];
 document.addEventListener('pointerdown', e => {
   const b = $('voicebad');
-  if (!b || b.hidden) return;
+  if (!b || !b.offsetHeight) return;
   const q = b.getBoundingClientRect(), x = Math.round(e.clientX - q.left - q.width / 2), y = Math.round(e.clientY - q.top - q.height / 2);
   if (Math.abs(x) > 90 || Math.abs(y) > 90) return;
   vtest.taps = [...vtest.taps.slice(-4), [x, y, b.contains(e.target) ? 1 : 0]];

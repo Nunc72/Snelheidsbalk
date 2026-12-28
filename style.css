@@ -451,6 +451,8 @@ body.routetest .playbig { display: flex; }
 .voicebad.mic { background: #E5484D; color: #fff; }
 body.voicetest .recenter.voicemute { margin-bottom: 64px; }
 body.planning .voicebad { display: none; }
+/* Onderweg pas na een tik op de kaart (5 seconden, zie showctl); tijdens het inspreken blijft hij staan */
+body.livenav:not(.showctl) .voicebad:not(.mic):not(.done) { display: none; }
 .recenter { transition: bottom .3s ease; }
 
 /* Rechtsboven op de kaart: kaartsoort en kompas, zonder achtergrond (zelfde plek als bij zoeken op kaart) */
