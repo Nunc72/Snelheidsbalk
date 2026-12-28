@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '549';
+const VERSION = '550';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11399,6 +11399,67 @@ function streetOf(m) {
   }
   return '';
 }
+// Auto, nog ver van de volgende actie (Rik, 28 dec: 80 km lang alleen "rechts, Esso"): een pijl rechtdoor, de richting van de borden
+// en de weg waar je op blijft. De richting is die van het laatste bord dat de kaart kent; plaatsen die je al voorbij bent vallen weg.
+// Geen naam: het wegnummer, anders de straat
+const STAY_FROM = 5000, STAY_TYPES = new Set([7, 8, 17, 22, 23, 24, 25, 37, 38]);
+const towardAll = m => {
+  const l = ((m.sign && m.sign.exit_toward_elements) || []).map(e => e.text);
+  const s = !l.length && m.sign && (m.instruction || '').match(TOWARD);
+  return s ? s[1].split('/').map(x => x.trim()).filter(x => x && !refOf(x)) : l;
+};
+const stayPlaces = new Map();
+const stayKey = name => name.replace(/[-\s](centre|centrum|zentrum|centro|center)$/i, '');
+// Ben je deze plaats al voorbij? Pas vragen als het bord een eind terug is; weten we het niet, dan blijft hij staan
+function stayPassed(n, name) {
+  const key = stayKey(name);
+  if (!stayPlaces.has(key)) {
+    stayPlaces.set(key, null);
+    const f = state.fix;
+    if (f && navigator.onLine) fetch(`${PHOTON}?q=${encodeURIComponent(key)}&lat=${f.lat.toFixed(1)}&lon=${f.lon.toFixed(1)}&limit=1&osm_tag=place:city&osm_tag=place:town&osm_tag=place:village`)
+      .then(x => x.json()).then(j => { const p = j.features && j.features[0]; if (p) stayPlaces.set(key, p.geometry.coordinates); }).catch(() => stayPlaces.delete(key));
+  }
+  const p = stayPlaces.get(key);
+  if (!p) return false;
+  n.stayAt = n.stayAt || {};
+  if (n.stayAt[key] == null) {
+    let best = Infinity;
+    n.shape.forEach((c, i) => { const d = dist(c, p); if (d < best) { best = d; n.stayAt[key] = n.cum[i]; } });
+  }
+  return n.stayAt[key] < n.along - 2000;
+}
+function stayInfo(n) {
+  const list = n.maneuvers, now = list.findLastIndex(m => n.cum[m.begin_shape_index] <= n.along + 1), cur = list[now];
+  if (!cur) return null;
+  const names = cur.street_names || cur.begin_street_names || [], refs = roadParts(names);
+  let places = [];
+  for (let k = now; k >= 0; k--) {
+    const l = towardAll(list[k]);
+    if (l.length) { const far = n.along - n.cum[list[k].begin_shape_index] > 10000; places = l.filter(x => !far || !stayPassed(n, x)); break; }
+    // Verder terug alleen zolang je de weg bleef volgen
+    if (!STAY_TYPES.has(list[k].type)) break;
+  }
+  // Nog geen naam: het eerstvolgende bord, als je daar ook de weg blijft volgen
+  const next = list.slice(now + 1).find(m => !SKIP_TYPES.has(m.type));
+  if (!places.length && next && STAY_TYPES.has(next.type)) places = towardAll(next);
+  // Voorop de naam die het vaakst op de borden van je route staat: naar Lyon niet eerst "Clermont-Ferrand"
+  if (places.length > 1) {
+    if (!n.signs) { n.signs = {}; for (const m of list) for (const x of new Set(towardAll(m).map(stayKey))) n.signs[x] = (n.signs[x] || 0) + 1; }
+    const often = x => n.signs[stayKey(x)] || 0;
+    places = [...places].sort((a, b) => often(b) - often(a));
+  }
+  const text = places.slice(0, 2).join(', ') || (refs[0] && refs[0].text) || streetOf(cur);
+  return text ? { text, refs, cur } : null;
+}
+// Eén keer "houd rechtdoor aan", als de vorige actie achter je ligt en er niets anders klinkt
+function voiceStay(n, next, cur) {
+  if (!voice.on || !voice.bufs || n.stayFor === next || state.lost) return;
+  if (n.along - n.cum[cur.begin_shape_index] < Math.max(150, navV() * 6)) return;
+  if (voice.ac && voice.playing.length && voice.endAt > voice.ac.currentTime) return;
+  n.stayFor = next;
+  // Vlak na de start of na herberekenen is er niets geweest om op te volgen
+  if (cur.type > 3) voicePlay(['rechtdoor-aanhouden']);
+}
 function maneuverSub(m) {
   const list = (state.nav && state.nav.maneuvers) || [], i = list.indexOf(m);
   // Een rotonde: de weg waar je hem op verlaat, niet de naam van het plein
@@ -11504,7 +11565,7 @@ function laneSvg(l) {
 // Bij een splitsing met stroken zonder pijl of met een invoegpijl kiest de routedienst geen goede strook (A2 bij Maarssen, A4 bij
 // Den Haag). Staan alle stroken met een pijl naar rechts samen aan de rechterkant, dan is het toch zeker: die zijn voor rechts
 // aanhouden en de afrit, de rest voor links aanhouden. Nagemeten op 30 routes: waar de dienst het wel wist, 147 van de 147 gelijk.
-// Het aantal stroken voor en na de splitsing is niet goed genoeg (5 van de 96 fout), dus zonder pijlen op de kaart geen rij
+// Zonder pijlen op de kaart: zie laneFill
 const LANE_RIGHT = 32 | 64 | 128;
 function lanesGood(m) {
   const all = m.lanes;
@@ -11520,7 +11581,57 @@ function lanesGood(m) {
     return { ...l, directions, ...((i >= k) === (m.type !== 24) && { active: directions || 1 }) };
   });
 }
+// Geen pijlen op de kaart (in Frankrijk de helft van de afslagen op de snelweg): dan uit het aantal stroken van de weg ervoor (N),
+// je eigen tak (M) en de andere tak (K). Samen precies N: dan is de verdeling zeker. Samen meer: een strook gaat beide kanten op of
+// komt er pas bij; dan alleen de stroken wit die niet naar de andere tak gaan. Bij een afrit is de rechterstrook altijd goed. Anders
+// geen rij. Nagemeten op 44 routes: van de 192 die bekend zijn geen enkele fout (28 dec). Alleen op snelwegen en autowegen, en pas
+// kort voor je er bent: hooguit twee kleine vragen per splitsing
+const LANES_ASK = 8000;
+function laneCount(N, M, K, type) {
+  const exit = type === 18 || type === 20;
+  if (!(N >= 2) || !(M >= 1)) return 0;
+  if (K >= 1 && M + K === N) return M;
+  if (K >= 1 && M + K > N && N - K >= 1) return N - K;
+  return exit ? 1 : 0;
+}
+async function laneFill(n, m) {
+  const ask = (path, body) => fetch(`${VALHALLA}/${path}`, { method: 'POST', signal: AbortSignal.timeout && AbortSignal.timeout(12000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(x => { if (!x.ok) throw new Error(x.status); return x.json(); });
+  const at = m.begin_shape_index, c = n.cum;
+  let a = at, b = at;
+  while (a > 0 && c[at] - c[a] < 500) a--;
+  while (b < n.shape.length - 1 && c[b] - c[at] < 500) b++;
+  const { edges } = await ask('trace_attributes', { encoded_polyline: encodePolyline6(n.shape.slice(a, b + 1)), shape_match: 'walk_or_snap', costing: 'auto',
+    filters: { attributes: ['edge.lane_count', 'edge.way_id', 'edge.begin_shape_index', 'edge.road_class', 'node.intersecting_edge.begin_heading', 'node.intersecting_edge.driveability'], action: 'include' } });
+  // De dienst telt soms een punt verder door afronden
+  const i = [0, 1, -1].map(o => edges.findIndex(e => e.begin_shape_index === at - a + o)).find(x => x > 0) || 0, before = edges[i - 1];
+  if (i < 1 || !['motorway', 'trunk'].includes(before.road_class)) return;
+  const N = before.lane_count, M = edges[i].lane_count;
+  const off = ((before.end_node && before.end_node.intersecting_edges) || []).filter(x => ['forward', 'both'].includes(x.driveability));
+  let K = 0;
+  if (off.length === 1) {
+    // Een punt 30 m op de andere tak
+    const [lon, lat] = n.shape[at], h = rad(off[0].begin_heading);
+    const [hit] = await ask('locate', { locations: [{ lat: lat + Math.cos(h) * 30 / 110540, lon: lon + Math.sin(h) * 30 / (111320 * Math.cos(rad(lat))), radius: 15 }], costing: 'auto', verbose: true });
+    const own = new Set(edges.map(e => e.way_id));
+    const other = ((hit && hit.edges) || []).filter(e => !own.has(e.edge_info.way_id)).sort((x, y) => x.distance - y.distance)[0];
+    K = other ? other.edge.lane_count : 0;
+  }
+  const good = laneCount(N, M, K, m.type), left = m.type === 24;
+  if (!good) return;
+  // Van je eigen kant af geteld: eerst de goede stroken, dan die waar het niet zeker is (een streep), dan de andere kant op
+  const rest = K && M + K > N ? Math.max(good, Math.min(N, M)) : good;
+  const lanes = Array.from({ length: N }, (_, k) => {
+    const mine = left ? 2 : 32, theirs = left ? 32 : 2;
+    return k < good ? { directions: mine, active: mine } : { directions: k < rest ? 1 : theirs };
+  });
+  m.lanes = left ? lanes : lanes.reverse();
+}
 function setLanes(n, m, d) {
+  if (n && n.mode === 'auto' && m && !(m.laneAsk > Date.now()) && d < LANES_ASK && [18, 20, 23, 24].includes(m.type) && !(lanesGood(m) || []).some(l => l.active || l.valid) && navigator.onLine) {
+    m.laneAsk = Infinity;
+    // Storing of geen bereik: na 15 seconden nog eens, hooguit drie keer
+    laneFill(n, m).catch(() => { m.laneTry = (m.laneTry || 0) + 1; if (m.laneTry < 3) m.laneAsk = Date.now() + 15000; });
+  }
   let lanes = n && n.mode === 'auto' && m && lanesGood(m);
   if (lanes) {
     const prev = n.maneuvers[n.maneuvers.indexOf(m) - 1];
@@ -12680,6 +12791,15 @@ function updateNav(p) {
   const badges = typeof sub === 'object' ? [sub.exit, ...sub.refs].filter(Boolean) : [];
   if (simpleNav && next.type === 26 && next.roundabout_exit_count) badges.unshift({ cls: 'rbt', text: String(next.roundabout_exit_count) });
   setInstrTitle((typeof sub === 'object' ? sub.text : sub) || what);
+  const stay = n.mode === 'auto' && !NAVDEMO && d > STAY_FROM ? stayInfo(n) : null;
+  if (stay) {
+    if (voiceGo(n, p)) voiceStay(n, next, stay.cur);
+    setInstrIcon('ti-arrow-up');
+    setInstrTitle(stay.text);
+    setInstrSub(simpleNav || !stay.refs.length ? fmtDist(d) : `Blijf ${fmtDist(d)} op`, stay.refs);
+    setLanes(n, next, d);
+    return;
+  }
   const near = d < (!simpleNav && isDest && n.mode === 'pedestrian' ? 10 : 30);
   setInstrSub(simpleNav ? (near ? 'Nu' : fmtDist(d))
     : near ? (isDest ? what + ' bereikt' : 'Nu ' + verb) : isDest ? `${what} over ${fmtDist(d)}` : `Over ${fmtDist(d)} ${verb}`, badges);
