@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '548';
+const VERSION = '549';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5646,9 +5646,19 @@ function rememberStart(list, nav) {
 function confirmPreview() {
   if (!previewNav) return;
   const list = filled();
-  const nav = previewNav;
+  let nav = previewNav;
   previewNav = null;
   const fromHere = list[0].here;
+  // Een ander vertrekpunt, maar je bent al onderweg (Rik, 28 dec: ook dan gewoon live). Niet op de gekozen route maar wel op
+  // een andere die in beeld staat: dan die
+  let join = fromHere ? null : onRouteAt(nav);
+  if (!fromHere && join == null && !nav.trail) {
+    const other = ((previewData && previewData.routes) || []).find(x => onRouteAt(x) != null);
+    if (other) { nav = other; join = onRouteAt(nav); }
+  }
+  // Vlak naast de route (parkeerplaats, parallelweg): ook live, meteen met een nieuwe route vanaf waar je bent
+  const beside = !fromHere && join == null && !nav.trail;
+  if (beside) join = onRouteAt(nav, JOIN_NEAR);
   state.zones = list.flatMap(st => { const r = resolveStop(st), z = r && ZONES.get(zoneKey(r)); return z ? z.shape : []; });
   // Afspelen (simPlay) heeft dit al gedaan, met je echte positie
   if (!sim.on) rememberStart(list, nav);
@@ -5656,7 +5666,6 @@ function confirmPreview() {
   closeSearch();
   // Eigen vertrekpunt: de route alleen tonen (gestippeld), niet navigeren. Ben je al ergens op die route, dan gewoon live,
   // ook op een bewaard wandelpad (Rik, 28 dec)
-  const join = fromHere ? null : onRouteAt(nav);
   if (nav.trail) nav.padStops = list;
   if (!fromHere && join == null) {
     showConcept({ nav, stops: list, mode: travelMode, trail: !!nav.trail });
@@ -5674,15 +5683,17 @@ function confirmPreview() {
   const dest = list[list.length - 1];
   const same = state.nav && state.dest && state.dest.name === dest.name;
   goLive(nav, dest, same, join);
+  if (beside && state.nav === nav) reroute();
 }
-// Waar je nu op deze route bent (meter vanaf het begin), of null als je er niet op bent. Komt de route twee keer langs
+// Waar je nu op deze route bent (meter vanaf het begin; reach: ook als je er zover naast bent), of null als je er niet op bent. Komt de route twee keer langs
 // dezelfde plek: het stuk in je rijrichting, anders het eerste. Bij het eind (de laatste 150 m) niet: dan plan je een
 // rit naar waar je al bent
-function onRouteAt(nav) {
+const JOIN_NEAR = 300;
+function onRouteAt(nav, reach = 0) {
   const f = state.fix;
   // Sta je stil, dan geeft de telefoon soms een tijdje geen nieuwe positie
   if (!f || Date.now() - state.fixAt > 120000) return null;
-  const p = [f.lon, f.lat], max = Math.max(35, Math.min(60, f.acc * 1.5)), hd = state.speedKmh > 5 ? state.heading : null;
+  const p = [f.lon, f.lat], max = reach || Math.max(35, Math.min(60, f.acc * 1.5)), hd = state.speedKmh > 5 ? state.heading : null;
   const hits = [];
   for (let i = 0; i < nav.shape.length - 1; i++) {
     const r = projectOnSegment(p, nav.shape[i], nav.shape[i + 1]);
