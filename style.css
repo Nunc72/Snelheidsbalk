@@ -1444,3 +1444,36 @@ body.driving .wx { opacity: 0; pointer-events: none; }
   .ovr::after { background: #1c1c1e; border-color: #c7c7cc; }
   .ovrow.o-via .ovr::after { background: #fff; }
 }
+
+/* Telefoon liggend, tijdens navigeren of afspelen (body.land, zie syncLand): links één vlak met de kleurbalk, de instructie en
+   de tijden, rechts de kaart met alles wat er los op ligt */
+body.land { --barh: 23vh; --timeh: calc(88px + env(safe-area-inset-bottom)); --padl: calc(14px + env(safe-area-inset-left)); --bottomh: -12px; }
+body.land #map { left: 50%; }
+body.land .bar { right: 50%; height: var(--barh); align-items: center; padding: 0 0 0 env(safe-area-inset-left); }
+body.land .spd { font-size: 42px; line-height: 1; }
+body.land .lim { width: 52px; height: 52px; font-size: 23px; right: 14px; bottom: calc(50% - 26px); }
+body.land .road { left: var(--padl); height: 52px; bottom: calc(50% - 26px); max-width: 34%; }
+body.land .road .ref { font-size: 13px; }
+body.land .instr { left: 0; right: 50%; top: var(--barh); bottom: var(--timeh); border-radius: 0; padding: 8px 14px 8px var(--padl); align-content: center; overflow: hidden; }
+body.land.nobar .instr { top: 0; }
+body.land #bottom-nav, body.land #bottom-next, body.land #bottom-prev { left: 0; right: 50%; bottom: 0; height: var(--timeh); border-radius: 0; box-shadow: none;
+  padding: 8px 14px calc(8px + env(safe-area-inset-bottom)) var(--padl); display: flex; flex-direction: column; justify-content: center; transform: none !important; transition: opacity .3s; }
+/* Bladeren langs de stops: de kaartjes schuiven niet over de kaart, maar vloeien in elkaar over */
+body.land #bottom-next, body.land #bottom-prev { opacity: 0; }
+body.land.legslide #bottom-next, body.land.legback #bottom-prev { opacity: 1; }
+body.land .eta { font-size: 23px; }
+body.land .min { font-size: 18px; }
+body.land .destlbl { margin: -2px 0 4px; }
+body.land .car:not(.marker) { left: 75%; }
+body.land .mapctl, body.land .instr:not([hidden]) ~ .mapctl { top: calc(env(safe-area-inset-top) + 10px); right: calc(12px + env(safe-area-inset-right)); }
+body.land .mapmenu { max-width: calc(50vw - 24px - env(safe-area-inset-right)); }
+body.land .toast, body.land .instr:not([hidden]) ~ .toast { left: 75%; top: 12px; width: max-content; max-width: calc(50% - 24px); }
+body.land .ptoast { left: calc(50% + 12px); right: calc(12px + env(safe-area-inset-right)); }
+body.land .injam { left: calc(50% + 12px); transform: none; bottom: auto; top: 12px; max-width: calc(50% - 76px); }
+body.land .recenter { right: calc(12px + env(safe-area-inset-right)); }
+body.land .recenter.voicemute, body.land .recenter.voicebad { right: auto; left: calc(50% + 12px); }
+/* De planner op een liggende telefoon: hoger dan het scherm werd hij, dus de lijst met stops scrolt eerder en de knoppen zijn kleiner */
+@media (orientation: landscape) and (max-height: 500px) {
+  .planner .stops { max-height: 92px; }
+  .planner .roundbtn { width: 46px; height: 46px; }
+}

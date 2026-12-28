@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '551';
+const VERSION = '552';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3559,6 +3559,7 @@ function showPane(id) {
 function setPlanning(on) {
   if (on === planning()) return;
   document.body.classList.toggle('planning', on);
+  syncLand();
   $('overview').classList.remove('peek');
   if (on) { closePlaceMenu(); stopFollowing(); }
   syncCar();
@@ -4379,6 +4380,7 @@ function closeTrail(back = true) {
   const v = trailView;
   trailView = null;
   document.body.classList.remove('trailview');
+  syncLand();
   clearTrail();
   if (!back) return;
   $('search').hidden = false;
@@ -4411,6 +4413,7 @@ function openTrail(t, at, list = [t], make = trailCard, show = showTrailCard) {
   $('search').hidden = true;
   $('overview').hidden = true;
   document.body.classList.add('trailview');
+  syncLand();
   v.cards = list.map(u => make(u, at));
   row.append(...v.cards);
   document.body.appendChild(sh);
@@ -6709,6 +6712,24 @@ function placeRecenter() {
   const h = Math.max(0, ...bottomCards.filter(c => !c.hidden).map(c => (c.classList.contains('peek') ? 4 : c.offsetHeight)));
   document.documentElement.style.setProperty('--bottomh', h + 'px');
 }
+// Telefoon liggend tijdens navigeren of afspelen (Rik, 28 dec): links de kleurbalk, instructie en tijden, rechts de kaart.
+// De kaart wordt dan half zo breed; meteen doorgeven, anders rekent de camera nog met de oude maat
+const landMq = matchMedia('(orientation: landscape) and (max-height: 500px)');
+const landOn = () => document.body.classList.contains('land');
+function syncLand() {
+  const c = document.body.classList, on = landMq.matches && c.contains('livenav') && !c.contains('planning') && !c.contains('trailview');
+  if (on === landOn()) return;
+  c.toggle('land', on);
+  map.resize();
+}
+// Gedraaid: de instructie en de camera meteen goed, ook als je stilstaat
+addEventListener('resize', () => {
+  syncLand();
+  map.resize();
+  if (!state.nav || !state.fix || planning()) return;
+  updateNav([state.fix.lon, state.fix.lat]);
+  if (state.following) map.jumpTo({ padding: camPadding() });
+});
 const bottomWatch = new ResizeObserver(placeRecenter);
 bottomCards.forEach(c => bottomWatch.observe(c));
 
@@ -10991,6 +11012,7 @@ function setMode(mode) {
   $('bottom-nav').hidden = !nav;
   // Live navigatie: de knop onderbreekt de route (pauze-icoon); bij een conceptroute wijzig je hem (potlood)
   document.body.classList.toggle('livenav', mode === 'nav');
+  syncLand();
   $('edit').setAttribute('aria-label', mode === 'nav' ? 'Navigatie stoppen' : 'Bestemming wijzigen');
   $('bottom-next').hidden = true;
   $('bottom-prev').hidden = true;
@@ -11246,7 +11268,7 @@ async function legTour(n, v, lo, hi) {
   const restore = long ? pauseTerrain() : () => {};
   const bear = segBearing(n, hi);
   const h = map.getContainer().clientHeight, top = $('bottom-nav').getBoundingClientRect().top;
-  const pad = { top: 90, bottom: Math.max(50, h - top + 40), left: 50, right: 50 };
+  const pad = landOn() ? { top: 40, bottom: 40, left: 40, right: 40 } : { top: 90, bottom: Math.max(50, h - top + 40), left: 50, right: 50 };
   const fit = fitRotated(pts, bear, pad, STOP_ZOOM - 0.5);
   if (fit) {
     // Uitzoomen: langer naarmate het stuk langer is
