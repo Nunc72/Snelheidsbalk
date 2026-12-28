@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '545';
+const VERSION = '546';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11447,7 +11447,7 @@ function setInstrSub(text, badges = []) {
 // Rijstroken om voor te sorteren (Rik, 26 dec), alleen met de auto: onder in de kaart één pijl per rijstrook, wit waar je
 // moet rijden, grijs de rest. Op snelle wegen vanaf 1500 m ervoor; in de stad pas vanaf 400 m, anders hoort de rij bij een kruising
 // die nog komt. De routedienst geeft per strook de richtingen als optelsom; 'active' is de beste strook, 'valid' kan ook.
-// Weet hij niet welke strook goed is, dan geen rij
+// Weet hij niet welke strook goed is, dan leiden we het af (zie lanesGood); kan dat niet zeker, dan geen rij
 const LANES_FAST = 1500, LANES_TOWN = 400, LANES_KMH = 70;
 const LANE_DIRS = [[2, 0], [16, -45], [32, 45], [8, -90], [64, 90], [4, -135], [128, 135], [512, -45], [1024, 45]];
 function laneSvg(l) {
@@ -11472,8 +11472,27 @@ function laneSvg(l) {
   arms.sort((a, b) => !!a[1] - !!b[1]);
   return `<svg viewBox="0 0 24 24">${arms.map(([d, on]) => path(d, on)).join('')}</svg>`;
 }
+// Bij een splitsing met stroken zonder pijl of met een invoegpijl kiest de routedienst geen goede strook (A2 bij Maarssen, A4 bij
+// Den Haag). Staan alle stroken met een pijl naar rechts samen aan de rechterkant, dan is het toch zeker: die zijn voor rechts
+// aanhouden en de afrit, de rest voor links aanhouden. Nagemeten op 30 routes: waar de dienst het wel wist, 147 van de 147 gelijk.
+// Het aantal stroken voor en na de splitsing is niet goed genoeg (5 van de 96 fout), dus zonder pijlen op de kaart geen rij
+const LANE_RIGHT = 32 | 64 | 128;
+function lanesGood(m) {
+  const all = m.lanes;
+  if (!all || all.some(l => l.active || l.valid) || ![18, 20, 23, 24].includes(m.type)) return all;
+  const k = all.findIndex(l => l.directions & LANE_RIGHT);
+  if (k < 1 || all.some((l, i) => (i < k ? l.directions & LANE_RIGHT : !l.directions || l.directions & ~LANE_RIGHT))) return all;
+  // Linksaf naast rechtdoor, of twee soorten rechtsaf: een gewoon kruispunt, daar is het niet zeker
+  const mixed = (part, bits) => part.some(l => l.directions & bits) && !part.every(l => l.directions === part[0].directions);
+  if (mixed(all.slice(0, k), 4 | 8 | 16) || mixed(all.slice(k), LANE_RIGHT)) return all;
+  // Een invoegpijl wijst naar rechts en verwart naast "houd links aan": die strook wordt een streep
+  return all.map((l, i) => {
+    const directions = l.directions & 1024 ? 1 : l.directions;
+    return { ...l, directions, ...((i >= k) === (m.type !== 24) && { active: directions || 1 }) };
+  });
+}
 function setLanes(n, m, d) {
-  let lanes = n && n.mode === 'auto' && m && m.lanes;
+  let lanes = n && n.mode === 'auto' && m && lanesGood(m);
   if (lanes) {
     const prev = n.maneuvers[n.maneuvers.indexOf(m) - 1];
     const fast = prev && prev.length / prev.time * 3600 >= LANES_KMH;
@@ -12228,7 +12247,7 @@ syncVoicePick();
 // Een tik bewaart wat er de laatste twee minuten gezegd is, waar je reed, en de afslagen en de lijn van de route
 // 500 m terug en vooruit (ook de afslagen die we stil houden). Geen adressen of namen van je bestemming. Het
 // blijft op de telefoon (spraak naar tekst kan wel via Apple of Google lopen); alleen jij deelt het, als bestandje, via het menu.
-const VTEST_MAX = 40, VTEST_REACH = 500;
+const VTEST_MAX = 40, VTEST_REACH = 500, VTEST_REACH_CAR = 2000;
 const vtest = { on: false, said: [], trail: [], log: [], doneT: 0 };
 try { vtest.on = localStorage.getItem('voiceTest') === '1'; vtest.log = JSON.parse(localStorage.getItem('voiceLog') || '[]'); } catch (e) { /* geen opslag */ }
 const r5 = x => Math.round(x * 1e5) / 1e5;
@@ -12239,7 +12258,7 @@ function vtestSaid(keys) {
 }
 // Ook zonder route: de knop staat er zodra "Route testen" aan staat, en het spoor loopt mee
 function vtestTick(n, p) {
-  const show = vtest.on && voice.on && !(n && n.trail);
+  const show = vtest.on && !(n && n.trail);
   if ($('voicebad').hidden === show) $('voicebad').hidden = !show;
   if (!show) return;
   const f = state.fix || {};
@@ -12258,18 +12277,21 @@ document.addEventListener('pointerdown', e => {
 function vtestAdd() {
   // Zonder route: alleen je plek, het spoor en wat je inspreekt
   const n = state.nav, f = state.fix;
-  const now = Date.now(), near = i => Math.abs(n.cum[i] - n.along) <= VTEST_REACH, ago = x => Math.round((x.t - now) / 1000);
+  const now = Date.now(), near = i => Math.abs(n.cum[i] - n.along) <= (n.mode === 'auto' ? VTEST_REACH_CAR : VTEST_REACH), ago = x => Math.round((x.t - now) / 1000);
   vtest.log.push({
     time: new Date(now).toISOString(), app: VERSION, muted: voice.muted, ...(f && { p: [r5(f.lat), r5(f.lon)] }),
     ...(n && { mode: n.mode, ...(n.mooi && { mooi: true }), at: Math.round(n.along), total: Math.round(n.total) }),
     audio: voice.ac ? voice.ac.state : 'geen',
+    ...(!voice.on && { spraak: 'uit' }),
+    // Auto: wat er op het scherm stond, en of de rijstroken te zien waren
+    ...(n && n.mode === 'auto' && { scherm: [$('instr-title').textContent, $('instr-sub').textContent, $('lanes').hidden ? 0 : $('lanes').children.length] }),
     // Waar je tikte ten opzichte van de knop, en of de pagina verschoven staat (23 dec: "je moet er net naast klikken")
     tik: { af: vtest.taps, view: [...vvOff(), innerHeight, Math.round(window.visualViewport ? visualViewport.height : 0)] },
     ...(vtest.woke && { woke: vtest.woke.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), ok: x.ok })) }),
     said: vtest.said.filter(x => now - x.t < 120e3).map(x => ({ s: ago(x), at: x.at, say: x.say, ...(x.audio && { audio: x.audio }), ...(x.nav && x.nav !== n && { oldRoute: true }) })),
     trail: vtest.trail.filter(x => now - x.t < 120e3).map(({ t, ...x }) => ({ s: ago({ t }), ...x })),
     ...(n && { turns: n.maneuvers.filter(m => near(m.begin_shape_index) && !(m.type >= 1 && m.type <= 3)).map(m => ({ at: Math.round(n.cum[m.begin_shape_index]), type: m.type, was: m.was,
-      ...(m.street_names && { road: m.street_names[0] }), ...['quiet', 'fork', 'pick', 'zig', 'curve', 'guide', 'afterStop', 'jog'].reduce((o, k) => (m[k] != null ? { ...o, [k]: m[k] } : o), {}) })),
+      ...(m.street_names && { road: m.street_names[0] }), ...(m.lanes && { lanes: m.lanes.map(l => [l.directions, l.active || l.valid || 0]) }), ...['quiet', 'fork', 'pick', 'zig', 'curve', 'guide', 'afterStop', 'jog'].reduce((o, k) => (m[k] != null ? { ...o, [k]: m[k] } : o), {}) })),
     line: n.shape.filter((_, i) => near(i)).map(c => [r5(c[1]), r5(c[0])]) }),
   });
   if (vtest.log.length > VTEST_MAX) vtest.log.shift();
@@ -12279,7 +12301,7 @@ function vtestAdd() {
   b.querySelector('.ti').className = 'ti ti-check';
   clearTimeout(vtest.doneT);
   vtest.doneT = setTimeout(() => { b.classList.remove('done'); b.querySelector('.ti').className = 'ti ti-thumb-down'; }, 2000);
-  toast('Melding over de stem bewaard', 2000);
+  toast('Melding bewaard', 2000);
   return vtest.log.at(-1);
 }
 // Na de tik op de duim: een piep, en dan vertel je wat er fout was. De melding zelf is dan al bewaard. Eerst proberen
@@ -12289,7 +12311,7 @@ function vtestAdd() {
 const VMIC_QUIET = 2500, VMIC_EMPTY = 8000, VMIC_MAX = 20000, VMIC_REC = 10000, VMIC_START = 12000;
 vtest.audio = new Map();
 function vbeep(...tones) {
-  const ac = voice.ac;
+  const ac = voice.ac || vtest.ac;
   if (!ac) return;
   try {
     if (ac.state !== 'running') ac.resume().catch(() => {});
@@ -12450,12 +12472,12 @@ function vtestSave() {
   syncVtest();
 }
 function syncVtest() {
-  const on = vtest.on && voice.on;
+  const on = vtest.on;
   $('vtestmenu').setAttribute('aria-checked', String(vtest.on));
   // Nog iets te delen: ook als je het testen weer uit hebt gezet
   $('vlogmenu').hidden = !vtest.log.length;
   $('vlogcnt').textContent = vtest.log.length;
-  // De afspeelknop staat er ook zonder spraak; de duim gaat over de stem en dus alleen met spraak
+  // De afspeelknop en de duim staan er ook zonder spraak: een melding kan ook over de route of het scherm gaan (Rik, 28 dec)
   document.body.classList.toggle('routetest', vtest.on);
   document.body.classList.toggle('voicetest', on);
   // Ook zonder route (zie vtestTick)
@@ -12463,6 +12485,8 @@ function syncVtest() {
 }
 $('voicebad').addEventListener('click', () => {
   if (vtest.mic) { vtest.mic.stop(); return; }
+  // Spraak uit: een eigen klankkast voor de piepjes, binnen deze tik
+  if (!voice.ac) try { vtest.ac = vtest.ac || new (window.AudioContext || window.webkitAudioContext)(); vtest.ac.resume().catch(() => {}); } catch (e) { /* geen geluid */ }
   const entry = vtestAdd();
   if (entry) vlisten(entry);
 });
