@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '552';
+const VERSION = '553';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11042,7 +11042,8 @@ function fillCard(card, n, k, legSec, totalSec, totalM, title, extra = 0) {
   t.textContent = title || legTitle(n, k);
   lbl.replaceChildren(t);
   lbl.classList.toggle('legs', n.legs.length > 1);
-  if (n.legs.length > 1 && !title) {
+  // Niet bij de laatste etappe: daar staat de tijd al groot in het kaartje (Rik, 28 dec)
+  if (k < n.legs.length - 1 && !title) {
     const sp = document.createElement('span');
     sp.className = 'leg';
     sp.textContent = ' · ' + fmtDuration(legSec);
