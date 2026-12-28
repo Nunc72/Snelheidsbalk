@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '547';
+const VERSION = '548';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3664,6 +3664,8 @@ function plannedStops() {
   }
   if (n) {
     setTravelMode(n.mode);
+    // Langs een wandelpad blijft het het hele pad, niet een nieuwe route vanaf hier
+    if (n.padStops) return n.padStops.map(place);
     return [HERE, ...n.legStops.slice(n.legIdx).map(place)];
   }
   if (c) {
@@ -3688,7 +3690,8 @@ function editRoute() {
   }
   stops = plannedStops() || [HERE, null];
   const c = state.concept;
-  if (c && c.trail) savedPick = { nav: c.nav, sig: sigOf(c.stops, c.mode), trail: true };
+  if (state.nav && state.nav.padStops) savedPick = { nav: state.nav, sig: sigOf(state.nav.padStops, 'pedestrian'), trail: true };
+  else if (c && c.trail) savedPick = { nav: c.nav, sig: sigOf(c.stops, c.mode), trail: true };
   plan.sig0 = planSig();
   showOverview();
 }
@@ -4841,7 +4844,7 @@ function leaveTrail() {
   state.zones = [];
 }
 
-// Start: het hele pad gestippeld, net als een bewaarde route vanaf een ander vertrekpunt. Je positie
+// Start: ben je op het pad, dan gewoon live. Anders het hele pad gestippeld, net als een bewaarde route vanaf een ander vertrekpunt. Je positie
 // doet niet mee en de lijn wordt niet opgegeten. De kaart gaat naar het punt dichtbij; vandaar veeg je
 // vooruit of terug langs het pad.
 async function startTrailNav(t, info, rev = false) {
@@ -4850,6 +4853,16 @@ async function startTrailNav(t, info, rev = false) {
   const { nav, stops: list } = trailNav(plan.shape, plan.pts, plan.title);
   leaveTrail();
   setTravelMode('pedestrian');
+  const join = onRouteAt(nav);
+  if (join != null) {
+    nav.padStops = list;
+    clearConcept(true);
+    voiceFresh();
+    voiceWake();
+    voiceLoad();
+    goLive(nav, list[list.length - 1], false, join);
+    return;
+  }
   showConcept({ nav, stops: list, mode: 'pedestrian', trail: true, view: plan.pts.findIndex(w => w.near) });
 }
 
@@ -5641,8 +5654,10 @@ function confirmPreview() {
   if (!sim.on) rememberStart(list, nav);
   setHomeStart(false);
   closeSearch();
-  // Eigen vertrekpunt: de route alleen tonen (gestippeld), niet navigeren. Ben je al ergens op die route, dan wel live
-  const join = fromHere || nav.trail ? null : onRouteAt(nav);
+  // Eigen vertrekpunt: de route alleen tonen (gestippeld), niet navigeren. Ben je al ergens op die route, dan gewoon live,
+  // ook op een bewaard wandelpad (Rik, 28 dec)
+  const join = fromHere ? null : onRouteAt(nav);
+  if (nav.trail) nav.padStops = list;
   if (!fromHere && join == null) {
     showConcept({ nav, stops: list, mode: travelMode, trail: !!nav.trail });
     return;
@@ -5665,7 +5680,8 @@ function confirmPreview() {
 // rit naar waar je al bent
 function onRouteAt(nav) {
   const f = state.fix;
-  if (!f || Date.now() - state.fixAt > 30000) return null;
+  // Sta je stil, dan geeft de telefoon soms een tijdje geen nieuwe positie
+  if (!f || Date.now() - state.fixAt > 120000) return null;
   const p = [f.lon, f.lat], max = Math.max(35, Math.min(60, f.acc * 1.5)), hd = state.speedKmh > 5 ? state.heading : null;
   const hits = [];
   for (let i = 0; i < nav.shape.length - 1; i++) {
@@ -5679,15 +5695,17 @@ function onRouteAt(nav) {
   const near = Math.min(...hits.map(h => h.d));
   return hits.find(h => h.d <= near + 10).at;
 }
-// De conceptroute op de kaart en je rijdt er inmiddels op (drie posities achter elkaar): dan gaat hij live
+// De conceptroute op de kaart en je bent er inmiddels op (drie posities achter elkaar): dan gaat hij live. Ook lopend: de grens
+// van 5 km/u die hier stond haalt een wandelaar vaak niet
 let joinCount = 0;
 function conceptJoin() {
   const c = state.concept;
-  if (!c || c.trail || planning() || state.speedKmh < 5) { joinCount = 0; return; }
+  if (!c || planning()) { joinCount = 0; return; }
   const at = onRouteAt(c.nav);
   joinCount = at == null ? 0 : joinCount + 1;
   if (joinCount < 3) return;
   joinCount = 0;
+  if (c.trail) c.nav.padStops = c.stops;
   clearConcept(true);
   goLive(c.nav, c.stops[c.stops.length - 1], false, at);
 }
