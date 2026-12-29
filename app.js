@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '556';
+const VERSION = '557';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -13038,7 +13038,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // installeren of op een ander toestel. Uit de code volgen het adres van de back-up, de schrijfsleutel
 // en de sleutel waarmee alles op de telefoon versleuteld wordt: de server ziet alleen onleesbare tekst.
 const BACKUP_URL = 'https://verlocidad-backup.verlocidad.workers.dev';
-const BACKUP_KEYS = ['bookmarks1', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
+const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
   'moreText', 'recent', 'routes', 'savedRoutes', 'screenOn', 'traffic', 'trailOff2', 'travelMode', 'walks'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },

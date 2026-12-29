@@ -16,6 +16,12 @@ const ov = {
   live: null,         // de reis waarvan je nu een stuk loopt: { trips, sel, stops, dest }
 };
 const ovMemo = new Map();
+// Welk vervoer mee mag doen (namen van Transitous). Staat alles aan, dan vragen we gewoon alles, ook een kabelbaan
+const OV_KINDS = {
+  Trein: 'HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN', Metro: 'SUBWAY', Tram: 'TRAM,FUNICULAR,AERIAL_LIFT', Bus: 'BUS,COACH', Boot: 'FERRY',
+};
+let ovOff = (store.get('ovOff') || '').split(',').filter(k => OV_KINDS[k]);
+const ovKinds = () => Object.keys(OV_KINDS).filter(k => !ovOff.includes(k));
 
 // Tijden staan in de tijd van die plek zelf
 const ovClock = (iso, tz) => new Date(iso).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', timeZone: tz });
@@ -32,7 +38,8 @@ function ovWhen() {
 
 async function ovPlan(a, b, date) {
   const time = new Date(Math.floor(date / 6e4) * 6e4).toISOString();
-  const url = `${OV_API}?` + new URLSearchParams({ fromPlace: `${a.lat.toFixed(5)},${a.lon.toFixed(5)}`, toPlace: `${b.lat.toFixed(5)},${b.lon.toFixed(5)}`, time, numItineraries: 5 });
+  const url = `${OV_API}?` + new URLSearchParams({ fromPlace: `${a.lat.toFixed(5)},${a.lon.toFixed(5)}`, toPlace: `${b.lat.toFixed(5)},${b.lon.toFixed(5)}`, time, numItineraries: 5,
+    ...(ovOff.length ? { transitModes: ovKinds().map(k => OV_KINDS[k]).join(',') } : {}) });
   // Ook wat nog onderweg is telt: twee reizen die tegelijk aankomen, vragen samen maar een keer
   const hit = ovMemo.get(url);
   if (hit && Date.now() - hit.at < 60000) return hit.trips;
@@ -241,6 +248,7 @@ function ovRender() {
   if (!on) return;
   $('ovtime').textContent = ov.when ? `Vertrek ${ovDay(ovWhen(), ov.tz)}${ovClock(ovWhen(), ov.tz)}` : 'Vertrek nu';
   if ($('ovwhen').value !== ov.when) $('ovwhen').value = ov.when;
+  ovModes();
   card.classList.toggle('ovbusy', ov.busy);
   if (steps) { ovCards(); return; }
   $('ovcards').textContent = '';
@@ -383,6 +391,32 @@ $('qok').addEventListener('click', e => {
   ovFit();
 }, true);
 let ovTyping = 0;
+// Het vervoer kiezen: meer dan een mag, en minstens een blijft aan
+function ovModes() {
+  $('ovkind').textContent = ovOff.length ? ovKinds().map(k => t(k)).join(', ') : t('Vervoer');
+  for (const b of $('ovkinds').children) b.setAttribute('aria-pressed', String(!ovOff.includes(b.dataset.kind)));
+}
+for (const k of Object.keys(OV_KINDS)) {
+  const b = ovEl('button', '', '', k);
+  b.type = 'button';
+  b.dataset.kind = k;
+  b.addEventListener('click', () => {
+    const was = ovOff, next = ovOff.includes(k) ? ovOff.filter(x => x !== k) : [...ovOff, k];
+    if (next.length === Object.keys(OV_KINDS).length) return;
+    const put = list => { ovOff = list; store.set('ovOff', list.join(',')); ovModes(); };
+    put(next);
+    // Even wachten: vaak tik je er meer dan een aan of uit
+    clearTimeout(ovTyping);
+    ovTyping = setTimeout(() => ovAgain(() => put(was)), 900);
+  });
+  $('ovkinds').append(b);
+}
+$('ovkindbtn').addEventListener('click', () => {
+  const open = $('ovkinds').hidden;
+  $('ovkinds').hidden = !open;
+  $('ovkindbtn').setAttribute('aria-expanded', String(open));
+  ovRender();
+});
 $('ovwhen').addEventListener('click', e => { try { e.target.showPicker(); } catch (err) { /* de telefoon opent hem zelf */ } });
 $('ovwhen').addEventListener('change', e => {
   const was = ov.when;
