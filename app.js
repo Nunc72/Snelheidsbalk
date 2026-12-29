@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '562';
+const VERSION = '563';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1564,6 +1564,11 @@ const metroFree = () => !msTapPick() && !state.nav;
 // Tik op een halte van de lijn of een metro-icoontje: ruim raken (een vinger is groter dan het bolletje),
 // de dichtstbijzijnde halte wint, dan pas het icoontje van de kaart
 map.on('click', e => {
+  // Een gevonden plek (Nabij, Route, Vanaf): een tik op iets met een naam of icoon vervangt hem, ook op een metrostation (Rik, 29 dec)
+  if (found && homeIdle() && !placeMenu && $('mcard').hidden && Date.now() >= lp.eatUntil) {
+    e.foundTap = snapAt(e.point) || snapAt(e.point, 14) || publicAt(e.point);
+    if (e.foundTap) return;
+  }
   if (!metroFree() || !map.getLayer('metrostops')) return;
   const { x, y } = e.point, box = [[x - 16, y - 16], [x + 16, y + 16]];
   const near = fs => fs.map(f => { const p = map.project(f.geometry.coordinates); return { f, d: Math.hypot(p.x - x, p.y - y) }; }).sort((a, b) => a.d - b.d)[0];
@@ -1582,7 +1587,7 @@ const ICON_LAYERS = ['airports-0', 'airports-1', 'stations-0', 'stations-1', 'st
 // e.iconTap: de andere tikken op de kaart (planner inklappen) laten deze tik dan met rust.
 map.on('click', e => {
   const src = map.getSource('iconsel');
-  if (!src || e.metroTap) return;
+  if (!src || e.metroTap || e.foundTap) return;
   const { x, y } = e.point;
   const layers = ICON_LAYERS.filter(id => map.getLayer(id));
   const f = map.getZoom() < ICON_NAMES_Z && layers.length && map.queryRenderedFeatures([[x - 14, y - 14], [x + 14, y + 14]], { layers })[0];
@@ -8100,6 +8105,15 @@ map.on('click', e => {
     tapTimer = setTimeout(() => { if (msmap) msmap.easeTo({ center: onRoute, duration: 350 }); }, 250);
     return;
   }
+  if (e.foundTap) {
+    tapTimer = setTimeout(() => {
+      if (!found || !homeIdle() || Date.now() < lp.eatUntil) return;
+      stopFollowing();
+      showFound(e.foundTap, false);
+      peek(false);
+    }, 280);
+    return;
+  }
   // Een tik op de kaart (niet op een station of halte) laat het kaartje zakken, nog een tik haalt het terug;
   // net als bladeren over de kaart. Zo werken het metrokaartje, het zoekkaartje en dat met de vier knoppen.
   if (e.metroTap || e.iconTap) return;
@@ -8118,7 +8132,8 @@ map.on('movestart', e => { if (e.originalEvent) clearTimeout(tapTimer); });
 
 // Wat er onder een tik op de kaart ligt: een eigen pin, station, luchthaven, gebouw (POI) of plaatsnaam.
 // Alleen als je er echt op tikt (op het icoontje of de naam); anders null.
-function snapAt(pt) {
+// S: speling in pixels rond het icoontje of de naam
+function snapAt(pt, S = 6) {
   const PLACES = ['city', 'town', 'village', 'suburb', 'quarter'];
   let best = null;
   const take = (lon, lat, name, d) => { if (name && (!best || d < best.d)) best = { d, p: { lat, lon, name } }; };
@@ -8131,7 +8146,6 @@ function snapAt(pt) {
   // Icoontjes en namen op de kaart: geraakt als de tik binnen hun vakje valt (met een paar pixels speling)
   const ids = (map.getStyle().layers || []).filter(l => l.type === 'symbol' && ['poi', 'place'].includes(l['source-layer'])).map(l => l.id);
   const layers = [...ICON_LAYERS, 'public-label', ...ids].filter(id => map.getLayer(id));
-  const S = 6;
   if (layers.length) {
     for (const f of map.queryRenderedFeatures([[pt.x - S, pt.y - S], [pt.x + S, pt.y + S]], { layers })) {
       if (f.sourceLayer === 'place' && !PLACES.includes(f.properties.class)) continue;
@@ -8152,6 +8166,14 @@ function snapAt(pt) {
     }
   }
   return best && best.p;
+}
+
+// Een openbaar gebouw (donkerder op de kaart) onder de tik, ook naast de naam
+function publicAt(pt) {
+  const f = map.getLayer('public-building') && map.queryRenderedFeatures([pt.x, pt.y], { layers: ['public-building'] }).find(f => f.properties.name);
+  if (!f) return null;
+  const at = map.unproject(pt);
+  return { lat: at.lat, lon: at.lng, name: f.properties['name:nl'] || f.properties.name };
 }
 
 // ---------- Eigen pins: blijven staan tot je ze verwijdert ----------
