@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '560';
+const VERSION = '561';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3539,6 +3539,7 @@ function syncStopBtn() {
   $('qok').setAttribute('aria-label', lookMode() ? 'Bekijk op de kaart' : ovOn ? 'Stappen' : red ? 'Doorrijden' : 'Navigatie starten');
   // Een lege regel eerst invullen voordat er nog een bij komt
   $('qadd').disabled = stops.some(s => !s);
+  $('qflip').disabled = stops.length < 2 || !stops.some(Boolean);
   syncOldRoute();
 }
 function showPane(id) {
@@ -5220,6 +5221,32 @@ function addRow() {
   ul.scrollTop = ul.querySelector('.stop:nth-child(' + (at + 1) + ')').offsetTop - ul.clientHeight / 2;
 }
 
+// Richting omdraaien: alle adressen in omgekeerde volgorde. Een wandelpad of GPX houdt zijn eigen lijn, andersom.
+async function flipRoute() {
+  const list = filled(), old = savedPick && savedPick.trail && savedPick.sig === sigOf(list, travelMode) && !list.some(s => s.here) ? savedPick.nav : null;
+  stops.reverse();
+  savedPick = null;
+  renderStops();
+  if (!old) { computePreview(); return; }
+  const seq = ++previewSeq, mode = travelMode, n = old.shape.length - 1, back = list.map(place).reverse();
+  previewNav = null;
+  $('qok').disabled = true;
+  $('psum').textContent = 'Route berekenen…';
+  // "Begin" en "Eind" wisselen mee; bij een rondje blijven ze staan
+  const a = back[0], z = back.at(-1);
+  if (/^Eind \(terug/.test(a.name)) [a.name, z.name] = [z.name, a.name];
+  else { a.name = a.name.replace(/^Eind(?= ·|$)/, 'Begin'); z.name = z.name.replace(/^Begin(?= ·|$)/, 'Eind'); }
+  const pts = [0, ...old.legs.map(l => l.endIdx)].reverse().map((i, k) => ({ i: n - i, name: back[k].name }));
+  const title = (loadSaved().find(x => savedSig(x) === sigOf(list, mode)) || {}).label || (old.maneuvers[0].street_names || [])[0] || 'GPX';
+  const line = old.shape.slice().reverse();
+  const got = old.gpx == null ? trailNav(line, pts, title) : await gpxNav(line, pts, title, mode);
+  if (seq !== previewSeq) return;
+  stops = got.stops.map(place);
+  savedPick = { nav: got.nav, sig: sigOf(stops, mode), trail: true };
+  renderStops();
+  computePreview();
+}
+
 function showOverview(note) {
   foundBack = null;
   showPane('overview');
@@ -6706,6 +6733,7 @@ $('stop').addEventListener('click', () => {
   setHomeStart(false);
 });
 $('qadd').addEventListener('click', addRow);
+$('qflip').addEventListener('click', flipRoute);
 // Groene knop: niets gewijzigd tijdens een route, dan gewoon doorrijden; anders de (nieuwe) route starten
 $('qok').addEventListener('click', () => {
   if (plan.live && !planDirty()) { closeSearch(); return; }
@@ -7826,8 +7854,7 @@ const GPX_SPEED = { pedestrian: TRAIL_SPEED, bicycle: 16 / 3.6, auto: 60 / 3.6 }
 // Van een lijn een route: precies die lijn (dus niet herberekenen, net als een wandelpad), zo mogelijk door de routedienst op de
 // kaart gelegd, zodat de afslagen en de stem erbij komen. Lukt dat niet (los terrein, te lang), dan alleen de lijn
 async function gpxRoute(g) {
-  let line = g.line;
-  const n = line.length - 1, at = p => { let b = 0, d = Infinity; line.forEach((q, i) => { const x = dist(q, ll(p)); if (x < d) { d = x; b = i; } }); return { i: b, d }; };
+  const line = g.line, n = line.length - 1, at = p => { let b = 0, d = Infinity; line.forEach((q, i) => { const x = dist(q, ll(p)); if (x < d) { d = x; b = i; } }); return { i: b, d }; };
   const round = dist(line[0], line[n]) < 100, near = (p, i) => p && dist(ll(p), line[i]) < 100, names = new Map(), list = g.named;
   if (near(list.at(-1), n) && (list.length > 1 || !round)) names.set(n, list.at(-1).name);
   if (near(list[0], 0) && (list.length > 1 || !names.size)) names.set(0, list[0].name);
@@ -7838,19 +7865,22 @@ async function gpxRoute(g) {
   const [a, b] = await Promise.all([names.has(0) ? '' : trailPlace(line[0]).catch(() => ''), names.has(n) || round ? '' : trailPlace(line[n]).catch(() => '')]);
   if (!names.has(0)) names.set(0, 'Begin' + (a ? ' · ' + a : ''));
   if (!names.has(n)) names.set(n, round ? 'Eind (terug bij begin)' : 'Eind' + (b ? ' · ' + b : ''));
-  const keep = thinLine(line, names.keys()), idx = new Map(keep.map((i, k) => [i, k]));
+  return gpxNav(line, [...names].map(([i, name]) => ({ i, name })).sort((x, y) => x.i - y.i), g.title, g.mode);
+}
+async function gpxNav(line, pts, title, mode) {
+  const keep = thinLine(line, pts.map(p => p.i)), idx = new Map(keep.map((i, k) => [i, k]));
   line = keep.map(i => line[i]);
-  const bare = trailNav(line, [...names].map(([i, name]) => ({ i: idx.get(i), name })).sort((x, y) => x.i - y.i), g.title), stopsList = bare.stops;
+  const bare = trailNav(line, pts.map(p => ({ i: idx.get(p.i), name: p.name })), title), stopsList = bare.stops;
   const marks = [0, ...bare.nav.legs.map(l => l.endIdx)];
-  let nav = await walkTrace(line, stopsList, marks, g.mode).catch(() => null);
+  let nav = await walkTrace(line, stopsList, marks, mode).catch(() => null);
   if (nav && (Math.abs(nav.total / bare.nav.total - 1) > .1 || strays(nav, bare.nav) || strays(bare.nav, nav))) nav = null;
   const voiced = !!nav;
   nav = nav || bare.nav;
-  if (!voiced || g.mode === 'bicycle') {
-    for (const l of nav.legs) l.time = (l.end - l.begin) / GPX_SPEED[g.mode];
+  if (!voiced || mode === 'bicycle') {
+    for (const l of nav.legs) l.time = (l.end - l.begin) / GPX_SPEED[mode];
     nav.time = nav.legs.reduce((t, l) => t + l.time, 0);
   }
-  return { nav: Object.assign(nav, { mode: g.mode, trail: true, gpx: voiced }), stops: stopsList };
+  return { nav: Object.assign(nav, { mode, trail: true, gpx: voiced }), stops: stopsList };
 }
 // Bewaren bij Routes en openen in de planner
 async function openGpx(g) {

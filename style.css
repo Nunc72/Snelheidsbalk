@@ -1102,6 +1102,8 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
 .planner .pbtns { padding: 0 4px; }
 .planner .roundbtn { width: 56px; height: 56px; }
 .planner .roundbtn .ti { font-size: 27px; }
+/* Vijf knoppen naast elkaar op een smal scherm */
+@media (max-width: 360px) { .planner .pbtns .roundbtn { width: 48px; height: 48px; } .planner .pbtns .roundbtn .ti { font-size: 24px; } }
 /* Zwevend boven het kaartje: het potlood om de gekozen route aan te passen, daarboven naar je positie */
 .pfloats { position: absolute; right: 0; bottom: calc(100% + 10px); display: flex; flex-direction: column; gap: 10px; }
 .planner.tall .pfloats { flex-direction: row; }
