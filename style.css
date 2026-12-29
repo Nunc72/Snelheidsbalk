@@ -1477,3 +1477,5 @@ body.land .recenter.voicemute, body.land .recenter.voicebad { right: auto; left:
   .planner .stops { max-height: 92px; }
   .planner .roundbtn { width: 46px; height: 46px; }
 }
+/* Kleurbalk: wegnummers zonder eigen kleur, in de kleur van de snelheid (Rik, 29 dec) */
+.bar .road .ref { background: none; color: inherit; border: 1.5px solid currentColor; border-radius: 4px; }

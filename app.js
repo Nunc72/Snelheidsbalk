@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '553';
+const VERSION = '554';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -11559,10 +11559,10 @@ function setInstrSub(text, badges = []) {
 }
 
 // Rijstroken om voor te sorteren (Rik, 26 dec), alleen met de auto: onder in de kaart één pijl per rijstrook, wit waar je
-// moet rijden, grijs de rest. Op snelle wegen vanaf 1500 m ervoor; in de stad pas vanaf 400 m, anders hoort de rij bij een kruising
+// moet rijden, grijs de rest. Op snelle wegen vanaf 2 km ervoor; in de stad pas vanaf 400 m, anders hoort de rij bij een kruising
 // die nog komt. De routedienst geeft per strook de richtingen als optelsom; 'active' is de beste strook, 'valid' kan ook.
 // Weet hij niet welke strook goed is, dan leiden we het af (zie lanesGood); kan dat niet zeker, dan geen rij
-const LANES_FAST = 1500, LANES_TOWN = 400, LANES_KMH = 70;
+const LANES_FAST = 2000, LANES_TOWN = 400, LANES_KMH = 70;
 const LANE_DIRS = [[2, 0], [16, -45], [32, 45], [8, -90], [64, 90], [4, -135], [128, 135], [512, -45], [1024, 45]];
 function laneSvg(l) {
   const good = l.active || l.valid || 0, f = x => +x.toFixed(1);
@@ -11659,8 +11659,10 @@ function setLanes(n, m, d) {
   let lanes = n && n.mode === 'auto' && m && lanesGood(m);
   if (lanes) {
     const prev = n.maneuvers[n.maneuvers.indexOf(m) - 1];
-    const fast = prev && prev.length / prev.time * 3600 >= LANES_KMH;
-    if (lanes.length < 2 || d > (fast ? LANES_FAST : LANES_TOWN) || !lanes.some(l => l.active || l.valid)) lanes = null;
+    // Snelle weg: een afrit, een limiet van 80 of meer waar je nu rijdt, of een vlot stuk ervoor. Alleen dat laatste was te weinig:
+    // met de oprit erbij leek de A10 vlak voor de A2 een stadsweg
+    if (m.type === 20 || m.type === 21 || state.limit >= 80 || (prev && prev.length / prev.time * 3600 >= LANES_KMH)) m.laneFast = true;
+    if (lanes.length < 2 || d > (m.laneFast ? LANES_FAST : LANES_TOWN) || !lanes.some(l => l.active || l.valid)) lanes = null;
   }
   const el = $('lanes'), key = lanes ? JSON.stringify(lanes) : '';
   el.hidden = !lanes;
