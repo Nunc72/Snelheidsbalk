@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '561';
+const VERSION = '562';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2822,6 +2822,8 @@ const NEAR = {
   shops: { label: 'Winkels', icon: 'ti-building-store',
     tags: { shop: ['supermarket', 'bakery', 'butcher', 'clothes', 'shoes', 'chemist', 'hairdresser', 'bicycle', 'books', 'florist',
       'doityourself', 'hardware', 'pet'], amenity: ['pharmacy', 'doctors', 'dentist'] } },
+  // Sporten: niet uit de kaarttegels (die kennen geen sportscholen en sauna's), zie sportNear
+  sport: { label: 'Sport', icon: 'ti-run', tags: {} },
   // Pinautomaten (vaak zonder naam; die heten dan gewoon 'Pinautomaat'). Ook banken: in onder meer Spanje
   // staat de automaat in de kaart als deel van de bank, niet als losse automaat.
   money: { label: 'Geld', icon: 'ti-cash-banknote', tags: { amenity: ['atm', 'bank'] } },
@@ -2845,6 +2847,8 @@ const KIND_NL = {
   bakery: 'Bakker', butcher: 'Slager', clothes: 'Kledingwinkel', shoes: 'Schoenenwinkel', chemist: 'Drogist', hairdresser: 'Kapper',
   bicycle: 'Fietsenwinkel', books: 'Boekwinkel', florist: 'Bloemist', doityourself: 'Bouwmarkt', hardware: 'IJzerwaren',
   pet: 'Dierenwinkel', pharmacy: 'Apotheek', doctors: 'Huisarts', dentist: 'Tandarts', atm: 'Pinautomaat', bank: 'Bank',
+  swimming_pool: 'Zwembad', swimming_area: 'Zwemwater', fitness_centre: 'Sportschool', tennis: 'Tennis', padel: 'Padel', squash: 'Squash',
+  sauna: 'Sauna', yoga: 'Yoga', ice_rink: 'IJsbaan', golf_course: 'Golfbaan', bowling_alley: 'Bowling', sports_centre: 'Sportcentrum', sport: 'Sportclub',
 };
 // Het icoon per soort plek (Tabler), voor de plekken met kaartjes; andere soorten de winkelpui
 const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_food: 'ti-burger', pub: 'ti-beer', biergarten: 'ti-beer',
@@ -2854,11 +2858,14 @@ const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_fo
   archaeological_site: 'ti-shovel', fort: 'ti-building-castle', manor: 'ti-building-estate', city_gate: 'ti-building-arch',
   memorial: 'ti-building-monument', windmill: 'ti-windmill', zoo: 'si-elephant', theme_park: 'ti-building-carousel', aquarium: 'ti-fish', supermarket: 'ti-shopping-cart', bakery: 'ti-baguette', butcher: 'ti-meat', clothes: 'ti-shirt', shoes: 'ti-shoe',
   chemist: 'ti-spray', hairdresser: 'ti-scissors', bicycle: 'ti-bike', books: 'ti-book', florist: 'ti-flower', doityourself: 'ti-hammer',
-  hardware: 'ti-hammer', pet: 'ti-paw', pharmacy: 'ti-pill', doctors: 'ti-stethoscope', dentist: 'ti-dental' };
+  hardware: 'ti-hammer', pet: 'ti-paw', pharmacy: 'ti-pill', doctors: 'ti-stethoscope', dentist: 'ti-dental',
+  swimming_pool: 'ti-swimming', swimming_area: 'ti-ripple', fitness_centre: 'ti-barbell', tennis: 'ti-ball-tennis', padel: 'ti-ball-tennis', squash: 'ti-ball-tennis',
+  sauna: 'ti-flame', yoga: 'ti-yoga', ice_rink: 'ti-ice-skating', golf_course: 'ti-golf', bowling_alley: 'ti-ball-bowling', sports_centre: 'ti-run', sport: 'ti-run' };
 // Een icoon delen mag alleen binnen zo'n groep (echt hetzelfde soort plek). Verschillende dingen met hetzelfde
 // icoon (dierentuin en dierenwinkel hadden allebei een pootje) geven een waarschuwing in de console.
 const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_house', 'chalet'], ['gallery', 'arts_centre'],
-  ['castle', 'fort'], ['monument', 'memorial'], ['doityourself', 'hardware']];
+  ['castle', 'fort'], ['monument', 'memorial'], ['doityourself', 'hardware'],
+  ['tennis', 'padel', 'squash'], ['sports_centre', 'sport']];
 {
   const by = {};
   for (const [k, v] of Object.entries(SHOP_ICON)) (by[v] = by[v] || []).push(k);
@@ -3051,6 +3058,7 @@ async function tileNear(cat, at, want) {
 
 // Reserve: de zoekdienst Photon (ver weg, of als de tegels niet lukken)
 async function photonNear(cat, at, km) {
+  if (cat === 'sport') return sportNear(at, km, false);
   const include = Object.entries(NEAR[cat].tags).flatMap(([k, vs]) => vs.map(v => `osm.${k}.${v}`)).join(',');
   const params = new URLSearchParams({ lat: at.lat.toFixed(5), lon: at.lon.toFixed(5), radius: km, include, limit: '40' });
   const res = await fetch(`${PHOTON.replace('/api/', '/reverse')}?${params}`);
@@ -3066,6 +3074,52 @@ async function photonNear(cat, at, km) {
       name: [title, street, city].filter(Boolean).join(', '), d: dist([at.lon, at.lat], [lon, lat]),
       ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[pr.osm_value] || NEAR[cat].icon, kind: KIND_NL[pr.osm_value] || '', named: !!pr.name }) };
   }).sort((a, b) => a.d - b.d).filter(oneAtm(cat)).slice(0, 25);
+}
+
+// ---------- Sport ----------
+// OpenStreetMap noemt een tennispark, een zwembad en een sporthal vaak alle drie 'sportcentrum'; de naam zegt dan welke sport het is.
+const SPORT_NAME = [['swimming_pool', /zwem|schwimm|hallenbad|freibad|piscin|swim|nata[ct]i|\p{L}bad\b/iu], ['tennis', /tennis|\btenis/i], ['padel', /p[aá]del/i], ['squash', /squash/i],
+  ['yoga', /yoga/i], ['fitness_centre', /fitness|\bgym\b|sportschool|crossfit|\bfit\s?\d/i], ['sauna', /sauna|thermen|hammam/i]];
+const SPORT_WIDE = new Set(['sports_centre', 'sport', 'sports_hall', 'fitness_centre']);
+// De kopjes in de lijst; wat nergens bij hoort komt onder Overig
+const SPORT_GROUPS = [['Zwembad', ['swimming_pool', 'swimming_area']], ['Sportschool', ['fitness_centre']], ['Tennis', ['tennis']], ['Padel', ['padel']],
+  ['Squash', ['squash']], ['Sauna', ['sauna']], ['Overig', ['yoga', 'ice_rink', 'golf_course', 'bowling_alley', 'sports_centre', 'sport']]];
+const POOL_WORD = { NL: 'zwembad', BE: 'zwembad', DE: 'schwimm', AT: 'schwimm', CH: 'schwimm', FR: 'piscine', LU: 'piscine', ES: 'piscina', PT: 'piscina', IT: 'piscina', BR: 'piscina', MX: 'piscina', AR: 'piscina' };
+// full: ook op naam zoeken naar tennis, padel, squash en zwembaden, want in een stad staan er veel andere sportplekken dichterbij
+async function sportNear(at, km, full = true) {
+  const get = async (path, params) => {
+    const res = await fetch(`${path}?${new URLSearchParams(params)}`);
+    if (!res.ok) throw new Error('dienst bezet (' + res.status + ')');
+    return (await res.json()).features;
+  };
+  const round = tags => get(PHOTON.replace('/api/', '/reverse'), { lat: at.lat.toFixed(5), lon: at.lon.toFixed(5), radius: km, limit: '40', include: tags.split(' ').map(t => 'osm.' + t).join(',') });
+  const named = (q, i) => get(PHOTON, [['q', q], ['lat', at.lat.toFixed(5)], ['lon', at.lon.toFixed(5)], ['limit', '20'], ['zoom', '12'], ['location_bias_scale', '0.1'],
+    ['osm_tag', 'leisure:sports_centre'], ['osm_tag', 'club:sport'], ...(i === 3 ? [['osm_tag', 'leisure:swimming_pool'], ['osm_tag', 'leisure:water_park']] : [])]);
+  const all = await Promise.allSettled([round('leisure.swimming_pool leisure.water_park leisure.swimming_area'), round('leisure.sauna leisure.ice_rink leisure.golf_course leisure.bowling_alley'),
+    round('leisure.fitness_centre'), round('leisure.sports_centre leisure.sports_hall club.sport')]);
+  if (all.every(x => x.status === 'rejected')) throw all[0].reason;
+  if (full) {
+    const near = all.flatMap(x => x.value || [])[0], cc = near && near.properties.countrycode;
+    all.push(...await Promise.allSettled(['tennis', 'padel', 'squash', POOL_WORD[cc] || 'swimming pool'].map(named)));
+  }
+  const list = all.flatMap(x => x.value || []).filter(f => f.properties.name).map(f => {
+    const pr = f.properties, [lon, lat] = f.geometry.coordinates, v = pr.osm_value, title = pr.name;
+    let kinds = SPORT_WIDE.has(v) ? SPORT_NAME.filter(([, re]) => re.test(title)).map(([k]) => k) : [];
+    if (!kinds.length) kinds = [v === 'water_park' ? 'swimming_pool' : v === 'sports_hall' ? 'sports_centre' : v];
+    const street = [pr.street, pr.housenumber].filter(Boolean).join(' '), city = pr.city || pr.town || pr.village || '', kind = kinds.map(k => KIND_NL[k]).join(' · ');
+    return { lat, lon, title, kinds, part: v === 'swimming_pool', club: v === 'sport', sub: [kind, street, city].filter(Boolean).join(' · '), name: [title, street, city].filter(Boolean).join(', '),
+      d: dist([at.lon, at.lat], [lon, lat]), icon: SHOP_ICON[kinds[0]], kind, named: true };
+  }).filter(p => p.d <= km * 1000);
+  // Een plek een keer: de club op het eigen park, en de losse baden van een zwembad
+  const out = [];
+  for (const p of list.sort((a, b) => a.part - b.part || a.club - b.club || a.d - b.d)) {
+    const twin = q => {
+      const d = dist(ll(p), ll(q)), a = fold(p.title), b = fold(q.title);
+      return (d < 300 && (a.includes(b) || b.includes(a))) || (d < 200 && p.kinds[0] === 'swimming_pool' && q.kinds[0] === 'swimming_pool');
+    };
+    if (!out.some(twin)) out.push(p);
+  }
+  return out.sort((a, b) => a.d - b.d);
 }
 
 function renderCats() {
@@ -3109,6 +3163,10 @@ function nearList(cat, at, want = 5) {
   if (!nearMemo.has(key)) {
     nearMemo.set(key, (async () => {
       if (cat === 'train') return stationsNear(at, want, want >= 25);
+      if (cat === 'sport') {
+        const near = await sportNear(at, 25);
+        return near.length >= 5 ? near : sportNear(at, 100);
+      }
       // Laadpalen: die van NDW (met vrij of bezet) én die van de kaart. NDW mist er veel,
       // bijvoorbeeld alle openbare laadpalen van de gemeente Amsterdam.
       if (cat === 'charging') {
@@ -3207,7 +3265,7 @@ async function rankAlong(cat, n, a0, a1, o) {
     const [x1, y1] = tileAt(q.lon - dLon, q.lat + dLat, POI_Z), [x2, y2] = tileAt(q.lon + dLon, q.lat - dLat, POI_Z);
     for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) ids.add(x + '/' + y);
   }
-  let found = cat === 'train' ? await stationsNear(ref, 50)
+  let found = cat === 'train' ? await stationsNear(ref, 50) : cat === 'sport' ? []
     : tileItems(cat, await Promise.all([...ids].map(k => poiTile(...k.split('/').map(Number)))), ref);
   // Laadpalen: ook die van NDW (met vrij of bezet) in het vak rond dit stuk route
   if (cat === 'charging') {
@@ -3374,15 +3432,16 @@ async function showNear() {
     const ri = c ? editRow : around ? stops.indexOf(around) : editRow - 1, last = stops.length - 1;
     const kind = here ? 'here' : textFrom === 'start' ? 'look' : ri === 0 ? 'start' : ri >= last ? 'end' : 'via';
     const origin = { lat: at.lat, lon: at.lon, from: here ? (state.fix ? 'jou' : 'het midden van de kaart') : where, kind };
-    // Stations: metro, trein en vliegveld elk een eigen kopje, met elk een eigen Kaart
-    if (cat === 'train') {
+    // Stations (metro, trein, vliegveld) en sport (per soort): elk een eigen kopje, met elk een eigen Kaart
+    if (cat === 'train' || cat === 'sport') {
       const sec = nearSection('Dichtbij', where);
       ul.append(sec.head, sec.note);
       try {
         const list = await nearList(cat, at, 25);
         if (seq !== searchSeq) return;
-        const groups = [['Metro', list.filter(p => p.metro != null)], ['Trein', list.filter(p => p.metro == null && p.icon !== 'mi-plane')],
-          ['Vliegveld', list.filter(p => p.icon === 'mi-plane')]].filter(([, l]) => l.length);
+        const groups = (cat === 'sport' ? SPORT_GROUPS.map(([t, ks]) => [t, list.filter(p => ks.some(k => p.kinds.includes(k))).slice(0, t === 'Overig' ? 10 : 5)])
+          : [['Metro', list.filter(p => p.metro != null)], ['Trein', list.filter(p => p.metro == null && p.icon !== 'mi-plane')],
+          ['Vliegveld', list.filter(p => p.icon === 'mi-plane')]]).filter(([, l]) => l.length);
         if (!groups.length) { sec.fill([], cat); return; }
         sec.head.remove();
         sec.note.remove();
@@ -4679,7 +4738,7 @@ function fillTrailCard(c, t, info) {
 // ---------- Plekken uit In de buurt als kaartjes (eerst Winkels) ----------
 // Net als bij wandelpaden: onderin een kaartje per plek, opzij vegen gaat de lijst af. Op de kaart alle
 // plekken met hun icoon, de gekozen groot, en een stippellijn vanaf je positie (of het midden van de kaart).
-const PLACE_CARDS = new Set(['shops', 'food', 'shop', 'sleep', 'culture', 'money']);
+const PLACE_CARDS = new Set(['shops', 'sport', 'food', 'shop', 'sleep', 'culture', 'money']);
 function openPlaces(p, list) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
   let at = list.nearAt || cardFrom();
@@ -7447,6 +7506,8 @@ function placeAsk(p, row) {
   stops = row ? [p, null] : [null, p];
   showText(row, 'overview');
 }
+// Nabij: In de buurt rond de gevonden plek
+$('foundnear').addEventListener('click', () => { const p = found; clearLook(); metroClose(); placeNear(p); });
 $('foundfrom').addEventListener('click', () => placeAsk(found, 1));
 $('foundto').addEventListener('click', () => placeAsk(found, 0));
 // Tik op de gevonden plek: een andere plaats zoeken

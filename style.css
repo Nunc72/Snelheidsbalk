@@ -132,12 +132,12 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
   padding: 14px 18px; box-shadow: 0 2px 14px rgba(0,0,0,.14);
 }
 .whererow { display: flex; gap: 8px; }
-/* Beginscherm: Zoek (lichtgroen) en Gaan (blauw), even breed */
+/* Beginscherm: Zoek (lichtgroen) een derde, Gaan (blauw) twee derde */
 /* Icoon links van de tekst; past dat niet (lang woord, smal scherm), dan komt het er vanzelf boven */
 .hbtn { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px;
   padding: 13px 4px; border-radius: 12px; background: #F1F0EC; color: #1c1c1e; font-size: 17px; font-weight: 600; }
 .hbtn .ti { font-size: 22px; }
-.hbtn.hgo { background: #1F6FE0; color: #fff; }
+.hbtn.hgo { background: #1F6FE0; color: #fff; flex-grow: 2; }
 .hbtn.hfind { background: #E3F1E3; color: #007000; }
 .where {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
@@ -500,12 +500,11 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .foundtxt .ti { font-size: 22px; color: #636366; flex: none; }
 .foundtxt span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .foundfield #foundx { width: 44px; height: 44px; flex: none; }
-/* Gevonden plek: links blauw Hier vandaan, rechts groen Hier naartoe */
+/* Gevonden plek: links Nabij, midden Route, rechts Vanaf */
 .foundbtns { display: flex; gap: 8px; }
-/* Vier knoppen: icoon boven de tekst, dan passen ze ook op een iPhone SE */
-/* Twee knoppen naast elkaar: icoon voor de tekst */
-.fbtn { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 13px 8px; border-radius: 12px; color: #fff; font-size: 17px; font-weight: 600; }
+/* Drie knoppen: icoon boven de tekst, dan passen ze ook op een iPhone SE */
+.fbtn { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.2;
+  padding: 9px 2px; border-radius: 12px; color: #fff; font-size: 15px; font-weight: 600; }
 .fbtn .ti { font-size: 22px; }
 .nearb { background: #F1F0EC; color: #1c1c1e; }
 .fromb { background: #008000; color: #fff; }
