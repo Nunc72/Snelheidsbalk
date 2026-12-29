@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '557';
+const VERSION = '558';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3775,6 +3775,7 @@ const PLACE_ZOOM = { country: 6, state: 8, province: 8, county: 10, city: 13, to
 const zoomOf = p => (['place', 'boundary'].includes(p.osm_key) ? PLACE_ZOOM[p.osm_value] || PLACE_ZOOM[p.type] : undefined);
 
 function choose(f) {
+  if (f.house) { useChoice(f.house, f.title); return; }
   if (f.airport) { chooseAirport(f.airport); return; }
   const p = f.properties;
   const { title, sub } = describe(p);
@@ -3912,6 +3913,13 @@ async function search() {
     const num = v.slice(streetCtx.street.length).trim();
     if (num) resolveHouse(num, seq, false);
     else ul.replaceChildren(streetItem());
+    return;
+  }
+  const spot = spotIn(v);
+  if (spot) {
+    firstRecent = firstResult = null;
+    ul.innerHTML = '';
+    searchSpot(spot, seq);
     return;
   }
   const q = searchQuery();
@@ -5629,11 +5637,11 @@ async function laterMooi(seq, pts, line, all) {
 }
 
 // Naam van een plek: dichtstbijzijnde adres, anders de coördinaten
-async function placeName(lat, lon) {
+async function placeName(lat, lon, max = Infinity) {
   try {
     const data = await (await fetch(`${PHOTON.replace('/api/', '/reverse')}?lat=${lat}&lon=${lon}&limit=1`)).json();
     const f = data.features[0];
-    if (f) {
+    if (f && dist([lon, lat], f.geometry.coordinates) < max) {
       const { title, sub } = describe(f.properties);
       return [title, sub].filter(Boolean).join(', ');
     }
@@ -7521,21 +7529,142 @@ function placeAction(act, p, pin, el) {
   showOverview();
 }
 
-// ---------- Een plek delen ----------
+// ---------- Een plek als code: coordinaten, plus code en geo-link ----------
+// Plus codes (Open Location Code, open standaard): paren van 20 tekens, elk paar 20 keer zo fijn; na tien tekens een raster van 4 bij 5.
+const PLUS = '23456789CFGHJMPQRVWX';
+function plusCode(lat, lon) {
+  let y = Math.floor(+((Math.min(89.9999, Math.max(-90, lat)) + 90) * 8000).toFixed(4)), x = Math.floor(+((((lon + 180) % 360 + 360) % 360) * 8000).toFixed(4)), code = '';
+  for (let i = 0; i < 5; i++) {
+    code = PLUS[y % 20] + PLUS[x % 20] + code;
+    y = Math.floor(y / 20);
+    x = Math.floor(x / 20);
+  }
+  return code.slice(0, 8) + '+' + code.slice(8);
+}
+function plusPlace(code) {
+  const c = code.toUpperCase().replace('+', '');
+  let lat = -90, lon = -180, h = 20, w = 20, i = 0;
+  for (; i < Math.min(10, c.length - 1); i += 2) {
+    if (i) { h /= 20; w /= 20; }
+    lat += PLUS.indexOf(c[i]) * h;
+    lon += PLUS.indexOf(c[i + 1]) * w;
+  }
+  for (; i < c.length; i++) {
+    h /= 5;
+    w /= 4;
+    lat += Math.floor(PLUS.indexOf(c[i]) / 4) * h;
+    lon += PLUS.indexOf(c[i]) % 4 * w;
+  }
+  return lat + h / 2 <= 90 && lon + w / 2 <= 180 ? { lat: lat + h / 2, lon: lon + w / 2 } : null;
+}
+// Een korte code (7F96+4XG) hoort bij een plaats: het vakje met die code dat het dichtst bij die plaats ligt
+function plusNear(code, at) {
+  const cut = 8 - code.indexOf('+'), size = 20 ** (2 - cut / 2), p = plusPlace(plusCode(at.lat, at.lon).slice(0, cut) + code);
+  if (!p) return null;
+  for (const k of ['lat', 'lon']) {
+    if (p[k] - at[k] > size / 2) p[k] -= size;
+    else if (at[k] - p[k] > size / 2) p[k] += size;
+  }
+  return p;
+}
+const coordText = p => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
+// Staat er een plek in deze tekst? Geeft { lat, lon, name } of, bij een korte plus code, { code, town }
+function spotIn(text) {
+  const v = text.trim(), ok = (lat, lon, name = '') => (Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, name: /\p{L}/u.test(name) ? name.replace(/^[\s,;(]+|[\s,;(]+$/gu, '') : '' } : null);
+  let m = /geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)[^?\s]*(?:\?(\S.*))?$/i.exec(v);
+  if (m) {
+    let q = /(?:^|&)q=([^&]*)/.exec(m[3] || '')?.[1] || '';
+    try { q = decodeURIComponent(q.replace(/\+/g, ' ')); } catch (e) { q = ''; }
+    // Android: geo:0,0?q=52.37,4.90(Naam)
+    const at = /^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)(?:\s*\((.*)\))?$/.exec(q);
+    return at ? ok(+at[1], +at[2], at[3]) : +m[1] || +m[2] ? ok(+m[1], +m[2], q) : null;
+  }
+  if (/:\/\//.test(v)) return null;
+  // Graden, minuten en seconden: 42°16'04.1"N 2°27'44.9"E, of graden en minuten: N 42° 16.069 E 2° 27.748
+  const part = String.raw`([NSEWO]?)\s*(-?\d{1,3})\s*°\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:['’′]\s*(?:(\d{1,2}(?:[.,]\d+)?)\s*(?:["”″]|['’′]{2}))?)?\s*([NSEWO]?)`;
+  m = new RegExp(`${part}[\\s,;]*${part}`, 'i').exec(v);
+  if (m) {
+    const num = x => +(x || '0').replace(',', '.');
+    const [lat, lon] = [1, 6].map(i => {
+      const side = (m[i] || m[i + 4]).toUpperCase(), n = Math.abs(+m[i + 1]) + num(m[i + 2]) / 60 + num(m[i + 3]) / 3600;
+      // De O is oost in het Nederlands en Duits, en west in de Romaanse talen
+      return m[i + 1][0] === '-' || side === 'S' || side === 'W' || (side === 'O' && !['nl', 'de', 'en'].includes(LANG)) ? -n : n;
+    });
+    return ok(lat, lon, v.slice(0, m.index));
+  }
+  // Decimaal, ergens in de tekst (drie cijfers of meer achter de punt)
+  const deg = d => `(-?\\d{1,3}\\.\\d{${d},})\\s*°?\\s*`;
+  m = new RegExp(`(^|[^\\d.\\-])${deg(3)}([NS])?\\s*[,;\\s]\\s*${deg(3)}([EWO])?(?![\\d.])`, 'i').exec(v)
+    || new RegExp(`^(\\(?)${deg(1)}([NS])?\\s*[,;\\s]\\s*${deg(1)}([EWO])?\\)?$`, 'i').exec(v);
+  if (m) {
+    const west = /w/i.test(m[5] || '') || (/o/i.test(m[5] || '') && !['nl', 'de', 'en'].includes(LANG));
+    return ok(/s/i.test(m[3] || '') ? -Math.abs(m[2]) : +m[2], west ? -Math.abs(m[4]) : +m[4], v.slice(0, m.index));
+  }
+  // Met een komma als decimaalteken
+  m = /^\(?(-?\d{1,2}),(\d{2,})\s*[;\s]\s*(-?\d{1,3}),(\d{2,})\)?$/.exec(v);
+  if (m) return ok(+`${m[1]}.${m[2]}`, +`${m[3]}.${m[4]}`);
+  m = new RegExp(`(^|[\\s,(])((?:[${PLUS}]{2}){1,4}\\+[${PLUS}]{2,7})(?=$|[\\s,)])`, 'i').exec(v);
+  if (!m) return null;
+  const rest = (v.slice(0, m.index) + ' ' + v.slice(m.index + m[0].length)).replace(/^[\s,()]+|[\s,()]+$/g, '');
+  if (m[2].indexOf('+') < 8) return { code: m[2], town: rest };
+  const p = plusPlace(m[2]);
+  return p && ok(p.lat, p.lon, v.slice(0, m.index));
+}
+// Het zoekresultaat van zo'n plek: precies dat punt, met als naam het adres dat erbij ligt (anders de coordinaten)
+async function searchSpot(spot, seq) {
+  const ul = $('results');
+  let p = spot;
+  if (spot.code) {
+    let at = searchFocus();
+    if (spot.town) {
+      let f = null;
+      try { f = (await placeSearch(new URLSearchParams({ q: spot.town, limit: '1' }), seq)).features[0]; }
+      catch (e) { if (seq === searchSeq) ul.innerHTML = '<li class="empty">Zoeken lukt nu niet. Controleer je verbinding.</li>'; return; }
+      at = f && { lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] };
+    }
+    p = at && plusNear(spot.code, at);
+  }
+  if (seq !== searchSeq) return;
+  if (!p) { ul.innerHTML = '<li class="empty">Niets gevonden</li>'; return; }
+  const show = name => {
+    const [title, ...sub] = name.split(', '), bare = name === coordText(p), d = { lat: p.lat, lon: p.lon, name };
+    const li = document.createElement('li');
+    li.className = 'recent airport';
+    li.innerHTML = `<div class="row">${iconHtml('ti-map-pin')}<div class="rtext"><div class="r1" data-nt></div><div class="r2" data-nt></div></div></div>`;
+    li.querySelector('.r1').textContent = bare ? name : title;
+    li.querySelector('.r2').textContent = bare ? plusCode(p.lat, p.lon) : [sub.join(', '), coordText(p)].filter(Boolean).join(' · ');
+    li.addEventListener('click', () => { field().blur(); useChoice(d); });
+    firstResult = { house: d };
+    ul.replaceChildren(li);
+  };
+  show(p.name || coordText(p));
+  if (p.name) return;
+  const name = await placeName(p.lat, p.lon, 200);
+  if (seq === searchSeq) show(name);
+}
+
+// ---------- Delen (Rik, 29 dec: overal hetzelfde, zonder Verlocidad-link) ----------
+// Overal gewone tekst: naam en adres, dan de coordinaten en de plus code. Daar kan elke kaart-app mee overweg, en ons eigen zoekveld ook.
 // Via het deelmenu van de telefoon (Web Share, een open webstandaard): je kiest zelf WhatsApp, mail, Signal enzovoort.
-// De link opent de plek in Verlocidad. Erin zit een geo-adres (RFC 5870), achter het hekje: dat gaat niet naar de server.
-const placeLink = p => `${location.origin}${location.pathname}#geo:${p.lat.toFixed(5)},${p.lon.toFixed(5)}?q=${encodeURIComponent(p.name)}`;
-async function sharePlace(p, addr = '') {
-  const name = withoutPostcode(p.name), url = placeLink({ ...p, name });
-  const text = addr && addr !== name ? `${name}\n${addr}` : name;
+async function shareText(text) {
   if (navigator.share) {
-    try { await navigator.share({ title: name, text, url }); } catch (e) { /* zelf gesloten */ }
+    try { await navigator.share({ text }); } catch (e) { if (e.name !== 'AbortError') toast('Delen lukt niet. Probeer het opnieuw.'); }
     return;
   }
-  try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Link gekopieerd'); } catch (e) { toast('Kopiëren lukt niet.'); }
+  try { await navigator.clipboard.writeText(text); toast('Adres gekopieerd'); } catch (e) { toast('Kopiëren lukt niet.'); }
 }
-// Delen vanuit de planner (Rik, 22 dec): de bestemming als gewoon adres (daar maakt de telefoon van de ander zelf een
-// kaartlink van), of de adressen van de route als GPX, de open standaard voor routes. Nooit je huidige locatie.
+function spotText(p, addr = '') {
+  // "1012JS Amsterdam" zonder komma ertussen: zo herkent een telefoon het als adres
+  const tidy = n => n.split(',').map(x => x.trim()).reduce((o, x, i, l) => o + (i ? (i > 1 && l[i - 1].length <= 10 && /\d/.test(l[i - 1]) && !/[a-z]/.test(l[i - 1]) ? ' ' : ', ') : '') + x, '');
+  const name = p.name === coordText(p) ? '' : tidy(p.name), more = addr && !p.name.includes(addr) ? tidy(addr) : '';
+  return [name, more, coordText(p), plusCode(p.lat, p.lon)].filter(Boolean).join('\n');
+}
+async function sharePlace(p, addr = '') {
+  if (!addr && needAddr(p)) addr = await Promise.race([placeAddress({ lat: p.lat, lon: p.lon }).catch(() => ''), new Promise(r => setTimeout(r, 2500, ''))]);
+  shareText(spotText(p, addr));
+}
+// Vanuit de planner: de bestemming, de route als tekst (alle adressen onder elkaar), of de route als GPX: de open standaard voor
+// routes, voor een fietscomputer of een andere route-app. Nooit je huidige locatie.
 const shareStops = () => filled().filter(s => !s.here);
 const shareDest = () => { const l = filled().at(-1); return l && !l.here ? l : null; };
 // Zit er een straat met huisnummer in de naam? Anders (een museum, een pin) zoeken we het adres erbij
@@ -7547,24 +7676,13 @@ function syncShare() {
   // Het adres alvast ophalen: het deelmenu mag alleen vlak na de tik open
   if (d && needAddr(d)) placeAddress({ lat: d.lat, lon: d.lon }).catch(() => {});
 }
-async function shareDestination(p) {
-  const addr = needAddr(p) ? await Promise.race([placeAddress({ lat: p.lat, lon: p.lon }).catch(() => ''), new Promise(r => setTimeout(r, 2500, ''))]) : '';
-  // "1012JS Amsterdam" zonder komma ertussen: zo herkent een telefoon het als adres
-  const name = p.name.split(',').map(x => x.trim()).reduce((o, x, i, l) => o + (i ? (i > 1 && l[i - 1].length <= 10 && /\d/.test(l[i - 1]) && !/[a-z]/.test(l[i - 1]) ? ' ' : ', ') : '') + x, '');
-  const text = addr && !p.name.includes(addr) ? `${name}\n${addr}` : name;
-  if (navigator.share) {
-    try { await navigator.share({ text }); } catch (e) { if (e.name !== 'AbortError') toast('Delen lukt niet. Probeer het opnieuw.'); }
-    return;
-  }
-  try { await navigator.clipboard.writeText(text); toast('Adres gekopieerd'); } catch (e) { toast('Kopiëren lukt niet.'); }
-}
 function routeGpx(list) {
   const x = v => String(v).replace(/[\u0000-\u001f]/g, ' ').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   return '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Verlocidad" xmlns="http://www.topografix.com/GPX/1/1">\n'
     + `<rte><name>${x(list.map(p => p.name.split(', ')[0]).join(' → '))}</name>\n`
     + list.map(p => `<rtept lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><name>${x(p.name)}</name></rtept>\n`).join('') + '</rte>\n</gpx>\n';
 }
-async function shareRoute(list) {
+async function shareGpx(list) {
   const file = new File([routeGpx(list)], 'route.gpx', { type: 'application/gpx+xml' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
@@ -7579,7 +7697,7 @@ async function shareRoute(list) {
 $('pshare').addEventListener('click', e => {
   e.stopPropagation();
   const d = shareDest(), list = shareStops();
-  if (list.length < 2) { if (d) shareDestination(d); return; }
+  if (list.length < 2) { if (d) sharePlace(d); return; }
   // Meer adressen: kiezen tussen alleen de bestemming en de hele route
   const body = parkSheetShell('Deel', '', '<i class="ti ti-share bkic" aria-hidden="true"></i>');
   const ul = document.createElement('ul');
@@ -7593,8 +7711,10 @@ $('pshare').addEventListener('click', e => {
     li.addEventListener('click', () => { closeParkSheet(); fn(); });
     ul.append(li);
   };
-  if (d) row('ti-map-pin', 'Bestemming', withoutPostcode(d.name), () => shareDestination(d));
-  row('ti-route', 'Route (GPX)', list.map(p => p.name.split(', ')[0]).join(' → '), () => shareRoute(list));
+  if (d) row('ti-map-pin', 'Bestemming', withoutPostcode(d.name), () => sharePlace(d));
+  const names = list.map(p => p.name.split(', ')[0]).join(' → ');
+  row('ti-route', 'Route', names, () => shareText(list.map(p => spotText(p)).join('\n\n')));
+  row('ti-file-export', 'Route (GPX)', names, () => shareGpx(list));
   body.append(ul);
 });
 
@@ -7608,7 +7728,7 @@ function placeFromLink(hash) {
   try { name = decodeURIComponent(m[3] || '').trim().slice(0, 120); } catch (e) { /* kapotte link: dan het adres */ }
   return name ? { lat: +m[1], lon: +m[2], name } : placeAt(+m[1], +m[2]);
 }
-// Een gedeelde plek openen: op de kaart, met Vanaf en Route. Tijdens het rijden laten we de route met rust.
+// Een plek uit een link van voor v558 openen: op de kaart, met Vanaf en Route. Tijdens het rijden laten we de route met rust.
 function openPlaceLink() {
   const p = placeFromLink(location.hash);
   if (!p) return;
@@ -7829,6 +7949,14 @@ $('qclear').addEventListener('click', () => {
 $('q').addEventListener('focus', () => { if (!$('q').value.trim() && !$('textpane').hidden) showRecent(); });
 $('qform').addEventListener('submit', e => { e.preventDefault(); submitSearch(); });
 $('q').addEventListener('input', onSearchInput);
+// Een gedeelde plek plakken: het zoekveld laat regeleinden weg, en dan loopt het huisnummer in de coordinaten over
+$('q').addEventListener('paste', e => {
+  const text = (e.clipboardData?.getData('text') || '').trim();
+  if (!/[\r\n]/.test(text)) return;
+  e.preventDefault();
+  field().setRangeText(text.replace(/\s*[\r\n]+\s*/g, ', '), field().selectionStart, field().selectionEnd, 'end');
+  onSearchInput();
+});
 document.querySelectorAll('.modes button').forEach(b => b.addEventListener('click', () => {
   if (b.dataset.mode === (b.closest('.mstop') ? travelMode : modeNow())) return;
   setTravelMode(b.dataset.mode);
