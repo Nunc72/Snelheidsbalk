@@ -58,12 +58,12 @@ async function ovFetch(url) {
 // "Amsterdam, Rijksmuseum": zonder de plaatsnaam ervoor, die past niet op de kaart en in de stappen
 const ovName = n => n.replace(/^[^,\d]+, (?=.{3})/, '');
 function ovTrip(i) {
-  const legs = i.legs.map(l => {
+  const legs = i.legs.map((l, q) => {
     const walk = l.mode === 'WALK', p = x => ({ name: ovName(x.name), lat: x.lat, lon: x.lon, tz: x.tz });
     const g = l.legGeometry, k = 10 ** (6 - g.precision);
     const leg = { walk, mode: l.mode, a: l.startTime, b: l.endTime, sa: l.scheduledStartTime, live: !!l.realTime, from: p(l.from), to: p(l.to), m: l.distance || 0,
       line: decodePolyline6(g.points).map(c => (k === 1 ? c : [c[0] * k, c[1] * k])), stops: (l.intermediateStops || []).map(p) };
-    if (walk) return leg;
+    if (walk) { leg.tube = ovTransfer(i.legs, q) && !ovOutLeg(i.legs, q); return leg; }
     // Rare codes uit de brondata ("NLAMA -> GBSPX", "SOFA") niet tonen
     const n = l.routeShortName || l.displayName || '', h = l.headsign || '';
     leg.name = !n || n.includes('->') || n.length > 14 ? l.agencyName || n : n;
@@ -88,16 +88,19 @@ function ovTrip(i) {
 const OV_METRO = /^(SUBWAY|METRO)$/, OV_CITY = /^(SUBWAY|METRO|REGIONAL_RAIL|SUBURBAN)$/;
 const OV_COMMON = ['underground', 'saint', 'place', 'porte', 'street'];
 const ovStem = n => ovWords(n.replace(/\(.*?\)/g, '')).filter(w => !OV_COMMON.includes(w));
-function ovOutside(legs) {
-  return legs.some((l, i) => {
-    const p = legs[i - 1], n = legs[i + 1];
-    if (l.mode !== 'WALK' || !p || !n || ![p, n].every(x => OV_CITY.test(x.mode)) || ![p, n].some(x => OV_METRO.test(x.mode))) return false;
-    const a = l.from, b = l.to, words = ovStem(a.name);
-    if ((a.parentId && a.parentId === b.parentId) || a.name === b.name || ovStem(b.name).some(w => words.includes(w))) return false;
-    const len = q => (l.steps || []).filter(q).reduce((s, x) => s + x.distance, 0), all = len(() => true);
-    return all > 30 && len(x => x.fromLevel >= 0 && x.toLevel >= 0) >= all * .75;
-  });
+// Is dit loopstuk een overstap van of op de metro?
+function ovTransfer(legs, i) {
+  const p = legs[i - 1], n = legs[i + 1];
+  return legs[i].mode === 'WALK' && !!p && !!n && [p, n].every(x => OV_CITY.test(x.mode)) && [p, n].some(x => OV_METRO.test(x.mode));
 }
+function ovOutLeg(legs, i) {
+  if (!ovTransfer(legs, i)) return false;
+  const l = legs[i], a = l.from, b = l.to, words = ovStem(a.name);
+  if ((a.parentId && a.parentId === b.parentId) || a.name === b.name || ovStem(b.name).some(w => words.includes(w))) return false;
+  const len = q => (l.steps || []).filter(q).reduce((s, x) => s + x.distance, 0), all = len(() => true);
+  return all > 30 && len(x => x.fromLevel >= 0 && x.toLevel >= 0) >= all * .75;
+}
+const ovOutside = legs => legs.some((l, i) => ovOutLeg(legs, i));
 // Alleen als er echt geen andere reis is, blijft zo'n overstap staan
 const ovInside = list => { const good = list.filter(t => !t.out); return good.some(t => ovRides(t).length) ? good : list; };
 const ovRides = tr => tr.legs.filter(l => !l.walk);
@@ -450,19 +453,22 @@ function ovArrived(l) {
 }
 
 // ---------- De reis op de kaart ----------
-const OV_LAYERS = ['ov-walk', 'ov-edge', 'ov-line', 'ov-dots', 'ov-changes', 'ov-names', 'ov-changenames', 'ov-signs'];
+const OV_LAYERS = ['ov-walk', 'ov-edge', 'ov-line', 'ov-tube-edge', 'ov-tube', 'ov-dots', 'ov-changes', 'ov-names', 'ov-changenames', 'ov-signs'];
 function addOvLayers(m) {
   const dark = mapDark(), cap = { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' };
   const wide = (a, b, c) => ['interpolate', ['linear'], ['zoom'], 5, a, 12, b, 16, c];
-  for (const id of ['ovlines', 'ovstops', 'ovchanges', 'ovsigns']) m.addSource(id, { type: 'geojson', data: EMPTY_FC });
+  for (const id of ['ovlines', 'ovtubes', 'ovstops', 'ovchanges', 'ovsigns']) m.addSource(id, { type: 'geojson', data: EMPTY_FC });
   m.addLayer({ id: 'ov-walk', type: 'line', source: 'ovlines', filter: ['get', 'walk'], layout: cap, paint: { 'line-color': dark ? '#C7C7CC' : '#8E8E93', 'line-width': 4, 'line-dasharray': [0.1, 1.8] } });
   m.addLayer({ id: 'ov-edge', type: 'line', source: 'ovlines', filter: ['!', ['get', 'walk']], layout: cap, paint: { 'line-color': '#ffffff', 'line-width': wide(6, 9, 12) } });
   m.addLayer({ id: 'ov-line', type: 'line', source: 'ovlines', filter: ['!', ['get', 'walk']], layout: cap, paint: { 'line-color': ['get', 'color'], 'line-width': wide(4, 6, 8) } });
+  // Overstap binnen het metrostation: een grijze buis van perron naar perron, zoals bij een gekozen metrolijn (metrocaps in app.js)
+  m.addLayer({ id: 'ov-tube-edge', type: 'line', source: 'ovtubes', layout: cap, paint: { 'line-color': dark ? '#C9CDD4' : '#4E5866', 'line-opacity': 0.38, 'line-width': wide(12, 19, 19) } });
+  m.addLayer({ id: 'ov-tube', type: 'line', source: 'ovtubes', layout: cap, paint: { 'line-color': dark ? '#3E4146' : '#D8D9D9', 'line-width': wide(9, 15, 15) } });
   // Tussenhaltes pas als ze op het scherm ver genoeg uit elkaar liggen
   m.addLayer({ id: 'ov-dots', type: 'circle', source: 'ovstops', filter: ['>=', ['zoom'], ['get', 'z']], layout: { visibility: 'none' },
     paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 3, 15, 4.5], 'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 2 } });
   m.addLayer({ id: 'ov-changes', type: 'circle', source: 'ovchanges', layout: { visibility: 'none' },
-    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 3.5, 12, 6], 'circle-color': '#ffffff', 'circle-stroke-color': '#1c1c1e', 'circle-stroke-width': 2.5 } });
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['get', 'tube'], 2, 3.5], 12, ['case', ['get', 'tube'], 3.5, 6]], 'circle-color': '#ffffff', 'circle-stroke-color': '#1c1c1e', 'circle-stroke-width': ['case', ['get', 'tube'], 2, 2.5] } });
   if (!m.getStyle().glyphs) return;
   const text = { 'text-color': dark ? '#f2f2f7' : '#1c1c1e', 'text-halo-color': dark ? '#1c1c1e' : '#ffffff', 'text-halo-width': 1.5 };
   const label = (size, font) => ({ visibility: 'none', 'text-field': ['get', 'name'], 'text-font': [font], 'text-size': size, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
@@ -489,19 +495,27 @@ function ovDraw() {
   const tr = ovOn && planning() && !ov.busy ? ov.trips[ov.sel] : null;
   const set = (id, features) => map.getSource(id).setData({ type: 'FeatureCollection', features });
   if (ovOn && ov.busy) return;
-  if (!tr) { for (const id of ['ovlines', 'ovstops', 'ovchanges', 'ovsigns']) set(id, []); return; }
+  if (!tr) { for (const id of ['ovlines', 'ovtubes', 'ovstops', 'ovchanges', 'ovsigns']) set(id, []); return; }
   const pt = (c, properties) => ({ type: 'Feature', properties, geometry: { type: 'Point', coordinates: c } });
   // Het zoomniveau waarop deze afstand (in meters) zoveel punten op het scherm is
   const zoomFor = (px, m, lat) => Math.max(0, Math.log2(px * 40075016 * Math.cos(lat * Math.PI / 180) / (512 * Math.max(1, m))));
   const rides = ovRides(tr), len = c => c.slice(1).reduce((n, p, k) => n + dist(c[k], p), 0);
-  set('ovlines', tr.legs.filter(l => l.line.length > 1).map(l => ({ type: 'Feature', properties: { walk: l.walk, color: l.color || '' }, geometry: { type: 'LineString', coordinates: l.line } })));
+  const tubes = tr.legs.filter(l => l.tube && dist(ll(l.from), ll(l.to)) > 5);
+  set('ovtubes', tubes.map(l => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [ll(l.from), ll(l.to)] } })));
+  set('ovlines', tr.legs.filter(l => l.line.length > 1 && !tubes.includes(l)).map(l => ({ type: 'Feature', properties: { walk: l.walk, color: l.color || '' }, geometry: { type: 'LineString', coordinates: l.line } })));
   set('ovstops', rides.flatMap(l => {
     const gap = len([l.from, ...l.stops, l.to].map(ll)) / (l.stops.length + 1), z = Math.min(16, zoomFor(22, gap, l.from.lat));
     return l.stops.map(s => pt(ll(s), { name: s.name, color: l.color, z }));
   }));
-  const ends = new Map();
-  for (const l of rides) for (const p of [l.from, l.to]) if (!ends.has(p.name)) ends.set(p.name, p);
-  set('ovchanges', [...ends.values()].map(p => pt(ll(p), { name: p.name })));
+  // Elk station een keer, maar bij een buis een bolletje op allebei de perrons (de naam een keer)
+  const names = new Set(), ends = [], end = (p, tube) => {
+    if (!tube && names.has(p.name)) return;
+    ends.push(pt(ll(p), { name: names.has(p.name) ? '' : p.name, tube }));
+    names.add(p.name);
+  };
+  for (const l of tubes) { end(l.from, true); end(l.to, true); }
+  for (const l of rides) { end(l.from, false); end(l.to, false); }
+  set('ovchanges', ends);
   set('ovsigns', rides.filter(l => l.line.length > 1).map(l => {
     const total = len(l.line); let n = 0, k = 1;
     while (k < l.line.length - 1 && (n += dist(l.line[k - 1], l.line[k])) < total / 2) k++;
