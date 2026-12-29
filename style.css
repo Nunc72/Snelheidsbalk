@@ -137,7 +137,7 @@ body.nobar .instr:not([hidden]) ~ .toast { top: calc(env(safe-area-inset-top) + 
 .hbtn { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px;
   padding: 13px 4px; border-radius: 12px; background: #F1F0EC; color: #1c1c1e; font-size: 17px; font-weight: 600; }
 .hbtn .ti { font-size: 22px; }
-.hbtn.hgo { background: #1F6FE0; color: #fff; flex-grow: 2; }
+.hbtn.hgo { background: #1F6FE0; color: #fff; }
 .hbtn.hfind { background: #E3F1E3; color: #007000; }
 .where {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
