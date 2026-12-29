@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '559';
+const VERSION = '560';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4710,7 +4710,7 @@ function placeCard(p) {
   px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(); });
   const call = c.querySelector('[data-act="call"]');
   call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
-  c.querySelector('[data-act="share"]').addEventListener('click', () => sharePlace({ lat: p.lat, lon: p.lon, name: p.title }, c.querySelector('.paddr span').textContent));
+  c.querySelector('[data-act="share"]').addEventListener('click', () => sharePlace({ lat: p.lat, lon: p.lon, name: coordText(p), title: p.title }));
   const dest = { lat: p.lat, lon: p.lon, name: p.name, poi: { icon: p.icon || 'ti-building-store', kind: p.kind || '' } };
   // Kies: de plek in het veld waar je mee bezig was (zoals de groene knop op de kaart). Vanaf het beginscherm
   // (Zoek) wordt het de gevonden plek, met Vanaf en Route. Geen Start: niet ongemerkt vanaf je positie.
@@ -6187,24 +6187,32 @@ const ACT_TEXT = { insert: ['ti-plus', 'Punt'], move: ['ti-arrows-move', 'Verpla
 const shopInfoMemo = new Map();
 // Het adres van een plek: uit hetzelfde antwoord als de gegevens hierboven, anders het adres op die plek
 const shopAddrMemo = new Map();
-async function placeAddress(p) {
+const shopAddrBusy = new Map();
+let shopAddrQueue = Promise.resolve();
+// Het hele antwoord (straat, plaats, postcode, land); een voor een, en elke plek maar een keer
+function addressOf(p) {
   const key = p.lat.toFixed(5) + '|' + p.lon.toFixed(5);
-  await shopInfo(p);
-  let a = shopAddrMemo.get(key);
-  if (a === undefined) {
+  if (shopAddrMemo.has(key)) return Promise.resolve(shopAddrMemo.get(key));
+  if (shopAddrBusy.has(key)) return shopAddrBusy.get(key);
+  const job = shopAddrQueue.then(async () => {
     const wait = nominatimAt + 1100 - Date.now();
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     nominatimAt = Date.now();
-    try {
-      const q = new URLSearchParams({ lat: p.lat, lon: p.lon, format: 'jsonv2', zoom: '18', addressdetails: '1' });
-      a = (await (await fetch(`https://nominatim.openstreetmap.org/reverse?${q}`)).json()).address || null;
-    } catch (e) { a = null; }
+    const q = new URLSearchParams({ lat: p.lat, lon: p.lon, format: 'jsonv2', zoom: '18', addressdetails: '1', 'accept-language': LANG });
+    const a = (await (await fetch(`https://nominatim.openstreetmap.org/reverse?${q}`, { signal: AbortSignal.timeout(8000) })).json()).address || null;
     shopAddrMemo.set(key, a);
-  }
-  if (!a) return '';
-  const street = [a.road || a.pedestrian || a.footway || a.square, a.house_number].filter(Boolean).join(' ');
-  const town = a.city || a.town || a.village || a.municipality || '';
-  return [street, town].filter(Boolean).join(', ');
+    return a;
+  }).catch(() => null).finally(() => shopAddrBusy.delete(key));
+  shopAddrBusy.set(key, job);
+  shopAddrQueue = job;
+  return job;
+}
+const addrStreet = a => [a.road || a.pedestrian || a.footway || a.square, a.house_number].filter(Boolean).join(' ');
+const addrTown = a => a.city || a.town || a.village || a.municipality || '';
+async function placeAddress(p) {
+  await shopInfo(p);
+  const a = await addressOf(p);
+  return a ? [addrStreet(a), addrTown(a)].filter(Boolean).join(', ') : '';
 }
 function shopInfo(p) {
   const key = p.lat.toFixed(5) + '|' + p.lon.toFixed(5);
@@ -7501,7 +7509,7 @@ function placeAction(act, p, pin, el) {
     return;
   }
   closePlaceMenu();
-  if (act === 'share') { sharePlace(p, pin && pin.label ? withoutPostcode(pin.name) : ''); return; }
+  if (act === 'share') { sharePlace(pin && pin.label ? { ...p, name: pin.name, title: pin.label } : p); return; }
   // Een wandelpad (het detail of de bekeken route) vergeten: dit is iets nieuws
   if (trailView) leaveTrail();
   if (state.concept && state.concept.trail) { stopRoute(true); stops = []; savedPick = null; }
@@ -7656,28 +7664,76 @@ async function shareText(text) {
   }
   try { await navigator.clipboard.writeText(text); toast('Adres gekopieerd'); } catch (e) { toast('Kopiëren lukt niet.'); }
 }
-function spotText(p, addr = '') {
-  // "1012JS Amsterdam" zonder komma ertussen: zo herkent een telefoon het als adres
-  const tidy = n => n.split(',').map(x => x.trim()).reduce((o, x, i, l) => o + (i ? (i > 1 && l[i - 1].length <= 10 && /\d/.test(l[i - 1]) && !/[a-z]/.test(l[i - 1]) ? ' ' : ', ') : '') + x, '');
-  const name = p.name === coordText(p) ? '' : tidy(p.name), more = addr && !p.name.includes(addr) ? tidy(addr) : '';
-  return [name, more, coordText(p), plusCode(p.lat, p.lon), 'geo:' + coordText(p).replace(' ', '')].filter(Boolean).join('\n');
+// Landnamen in de talen van de app -> landcode (de zoekdienst geeft ze vaak in het Engels, een geplakte tekst in de taal van de ander)
+let landCodes = null;
+function landCode(name) {
+  if (!landCodes) {
+    landCodes = new Map();
+    const abc = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    for (const l of ['en', 'nl', 'de', 'fr', 'es', 'it', 'pt']) try {
+      const names = new Intl.DisplayNames([l], { type: 'region', fallback: 'none' });
+      for (const x of abc) for (const y of abc) { const n = names.of(x + y); if (n && !landCodes.has(fold(n))) landCodes.set(fold(n), x + y); }
+    } catch (e) { /* dan blijft het land zoals het er staat */ }
+  }
+  return landCodes.get(fold(name));
 }
-async function sharePlace(p, addr = '') {
-  if (!addr && needAddr(p)) addr = await Promise.race([placeAddress({ lat: p.lat, lon: p.lon }).catch(() => ''), new Promise(r => setTimeout(r, 2500, ''))]);
-  shareText(spotText(p, addr));
+const landName = cc => (regionNames && regionNames.of(cc)) || '';
+// Altijd dezelfde opbouw (Rik, 29 dec: soms met land, soms niet, soms straat en stad dubbel): eerst de naam, als de plek er een heeft,
+// dan een regel "straat nummer, postcode plaats, land". De naam in de app bevat vaak al delen van dat adres; die gaan voor, a (het adres
+// dat bij de plek hoort) vult alleen aan wat ontbreekt.
+function spotLines(p, a) {
+  const same = (x, y) => !!x && !!y && fold(x) === fold(y);
+  const parts = p.name === coordText(p) ? [] : p.name.split(',').map(x => x.trim()).filter(Boolean);
+  let cc = a && a.country_code ? a.country_code.toUpperCase() : '', land = '', zip = '', town = '';
+  if (parts.length > 1) {
+    const last = parts.at(-1), c = landCode(last);
+    if (cc ? (c && landName(c) === landName(cc)) || same(last, a.country) : c) { land = parts.pop(); cc = cc || c; }
+  }
+  // De postcode, los of (uit een geplakte tekst) samen met de plaats
+  for (let i = parts.length - 1; i > 0 && !zip; i--) {
+    const x = parts[i], m = /^(\d{4} ?[A-Z]{2}|\d{4,5}) (\D+)$/.exec(x), own = a && a.postcode;
+    if (x.length <= 10 && /\d/.test(x) && !/[a-z]/.test(x)) { zip = x; town = parts[i + 1] || ''; parts.splice(i, 2); }
+    else if (own && x.startsWith(own + ' ')) { zip = own; town = x.slice(own.length + 1); parts.splice(i, 1); }
+    else if (m) { [, zip, town] = m; parts.splice(i, 1); }
+  }
+  // Een Nederlandse postcode (1012 JS) hoort altijd bij Nederland, ook als het adres niet op tijd binnen is
+  if (!cc && !land && /^\d{4} ?[A-Z]{2}$/.test(zip)) cc = 'NL';
+  land = (cc && landName(cc)) || land || (a && a.country) || '';
+  const road = a ? a.road || a.pedestrian || a.footway || a.square : '';
+  if (!town && parts.length > 1 && !hasStreet(parts.at(-1)) && !same(parts.at(-1), road)) town = parts.pop();
+  let street = parts.length > 1 || (parts.length && (hasStreet(parts[0]) || same(parts[0], road))) ? parts.pop() : '';
+  const title = p.title || parts.join(', ');
+  // Een stad of dorp: alleen de naam en het land
+  const place = !street && (p.z || (a && same(title, addrTown(a))));
+  if (a && !place) {
+    street = street || addrStreet(a);
+    town = town || addrTown(a) || a.hamlet || a.county || '';
+    zip = zip || a.postcode || '';
+  }
+  zip = zip.replace(/^(\d{4}) ?([A-Z]{2})$/, '$1 $2');
+  const city = [place ? '' : zip, town].filter(Boolean).join(' '), end = same(land, town) ? '' : land;
+  if (place) return [[title, same(title, town) ? '' : city, same(title, land) ? '' : end].filter(Boolean).join(', ')];
+  return [same(title, street) ? '' : title, [street, city, end].filter(Boolean).join(', ')].filter(Boolean);
 }
+const spotText = (p, a) => [...spotLines(p, a), coordText(p), plusCode(p.lat, p.lon), 'geo:' + coordText(p).replace(' ', '')].join('\n');
+// De adressen erbij; duurt het te lang, dan zonder: het deelmenu mag alleen vlak na de tik open
+async function sharePlaces(list) {
+  const late = new Promise(r => setTimeout(r, 2500, null));
+  const found = await Promise.all(list.map(p => Promise.race([Promise.all([addressOf(p), p.naming]).then(x => x[0], () => null), late])));
+  shareText(list.map((p, i) => spotText(p, found[i])).join('\n\n'));
+}
+const sharePlace = p => sharePlaces([p]);
 // Vanuit de planner: de bestemming, de route als tekst (alle adressen onder elkaar), of de route als GPX: de open standaard voor
 // routes, voor een fietscomputer of een andere route-app. Nooit je huidige locatie.
 const shareStops = () => filled().filter(s => !s.here);
 const shareDest = () => { const l = filled().at(-1); return l && !l.here ? l : null; };
-// Zit er een straat met huisnummer in de naam? Anders (een museum, een pin) zoeken we het adres erbij
+// Zit er een straat met huisnummer in de naam?
 const hasStreet = name => name.split(',').some(x => /\p{L}.*\s\d/u.test(x.trim()));
-const needAddr = p => !p.z && !p.naming && !hasStreet(p.name);
 function syncShare() {
   const d = shareDest();
   $('pshare').hidden = !d && shareStops().length < 2;
-  // Het adres alvast ophalen: het deelmenu mag alleen vlak na de tik open
-  if (d && needAddr(d)) placeAddress({ lat: d.lat, lon: d.lon }).catch(() => {});
+  // De adressen alvast ophalen: het deelmenu mag alleen vlak na de tik open
+  shareStops().reverse().forEach(addressOf);
 }
 // Met de lijn zoals die op de kaart staat (adressen als punten erbij); is er geen lijn, dan alleen de adressen als route.
 // Een stuk van of naar je huidige locatie gaat niet mee.
@@ -7872,7 +7928,7 @@ $('pshare').addEventListener('click', e => {
   };
   if (d) row('ti-map-pin', 'Bestemming', withoutPostcode(d.name), () => sharePlace(d));
   const names = list.map(p => p.name.split(', ')[0]).join(' → ');
-  row('ti-route', 'Route', names, () => shareText(list.map(p => spotText(p)).join('\n\n')));
+  row('ti-route', 'Route', names, () => sharePlaces(list));
   row('ti-file-export', 'Route (GPX)', names, () => shareGpx(list));
   body.append(ul);
 });
