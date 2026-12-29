@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '558';
+const VERSION = '559';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3486,6 +3486,7 @@ function showRecent() {
   if (listTab === 'routes') {
     const saved = bookmarked();
     if (!saved.length) ul.innerHTML = '<li class="empty">Nog geen routes. Tik bij Recent op het sterretje achter een route om hem hier te bewaren. Met het download-icoontje sla je de kaart op voor onderweg zonder bereik.</li>';
+    ul.prepend(gpxItem());
     for (const r of saved) ul.appendChild(savedItem(r));
     return;
   }
@@ -3691,7 +3692,7 @@ function editRoute() {
   }
   stops = plannedStops() || [HERE, null];
   const c = state.concept;
-  if (state.nav && state.nav.padStops) savedPick = { nav: state.nav, sig: sigOf(state.nav.padStops, 'pedestrian'), trail: true };
+  if (state.nav && state.nav.padStops) savedPick = { nav: state.nav, sig: sigOf(state.nav.padStops, state.nav.mode), trail: true };
   else if (c && c.trail) savedPick = { nav: c.nav, sig: sigOf(c.stops, c.mode), trail: true };
   plan.sig0 = planSig();
   showOverview();
@@ -3775,6 +3776,7 @@ const PLACE_ZOOM = { country: 6, state: 8, province: 8, county: 10, city: 13, to
 const zoomOf = p => (['place', 'boundary'].includes(p.osm_key) ? PLACE_ZOOM[p.osm_value] || PLACE_ZOOM[p.type] : undefined);
 
 function choose(f) {
+  if (f.go) { f.go(); return; }
   if (f.house) { useChoice(f.house, f.title); return; }
   if (f.airport) { chooseAirport(f.airport); return; }
   const p = f.properties;
@@ -7572,7 +7574,8 @@ const coordText = p => `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`;
 function spotIn(text) {
   const v = text.trim(), ok = (lat, lon, name = '') => (Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, name: /\p{L}/u.test(name) ? name.replace(/^[\s,;(]+|[\s,;(]+$/gu, '') : '' } : null);
   let m = /geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)[^?\s]*(?:\?(\S.*))?$/i.exec(v);
-  if (m) {
+  // Staan de coordinaten er ook gewoon in (onze eigen gedeelde tekst), dan die: met de naam ervoor
+  if (m && (/^geo:|:\/\//i.test(v) || !/\d\.\d{3,}\s*,\s+-?\d+\.\d{3,}/.test(v))) {
     let q = /(?:^|&)q=([^&]*)/.exec(m[3] || '')?.[1] || '';
     try { q = decodeURIComponent(q.replace(/\+/g, ' ')); } catch (e) { q = ''; }
     // Android: geo:0,0?q=52.37,4.90(Naam)
@@ -7644,7 +7647,7 @@ async function searchSpot(spot, seq) {
 }
 
 // ---------- Delen (Rik, 29 dec: overal hetzelfde, zonder Verlocidad-link) ----------
-// Overal gewone tekst: naam en adres, dan de coordinaten en de plus code. Daar kan elke kaart-app mee overweg, en ons eigen zoekveld ook.
+// Overal gewone tekst: naam en adres, dan de coordinaten, de plus code en de geo-link. Daar kan elke kaart-app mee overweg, en ons eigen zoekveld ook.
 // Via het deelmenu van de telefoon (Web Share, een open webstandaard): je kiest zelf WhatsApp, mail, Signal enzovoort.
 async function shareText(text) {
   if (navigator.share) {
@@ -7657,7 +7660,7 @@ function spotText(p, addr = '') {
   // "1012JS Amsterdam" zonder komma ertussen: zo herkent een telefoon het als adres
   const tidy = n => n.split(',').map(x => x.trim()).reduce((o, x, i, l) => o + (i ? (i > 1 && l[i - 1].length <= 10 && /\d/.test(l[i - 1]) && !/[a-z]/.test(l[i - 1]) ? ' ' : ', ') : '') + x, '');
   const name = p.name === coordText(p) ? '' : tidy(p.name), more = addr && !p.name.includes(addr) ? tidy(addr) : '';
-  return [name, more, coordText(p), plusCode(p.lat, p.lon)].filter(Boolean).join('\n');
+  return [name, more, coordText(p), plusCode(p.lat, p.lon), 'geo:' + coordText(p).replace(' ', '')].filter(Boolean).join('\n');
 }
 async function sharePlace(p, addr = '') {
   if (!addr && needAddr(p)) addr = await Promise.race([placeAddress({ lat: p.lat, lon: p.lon }).catch(() => ''), new Promise(r => setTimeout(r, 2500, ''))]);
@@ -7676,11 +7679,25 @@ function syncShare() {
   // Het adres alvast ophalen: het deelmenu mag alleen vlak na de tik open
   if (d && needAddr(d)) placeAddress({ lat: d.lat, lon: d.lon }).catch(() => {});
 }
+// Met de lijn zoals die op de kaart staat (adressen als punten erbij); is er geen lijn, dan alleen de adressen als route.
+// Een stuk van of naar je huidige locatie gaat niet mee.
 function routeGpx(list) {
   const x = v => String(v).replace(/[\u0000-\u001f]/g, ' ').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const name = `<name>${x(list.map(p => p.name.split(', ')[0]).join(' → '))}</name>`, at = (tag, lat, lon, more = '') => `<${tag} lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}">${more}</${tag}>\n`;
+  const all = filled(), n = previewNav, segs = [];
+  if (n && !ovOn && n.legs.length === all.length - 1) {
+    n.legs.forEach((l, k) => {
+      if (all[k].here || all[k + 1].here) return;
+      const from = k ? n.legs[k - 1].endIdx : 0, part = n.shape.slice(from, l.endIdx + 1);
+      if (segs.length && segs.at(-1).end === from) { segs.at(-1).pts.push(...part.slice(1)); segs.at(-1).end = l.endIdx; }
+      else segs.push({ pts: part, end: l.endIdx });
+    });
+  }
+  const points = tag => list.map(p => at(tag, p.lat, p.lon, `<name>${x(p.name)}</name>`)).join('');
   return '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Verlocidad" xmlns="http://www.topografix.com/GPX/1/1">\n'
-    + `<rte><name>${x(list.map(p => p.name.split(', ')[0]).join(' → '))}</name>\n`
-    + list.map(p => `<rtept lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"><name>${x(p.name)}</name></rtept>\n`).join('') + '</rte>\n</gpx>\n';
+    + (segs.length ? `${points('wpt')}<trk>${name}<type>${{ auto: 'driving', bicycle: 'cycling' }[travelMode] || 'walking'}</type>\n`
+      + segs.map(g => `<trkseg>\n${g.pts.map(([lon, lat]) => at('trkpt', lat, lon)).join('')}</trkseg>\n`).join('') + '</trk>\n'
+      : `<rte>${name}\n${points('rtept')}</rte>\n`) + '</gpx>\n';
 }
 async function shareGpx(list) {
   const file = new File([routeGpx(list)], 'route.gpx', { type: 'application/gpx+xml' });
@@ -7693,6 +7710,148 @@ async function shareGpx(list) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch (e) { if (e.name !== 'AbortError') toast('Delen lukt niet. Probeer het opnieuw.'); }
+}
+// ---------- Een route van iemand anders: een GPX-bestand of een geplakte gedeelde route ----------
+// Tekst met twee of meer plekken: de regels tot en met de coordinaten zijn de naam; plus code en geo-link van dezelfde plek tellen niet nog eens
+function spotsIn(text) {
+  const out = [];
+  let name = [];
+  for (const line of text.split(/[\r\n]+/).map(x => x.trim()).filter(Boolean)) {
+    const p = spotIn(line);
+    if (!p || p.code) { name.push(line); continue; }
+    const last = out.at(-1);
+    if (last && !name.length && !p.name && dist(ll(last), ll(p)) < 30) continue;
+    out.push({ lat: p.lat, lon: p.lon, name: [...name, p.name].filter(Boolean).join(', ').slice(0, 160) || coordText(p) });
+    name = [];
+  }
+  return out;
+}
+function readGpx(text, file = '') {
+  const doc = new DOMParser().parseFromString(text.replace(/^[^<]+/, ''), 'text/xml'), all = (el, tag) => [...el.getElementsByTagNameNS('*', tag)];
+  const kid = (el, tag) => { const c = el && [...el.children].find(x => x.localName === tag); return c ? c.textContent.trim() : ''; };
+  const pts = list => list.map(e => ({ lat: +e.getAttribute('lat'), lon: +e.getAttribute('lon'), name: kid(e, 'name') }))
+    .filter(p => Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && (p.lat || p.lon));
+  const trk = all(doc, 'trk'), rte = all(doc, 'rte')[0], meta = all(doc, 'metadata')[0];
+  // Meer sporen: achter elkaar zolang ze op elkaar aansluiten
+  let line = [];
+  for (const seg of trk.flatMap(t => all(t, 'trkseg'))) {
+    const c = pts(all(seg, 'trkpt')).map(ll);
+    if (line.length && c.length && seg.parentNode !== trk[0] && dist(line.at(-1), c[0]) > 500) break;
+    line.push(...c);
+  }
+  const via = rte ? pts(all(rte, 'rtept')) : [];
+  let named = [...pts(all(doc, 'wpt')), ...via].filter(p => p.name);
+  // Een route met veel punten is zelf de lijn; met een paar punten zijn het de adressen
+  if (line.length < 2 && via.length > 25) line = via.map(ll);
+  if (via.length > 25) named = named.filter(p => !via.includes(p));
+  line = line.filter((p, i) => !i || p[0] !== line[i - 1][0] || p[1] !== line[i - 1][1]);
+  const type = (kid(trk[0], 'type') || kid(rte, 'type')).toLowerCase();
+  const mode = /cycl|bik|fiets|velo/.test(type) ? 'bicycle' : /driv|car|auto|motor/.test(type) ? 'auto' : /walk|hik|run|foot|wandel|lopen/.test(type) ? 'pedestrian' : travelMode;
+  const title = kid(trk[0], 'name') || kid(rte, 'name') || kid(meta, 'name') || file.replace(/\.[a-z]+$/i, '') || 'GPX';
+  if (line.length > 1) return { title, mode, line, named };
+  return via.length > 1 ? { title, mode, stops: via.map(p => ({ ...p, name: p.name || coordText(p) })) } : null;
+}
+// Minder punten zonder dat de lijn meer dan 4 m verschuift (een opname heeft er vaak een per seconde)
+function thinLine(line, keep) {
+  const on = new Set([0, line.length - 1, ...keep]), marks = [...on].sort((a, b) => a - b), todo = marks.slice(1).map((b, k) => [marks[k], b]);
+  const kx = Math.cos(rad(line[0][1])) * 111320, ky = 110540;
+  while (todo.length) {
+    const [a, b] = todo.pop(), ux = (line[b][0] - line[a][0]) * kx, uy = (line[b][1] - line[a][1]) * ky, l2 = ux * ux + uy * uy;
+    let far = 4, at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const x = (line[i][0] - line[a][0]) * kx, y = (line[i][1] - line[a][1]) * ky, f = l2 ? Math.max(0, Math.min(1, (x * ux + y * uy) / l2)) : 0, d = Math.hypot(x - f * ux, y - f * uy);
+      if (d > far) { far = d; at = i; }
+    }
+    if (at > 0) { on.add(at); todo.push([a, at], [at, b]); }
+  }
+  return [...on].sort((a, b) => a - b);
+}
+const GPX_SPEED = { pedestrian: TRAIL_SPEED, bicycle: 16 / 3.6, auto: 60 / 3.6 };
+// Van een lijn een route: precies die lijn (dus niet herberekenen, net als een wandelpad), zo mogelijk door de routedienst op de
+// kaart gelegd, zodat de afslagen en de stem erbij komen. Lukt dat niet (los terrein, te lang), dan alleen de lijn
+async function gpxRoute(g) {
+  let line = g.line;
+  const n = line.length - 1, at = p => { let b = 0, d = Infinity; line.forEach((q, i) => { const x = dist(q, ll(p)); if (x < d) { d = x; b = i; } }); return { i: b, d }; };
+  const round = dist(line[0], line[n]) < 100, near = (p, i) => p && dist(ll(p), line[i]) < 100, names = new Map(), list = g.named;
+  if (near(list.at(-1), n) && (list.length > 1 || !round)) names.set(n, list.at(-1).name);
+  if (near(list[0], 0) && (list.length > 1 || !names.size)) names.set(0, list[0].name);
+  if (list.length <= 25) for (const p of list) {
+    const x = at(p);
+    if (x.d < 100 && ![...names].some(([i, name]) => i === x.i || name === p.name)) names.set(x.i, p.name);
+  }
+  const [a, b] = await Promise.all([names.has(0) ? '' : trailPlace(line[0]).catch(() => ''), names.has(n) || round ? '' : trailPlace(line[n]).catch(() => '')]);
+  if (!names.has(0)) names.set(0, 'Begin' + (a ? ' · ' + a : ''));
+  if (!names.has(n)) names.set(n, round ? 'Eind (terug bij begin)' : 'Eind' + (b ? ' · ' + b : ''));
+  const keep = thinLine(line, names.keys()), idx = new Map(keep.map((i, k) => [i, k]));
+  line = keep.map(i => line[i]);
+  const bare = trailNav(line, [...names].map(([i, name]) => ({ i: idx.get(i), name })).sort((x, y) => x.i - y.i), g.title), stopsList = bare.stops;
+  const marks = [0, ...bare.nav.legs.map(l => l.endIdx)];
+  let nav = await walkTrace(line, stopsList, marks, g.mode).catch(() => null);
+  if (nav && (Math.abs(nav.total / bare.nav.total - 1) > .1 || strays(nav, bare.nav) || strays(bare.nav, nav))) nav = null;
+  const voiced = !!nav;
+  nav = nav || bare.nav;
+  if (!voiced || g.mode === 'bicycle') {
+    for (const l of nav.legs) l.time = (l.end - l.begin) / GPX_SPEED[g.mode];
+    nav.time = nav.legs.reduce((t, l) => t + l.time, 0);
+  }
+  return { nav: Object.assign(nav, { mode: g.mode, trail: true, gpx: voiced }), stops: stopsList };
+}
+// Bewaren bij Routes en openen in de planner
+async function openGpx(g) {
+  if (g.stops) { openStops(g.stops, g.mode); return; }
+  toast('Route berekenen…', 20000);
+  const { nav, stops: list } = await gpxRoute(g);
+  const same = loadSaved().find(r => savedSig(r) === sigOf(list, g.mode));
+  // Een andere route met dezelfde plekken: de titel erbij, anders halen we ze door elkaar
+  if (same && same.label !== g.title) list[0].name += ` (${g.title})`;
+  const sig = sigOf(list, g.mode), old = loadSaved().find(r => savedSig(r) === sig);
+  const r = { id: old ? old.id : Date.now().toString(36), stops: list.map(place), mode: g.mode, km: Math.round(nav.total / 100) / 10, offline: false, bookmark: true, trail: true, sig, label: g.title };
+  await (await caches.open(ROUTE_CACHE)).put(routeUrl(r.id), new Response(JSON.stringify(freshNav(nav))));
+  storeSaved([r, ...loadSaved().filter(x => x.id !== r.id)]);
+  $('toast').hidden = true;
+  await openSaved(r);
+}
+function openStops(list, mode) {
+  stops = list.map(place);
+  if (mode) setTravelMode(mode);
+  savedPick = null;
+  plan.backHome = true;
+  plan.from = null;
+  showOverview();
+}
+const gpxFail = () => toast('Deze route kan ik niet lezen');
+async function gpxFile(file) {
+  const g = readGpx(await file.text(), file.name);
+  if (!g) { gpxFail(); return; }
+  try { await openGpx(g); } catch (e) { gpxFail(); }
+}
+// Bovenaan de tab Routes: een GPX-bestand van je telefoon. Zonder soort bestand erbij: de iPhone maakt een .gpx anders grijs
+function gpxItem() {
+  const li = document.createElement('li');
+  li.className = 'recent airport';
+  li.innerHTML = `<label class="row gpxrow">${iconHtml('ti-file-import')}<div class="rtext"><div class="r1">GPX openen</div></div><input type="file" aria-label="GPX openen"></label>`;
+  li.querySelector('input').addEventListener('change', e => { const f = e.target.files[0]; if (f) gpxFile(f).catch(gpxFail); e.target.value = ''; });
+  return li;
+}
+// Geplakt in het zoekveld: een route als enig resultaat. Geeft false als het geen route is
+function pasteRoute(text) {
+  const gpx = /<gpx[\s>]/i.test(text), g = gpx ? readGpx(text) : null, list = gpx ? [] : spotsIn(text);
+  if (gpx ? !g : list.length < 2) return false;
+  clearTimeout(searchTimer);
+  searchSeq++;
+  firstRecent = null;
+  const title = g ? g.title : list.map(p => (p.name === coordText(p) ? p.name : p.name.split(', ')[0])).join(' → '), li = document.createElement('li');
+  const go = () => { field().blur(); if (g) openGpx(g).catch(gpxFail); else openStops(list); };
+  li.className = 'recent airport';
+  li.innerHTML = `<div class="row">${iconHtml('ti-route')}<div class="rtext"><div class="r1" data-nt></div><div class="r2" data-nt></div></div></div>`;
+  li.querySelector('.r1').textContent = title;
+  li.querySelector('.r2').textContent = g ? (g.line ? 'GPX · ' + fmtDist(g.line.slice(1).reduce((t, p, i) => t + dist(g.line[i], p), 0)) : 'GPX') : list.map(coordText).join(' → ');
+  li.addEventListener('click', go);
+  firstResult = { go };
+  field().value = title;
+  updateClear();
+  $('results').replaceChildren(li);
+  return true;
 }
 $('pshare').addEventListener('click', e => {
   e.stopPropagation();
@@ -7951,10 +8110,14 @@ $('qform').addEventListener('submit', e => { e.preventDefault(); submitSearch();
 $('q').addEventListener('input', onSearchInput);
 // Een gedeelde plek plakken: het zoekveld laat regeleinden weg, en dan loopt het huisnummer in de coordinaten over
 $('q').addEventListener('paste', e => {
-  const text = (e.clipboardData?.getData('text') || '').trim();
+  const file = [...(e.clipboardData?.files || [])].find(f => /\.gpx$/i.test(f.name)), text = (e.clipboardData?.getData('text') || '').trim();
+  if (file) { e.preventDefault(); gpxFile(file).catch(gpxFail); return; }
+  if (/<gpx[\s>]/i.test(text)) { e.preventDefault(); if (!pasteRoute(text)) gpxFail(); return; }
   if (!/[\r\n]/.test(text)) return;
   e.preventDefault();
-  field().setRangeText(text.replace(/\s*[\r\n]+\s*/g, ', '), field().selectionStart, field().selectionEnd, 'end');
+  if (pasteRoute(text)) return;
+  const [p] = spotsIn(text), put = p ? (p.name === coordText(p) ? p.name : `${p.name}, ${coordText(p)}`) : text.replace(/\s*[\r\n]+\s*/g, ', ');
+  field().setRangeText(put, field().selectionStart, field().selectionEnd, 'end');
   onSearchInput();
 });
 document.querySelectorAll('.modes button').forEach(b => b.addEventListener('click', () => {
@@ -10536,24 +10699,26 @@ async function mooiRoute(pts, line, all, mode = travelMode) {
 // De mooie wandelroute: de lijn van BRouter, door de routedienst op de kaart gelegd (trace_route). Dan krijgt hij
 // afslagen zoals elke looproute. Bij elke tussenstop een nieuwe etappe, op het punt van de lijn het dichtst bij de
 // stop. Komen er niet zoveel etappes uit als er stops zijn: geen mooie route.
-async function walkTrace(shape, pts) {
-  const cut = new Set([0, shape.length - 1]);
+// marks: waar de stops op de lijn liggen, als we dat al weten (een GPX, zie gpxRoute)
+async function walkTrace(shape, pts, marks = null, mode = 'pedestrian') {
+  const cut = new Set(marks || [0, shape.length - 1]);
   let j = 0;
-  for (const p of pts.slice(1, -1)) {
+  if (!marks) for (const p of pts.slice(1, -1)) {
     let bd = Infinity, bi = j;
     for (let i = j; i < shape.length; i++) { const d = dist(shape[i], ll(p)); if (d < bd) { bd = d; bi = i; } }
     cut.add(j = bi);
   }
   const body = {
     shape: shape.map(([lon, lat], i) => ({ lon, lat, ...(cut.has(i) && { type: 'break' }) })),
-    costing: 'pedestrian', shape_match: 'map_snap',
-    costing_options: { pedestrian: { ferry_cost: 0, ...OPEN_GATES } },
+    // De fiets ook als lopen: dan mag elk pad, en de lijn ligt al vast
+    costing: mode === 'auto' ? 'auto' : 'pedestrian', shape_match: 'map_snap',
+    ...(mode === 'auto' ? { turn_lanes: true } : { costing_options: { pedestrian: { ferry_cost: 0, ...OPEN_GATES } } }),
     language: VALHALLA_LANG, directions_options: { units: 'kilometers', language: VALHALLA_LANG },
   };
   const r = await fetch(`${VALHALLA}/trace_route`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined }).then(x => x.json());
   if (!r.trip || r.trip.legs.length !== pts.length - 1) return null;
-  return navFromTrip(r.trip, 'pedestrian', pts.slice(1));
+  return navFromTrip(r.trip, mode, pts.slice(1));
 }
 
 // De loopstukken als afstanden langs de route; korter dan 10 m (een stoeprand, een stukje plein) telt niet
@@ -12183,7 +12348,7 @@ function voicePair(n, m, v) {
 const STEM_TURN = new Set([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 22, 23, 24]);
 function stemRoute(n) {
   const at = m => n.cum[m.ruw != null ? m.ruw : m.begin_shape_index];
-  return { mode: n.mode, total: n.total, shape: n.shape, cum: n.cum, kaal: !!n.trail, legs: n.legs.map(l => [l.begin, l.end]),
+  return { mode: n.mode, total: n.total, shape: n.shape, cum: n.cum, kaal: !!n.trail && !n.gpx, legs: n.legs.map(l => [l.begin, l.end]),
     mans: n.maneuvers.filter(m => !m.extra).map(m => ({ type: m.was != null ? m.was : m.type, at: at(m), exit: m.roundabout_exit_count })),
     side: n.maneuvers.filter(m => m.type >= 4 && m.type <= 6).map(m => [at(m), m.type, m.leg]),
     nodes: n.nodes || [], wide: n.over ? [n.over, ...(n.wide || [])] : n.wide || [], steek: n.steek || null, bridges: n.bridges || [], brugTot: n.brugTot || [], parken: n.parken || [], zonder: n.zonder || [], lopen: (n.mode === 'bicycle' && n.walkParts) || [] };

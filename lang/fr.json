@@ -637,6 +637,8 @@
  "Vertrek nu": "Départ maintenant",
  "Vertrek {0}": "Départ {0}",
  "Vertrektijd": "Heure de départ",
+ "GPX openen": "Ouvrir un GPX",
+ "Deze route kan ik niet lezen": "Je ne peux pas lire cet itinéraire",
  "Tram": "Tram",
  "Bus": "Bus",
  "Boot": "Ferry",
