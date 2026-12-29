@@ -80,8 +80,26 @@ function ovTrip(i) {
     leg.ink = own ? (/^[0-9a-f]{6}$/i.test(l.routeTextColor || '') ? '#' + l.routeTextColor : light > 150 ? '#000000' : '#ffffff') : '#ffffff';
     return leg;
   });
-  return { a: i.startTime, b: i.endTime, legs };
+  return { a: i.startTime, b: i.endTime, legs, out: ovOutside(i.legs) };
 }
+// Overstappen van of op de metro via de straat, naar een ander station: dan ga je de poortjes uit en kost het een extra kaartje
+// (Rik, 29 dec). De dienst zegt niets over poortjes, dus: een ander station (eigen nummer en een andere naam), en minstens driekwart
+// van het looppad op straathoogte of hoger. Een ondergrondse gang tussen twee stations telt dus niet
+const OV_METRO = /^(SUBWAY|METRO)$/, OV_CITY = /^(SUBWAY|METRO|REGIONAL_RAIL|SUBURBAN)$/;
+const OV_COMMON = ['underground', 'saint', 'place', 'porte', 'street'];
+const ovStem = n => ovWords(n.replace(/\(.*?\)/g, '')).filter(w => !OV_COMMON.includes(w));
+function ovOutside(legs) {
+  return legs.some((l, i) => {
+    const p = legs[i - 1], n = legs[i + 1];
+    if (l.mode !== 'WALK' || !p || !n || ![p, n].every(x => OV_CITY.test(x.mode)) || ![p, n].some(x => OV_METRO.test(x.mode))) return false;
+    const a = l.from, b = l.to, words = ovStem(a.name);
+    if ((a.parentId && a.parentId === b.parentId) || a.name === b.name || ovStem(b.name).some(w => words.includes(w))) return false;
+    const len = q => (l.steps || []).filter(q).reduce((s, x) => s + x.distance, 0), all = len(() => true);
+    return all > 30 && len(x => x.fromLevel >= 0 && x.toLevel >= 0) >= all * .75;
+  });
+}
+// Alleen als er echt geen andere reis is, blijft zo'n overstap staan
+const ovInside = list => { const good = list.filter(t => !t.out); return good.some(t => ovRides(t).length) ? good : list; };
 const ovRides = tr => tr.legs.filter(l => !l.walk);
 // Bij een adres klopt de tijdzone niet altijd (Londen kreeg de Nederlandse): die van de halte ernaast nemen
 function ovZones(tr) {
@@ -131,7 +149,7 @@ const ovBest = list => list.reduce((s, x) => (!s || x.b < s.b || (x.b === s.b &&
 // Door de tussenstops heen: per reis verder vanaf de aankomst, plus hoelang je daar blijft
 async function ovSearch(pts, stays, places) {
   const station = await Promise.all(places.map(ovStation));
-  const plan = async (k, when) => (await ovPlan(pts[k], pts[k + 1], when)).map(tr => ovTrim(tr, pts[k], pts[k + 1], station[k], station[k + 1]));
+  const plan = async (k, when) => ovInside(await ovPlan(pts[k], pts[k + 1], when)).map(tr => ovTrim(tr, pts[k], pts[k + 1], station[k], station[k + 1]));
   let trips = ovPick(await plan(0, ovWhen()));
   for (let k = 1; k < pts.length - 1; k++) {
     const found = await Promise.all(trips.map(async tr => {
