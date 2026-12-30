@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '577';
+const VERSION = '578';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2902,7 +2902,7 @@ const NEAR = {
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema', 'library', ...VENUES],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
   // Gebouwen met een architect of bouwstijl, uit Wikidata; zie archNear
-  arch: { label: 'Architectuur', icon: 'ti-building-skyscraper', tags: {} },
+  arch: { label: 'Archi', icon: 'ti-building-skyscraper', tags: {} },
   // Wandelpaden uit OpenStreetMap (Waymarked Trails), zie showWalkNear
   walk: { label: 'Wandel', icon: 'ti-trekking', tags: {} },
   // Sporten: uit de kaarttegels, aangevuld met de zoekdienst (de tegels kennen geen sportscholen en sauna's), zie sportNear
