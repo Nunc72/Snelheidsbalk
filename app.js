@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '576';
+const VERSION = '577';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2901,6 +2901,8 @@ const NEAR = {
   culture: { label: 'Cultuur', icon: 'ti-building-arch',
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema', 'library', ...VENUES],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
+  // Gebouwen met een architect of bouwstijl, uit Wikidata; zie archNear
+  arch: { label: 'Architectuur', icon: 'ti-building-skyscraper', tags: {} },
   // Wandelpaden uit OpenStreetMap (Waymarked Trails), zie showWalkNear
   walk: { label: 'Wandel', icon: 'ti-trekking', tags: {} },
   // Sporten: uit de kaarttegels, aangevuld met de zoekdienst (de tegels kennen geen sportscholen en sauna's), zie sportNear
@@ -2925,7 +2927,7 @@ const KIND_NL = {
   miniature_golf: 'Midgetgolf', skate: 'Skaten', horse_riding: 'Paardrijden', climbing: 'Klimmen', soccer: 'Voetbal', hockey: 'Hockey', basketball: 'Basketbal',
   athletics: 'Atletiek', martial_arts: 'Vechtsport', dance: 'Dansen',
   bar: 'Bar', nightclub: 'Club', music_cafe: 'Muziekcafé', music_venue: 'Podium',
-  community_centre: 'Ontmoetingscentrum', library: 'Bibliotheek',
+  community_centre: 'Ontmoetingscentrum', library: 'Bibliotheek', architecture: 'Architectuur',
 };
 // Het icoon per soort plek (Tabler), voor de plekken met kaartjes; andere soorten de winkelpui
 const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_food: 'ti-burger', pub: 'ti-beer', biergarten: 'ti-beer',
@@ -2941,7 +2943,7 @@ const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_fo
   miniature_golf: 'ti-golf', skate: 'ti-skateboard', horse_riding: 'ti-horse', climbing: 'ti-mountain', soccer: 'ti-ball-football', hockey: 'ti-cricket', basketball: 'ti-ball-basketball',
   athletics: 'ti-stopwatch', martial_arts: 'ti-karate', dance: 'ti-music',
   bar: 'ti-glass-cocktail', nightclub: 'ti-disc', music_cafe: 'ti-guitar-pick', music_venue: 'ti-microphone-2',
-  community_centre: 'ti-messages', library: 'ti-books' };
+  community_centre: 'ti-messages', library: 'ti-books', architecture: 'ti-building-skyscraper' };
 // Een icoon delen mag alleen binnen zo'n groep (echt hetzelfde soort plek). Verschillende dingen met hetzelfde
 // icoon (dierentuin en dierenwinkel hadden allebei een pootje) geven een waarschuwing in de console.
 const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_house', 'chalet'], ['gallery', 'arts_centre'],
@@ -3230,11 +3232,13 @@ const FILTER = {
   shops: { kinds: kindsOf('shops') },
   culture: { kinds: kindsOf('culture', 'music_cafe', ...PARKS) },
   out: { kinds: kindsOf('out', 'music_cafe') },
+  // fixed: geen lijstje, alle keuzes staan er meteen als chip (Rik, 30 dec)
+  arch: { kinds: { modern: 'Modern', old: 'Historisch', open: 'Vaak open' }, fixed: true },
 };
 for (const [cat, f] of Object.entries(FILTER)) {
   const read = k => { try { return (JSON.parse(localStorage.getItem(cat + k)) || []).filter(x => f.kinds[x]); } catch (e) { return []; } };
   f.pick = read('Pick');
-  f.chips = [...new Set([...read('Chips'), ...f.pick])];
+  f.chips = f.fixed ? Object.keys(f.kinds) : [...new Set([...read('Chips'), ...f.pick])];
 }
 const picked = (cat, sub) => cat === 'sport' || !FILTER[cat] || !FILTER[cat].pick.length || FILTER[cat].pick.includes(sub);
 // Sleutel om een lijst te onthouden: het filter hoort erbij
@@ -3332,7 +3336,7 @@ function kindSearch(wait) {
 }
 // on: aan of uit; keep: een soort die uit gaat houdt zijn chip
 function setKind(k, on, keep) {
-  const f = FILTER[kindCat], was = f.pick.join(), fresh = on && !f.chips.includes(k);
+  const f = FILTER[kindCat], was = f.pick.join(), fresh = on && !f.fixed && !f.chips.includes(k);
   filterTurn++;
   if (fresh) f.chips.push(k);
   if (!on && !keep) f.chips = f.chips.filter(x => x !== k);
@@ -3365,13 +3369,14 @@ function renderKinds() {
   el.hidden = !cat;
   if (!cat) return;
   const f = FILTER[cat];
+  $('kindbtn').hidden = !!f.fixed;
   if (cat !== kindCat) {
     kindCat = cat;
     clearTimeout(kindTimer);
     $('kindchips').scrollLeft = 0;
     $('kindname').textContent = NEAR[cat].label;
     for (const x of [el, list, $('kindbtn')]) x.setAttribute('aria-label', NEAR[cat].label);
-    list.replaceChildren(...Object.entries(f.kinds).map(([k, label]) => {
+    list.replaceChildren(...Object.entries(f.fixed ? {} : f.kinds).map(([k, label]) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.kind = k;
@@ -3389,11 +3394,11 @@ function renderKinds() {
     const chip = document.createElement('span'), on = f.pick.includes(k), name = f.kinds[k];
     chip.className = 'spchip' + (on ? ' on' : '');
     chip.dataset.chip = k;
-    chip.innerHTML = `<button type="button" class="spname" aria-pressed="${on}">${name}</button><button type="button" class="spx"><i class="ti ti-x" aria-hidden="true"></i></button>`;
+    chip.innerHTML = `<button type="button" class="spname" aria-pressed="${on}">${name}</button>` + (f.fixed ? '' : '<button type="button" class="spx"><i class="ti ti-x" aria-hidden="true"></i></button>');
     const [flip, x] = chip.children;
-    x.setAttribute('aria-label', t('Verwijderen') + ': ' + t(name));
+    x?.setAttribute('aria-label', t('Verwijderen') + ': ' + t(name));
     flip.addEventListener('click', () => setKind(k, !f.pick.includes(k), true));
-    x.addEventListener('click', () => setKind(k, false));
+    x?.addEventListener('click', () => setKind(k, false));
     return chip;
   }));
   chips.scrollLeft = left;
@@ -3449,6 +3454,7 @@ function nearList(cat, at, want = 5) {
   const key = catKey(cat) + '|' + want + '|' + at.lat.toFixed(3) + '|' + at.lon.toFixed(3) + (cat === 'charging' ? '|' + Math.floor(Date.now() / NDW_FRESH) : '');
   return keepList(nearMemo, key, async () => {
       if (cat === 'train') return stationsNear(at, want, want >= 25);
+      if (cat === 'arch') return archNear(at, want);
       if (cat === 'sport') {
         const base = await sportAround(at), near = await sportNear(at, 25, base);
         return (near.length >= 5 || photonBusy() ? near : await sportNear(at, 100, base)).slice(0, 25);
@@ -3552,8 +3558,8 @@ async function rankAlong(cat, n, a0, a1, o) {
     const [x1, y1] = tileAt(q.lon - dLon, q.lat + dLat, POI_Z), [x2, y2] = tileAt(q.lon + dLon, q.lat - dLat, POI_Z);
     for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) ids.add(x + '/' + y);
   }
-  const tiles = cat === 'train' ? [] : await Promise.all([...ids].map(k => poiTile(...k.split('/').map(Number))));
-  let found = cat === 'train' ? await stationsNear(ref, 50) : cat === 'sport' ? sportList(sportTiles(tiles), ref, FILTER.sport.pick) : tileItems(cat, tiles, ref);
+  const tiles = cat === 'train' || cat === 'arch' ? [] : await Promise.all([...ids].map(k => poiTile(...k.split('/').map(Number))));
+  let found = cat === 'train' ? await stationsNear(ref, 50) : cat === 'arch' ? await archAround(ref, (Math.max(...near.map(c => dist(c, ll(ref)))) + side) / 1000) : cat === 'sport' ? sportList(sportTiles(tiles), ref, FILTER.sport.pick) : tileItems(cat, tiles, ref);
   // Laadpalen: ook die van NDW (met vrij of bezet) in het vak rond dit stuk route
   if (cat === 'charging') {
     const lats = near.map(c => c[1]), lons = near.map(c => c[0]), dLon = dLat / Math.cos(rad(ref.lat));
@@ -3625,6 +3631,7 @@ function nearItem(p, cat, list, route) {
   li.innerHTML = `<div class="row">${iconHtml(p.icon || NEAR[cat].icon)}<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div><span class="dist"></span></div>`;
   li.querySelector('.r1').textContent = p.title;
   li.querySelector('.r2').textContent = p.sub;
+  if (p.photo) archThumb(li.querySelector('.row').firstElementChild, p);
   // Metro: de lijnen als kleine bolletjes in hun kleur (de tekst blijft voor de schermlezer)
   if (p.mlines?.length) {
     const r2 = li.querySelector('.r2');
@@ -5047,10 +5054,99 @@ function fillTrailCard(c, t, info) {
   acts.querySelector('[data-act="go"]').addEventListener('click', () => startTrailNav(t, info, c.classList.contains('rev')));
 }
 
+// ---------- Architectuur ----------
+// Gebouwen met een foto en een architect of bouwstijl, uit Wikidata (CC0), door tools/architecture.py klaargezet in vakken
+// van een halve graad op de branch arch-data. De foto's staan op Wikimedia Commons.
+const ARCH = 'https://raw.githubusercontent.com/Nunc72/Snelheidsbalk/arch-data/v1/';
+const archMemo = new Map();
+function archFile(name) {
+  if (!archMemo.has(name)) {
+    const p = fetch(ARCH + name + '.json', { signal: AbortSignal.timeout(20000) }).then(r => { if (!r.ok) throw new Error('geen verbinding'); return r.json(); });
+    archMemo.set(name, p);
+    p.catch(() => archMemo.delete(name));
+  }
+  return archMemo.get(name);
+}
+// Alles binnen km, dichtstbij eerst, met het filter. Modern en Historisch samen is allebei; Vaak open komt daar nog bovenop
+async function archAround(at, km) {
+  const [cells, words] = await Promise.all([archFile('index').then(l => new Set(l)), archFile('namen-' + LANG)]);
+  const [w, s, e, n] = boxAround(at, km).map(v => Math.floor(v * 2)), want = [];
+  for (let y = s; y <= n; y++) for (let x = w; x <= e; x++) if (cells.has(y + '_' + x)) want.push(y + '_' + x);
+  const pick = FILTER.arch.pick, ages = [pick.includes('modern') && 1, pick.includes('old') && 2].filter(Boolean), out = [];
+  for (const row of (await Promise.all(want.map(archFile))).flat()) {
+    const [lat, lon, base, names, year, architect, styles, types, age, open, photo, q, fame] = row, d = dist([at.lon, at.lat], [lon, lat]);
+    if (d > km * 1000 || (ages.length && !ages.includes(age)) || (pick.includes('open') && !open)) continue;
+    const title = names && names[LANG] || base, say = l => l.map(k => words[k]).filter(Boolean).join(', ');
+    out.push({ lat, lon, title, name: title, d, sub: [architect || say(styles), year || ''].filter(Boolean).join(' · ') || say(types), kind: KIND_NL.architecture,
+      icon: SHOP_ICON.architecture, named: true, architect, year, style: say(styles), type: say(types), age, open, photo, q, fame });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+async function archNear(at, want) {
+  let l = [];
+  for (const km of [5, 25, 100]) {
+    l = await archAround(at, km);
+    if (l.length >= (km === 5 ? want : 10)) break;
+  }
+  return l.slice(0, 25);
+}
+const archPhoto = (p, width) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(p.photo)}?width=${width}`;
+function archThumb(icon, p) {
+  const img = document.createElement('img');
+  img.className = 'athumb';
+  img.alt = '';
+  img.loading = 'lazy';
+  img.src = archPhoto(p, 250);
+  img.addEventListener('error', () => img.replaceWith(icon));
+  icon.replaceWith(img);
+}
+// Het kaartje: de foto onder de naam, en onder de knoppen wat we van het gebouw weten
+function archCard(c, p) {
+  const box = document.createElement('div');
+  box.className = 'aphoto';
+  box.innerHTML = '<img alt="" loading="lazy"><a target="_blank" rel="noopener" hidden></a>';
+  const img = box.firstChild;
+  img.src = archPhoto(p, 960);
+  img.addEventListener('error', () => box.remove());
+  c.querySelector('.phead').after(box);
+  const info = document.createElement('div');
+  info.className = 'shopinfo afacts';
+  const chips = [p.age === 1 && ['ti-building-skyscraper', 'Modern'], p.age === 2 && ['ti-building-arch', 'Historisch'], p.open && ['ti-door', 'Vaak open']].filter(Boolean);
+  info.innerHTML = (chips.length ? `<div class="chips">${chips.map(([icon, text]) => `<span><i class="ti ${icon}" aria-hidden="true"></i>${text}</span>`).join('')}</div>` : '') + '<ul></ul>';
+  for (const [k, v] of [['Architect', p.architect], ['Jaar', p.year], ['Stijl', p.style], ['Soort', p.type]]) if (v) archFact(info, k, v);
+  c.querySelector('.shopinfo').before(info);
+}
+function archFact(box, k, v, href) {
+  const li = document.createElement('li');
+  li.innerHTML = `<span class="k">${k}</span><${href ? 'a target="_blank" rel="noopener"' : 'span'} class="v" data-nt></${href ? 'a' : 'span'}>`;
+  li.lastChild.textContent = v;
+  if (href) li.lastChild.href = href;
+  box.querySelector('ul').append(li);
+}
+// Pas als het kaartje in beeld komt: de maker van de foto (Commons) en de link naar Wikipedia
+function archMore(c, p) {
+  const ask = (host, o) => fetch(`https://${host}/w/api.php?` + new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...o }), { signal: AbortSignal.timeout(10000) }).then(r => r.json());
+  ask('commons.wikimedia.org', { action: 'query', prop: 'imageinfo', iiprop: 'url|extmetadata', iiextmetadatafilter: 'Artist|LicenseShortName', titles: 'File:' + p.photo }).then(j => {
+    const i = j.query.pages[0].imageinfo[0], m = i.extmetadata || {}, a = c.querySelector('.aphoto a');
+    if (!a) return;
+    const who = new DOMParser().parseFromString(m.Artist?.value || '', 'text/html').body.textContent.trim().replace(/\s+/g, ' ');
+    a.textContent = [who, m.LicenseShortName?.value].filter(Boolean).join(', ') || 'Wikimedia Commons';
+    a.href = i.descriptionurl;
+    a.hidden = false;
+  }).catch(() => {});
+  ask('www.wikidata.org', { action: 'wbgetentities', ids: 'Q' + p.q, props: 'sitelinks' }).then(j => {
+    const l = j.entities['Q' + p.q].sitelinks || {}, wikis = Object.keys(l).filter(k => /^[a-z_]+wiki$/.test(k) && !/^(commons|species|meta|wikidata|simple)wiki$/.test(k));
+    const k = [LANG + 'wiki', 'enwiki'].find(x => l[x]) || wikis[0];
+    if (!k) return;
+    const g = k.slice(0, -4).replace(/_/g, '-');
+    archFact(c.querySelector('.afacts'), 'Wikipedia', l[k].title, `https://${g}.wikipedia.org/wiki/${encodeURIComponent(l[k].title)}`);
+  }).catch(() => {});
+}
+
 // ---------- Plekken uit In de buurt als kaartjes (eerst Winkels) ----------
 // Net als bij wandelpaden: onderin een kaartje per plek, opzij vegen gaat de lijst af. Op de kaart alle
 // plekken met hun icoon, de gekozen groot, en een stippellijn vanaf je positie (of het midden van de kaart).
-const PLACE_CARDS = new Set(['shops', 'sport', 'out', 'food', 'shop', 'sleep', 'culture', 'money']);
+const PLACE_CARDS = new Set(['shops', 'sport', 'out', 'food', 'shop', 'sleep', 'culture', 'money', 'arch']);
 function openPlaces(p, list) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
   let at = list.nearAt || cardFrom();
@@ -5076,7 +5172,8 @@ function placeCard(p) {
     + '<button type="button" data-act="pick" class="tkies"><i class="ti ti-check" aria-hidden="true"></i>Kies</button></div>'
     + '<div class="shopinfo"></div>';
   c.querySelector('.t1').textContent = p.title;
-  c.querySelector('.t2').textContent = [fmtDist(p.d), p.kind || p.sub].filter(Boolean).join(' · ');
+  c.querySelector('.t2').textContent = [fmtDist(p.d), p.photo ? p.architect : p.kind || p.sub].filter(Boolean).join(' · ');
+  if (p.photo) archCard(c, p);
   const px = c.querySelector('.px');
   px.addEventListener('click', e => { e.stopPropagation(); closeTrail(); });
   px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(); });
@@ -5117,8 +5214,9 @@ function showPlaceCard(i) {
       box.querySelector('span').textContent = t;
       box.hidden = false;
     });
+    if (p.photo) archMore(c, p);
     const call = c.querySelector('[data-act="call"]');
-    fillShopInfo(c.querySelector('.shopinfo'), p, t => {
+    fillShopInfo(c.querySelector('.shopinfo:not(.afacts)'), p, t => {
       const tel = t && (t.phone || t['contact:phone']);
       if (tel) { call.dataset.tel = tel.split(';')[0].replace(/[^+\d]/g, ''); call.disabled = false; }
     });
@@ -6997,6 +7095,11 @@ async function poisHere(pois, at, box) {
   if (cat === 'parking') return (await (f.zone ? parkZonesNear(at) : parkGaragesNear(at))).filter(p => p.zone || inBox(p));
   if (cat === 'train') return near((await stationsNear(at, 25, true, box)).filter(p => (f.metro != null ? p.metro != null : p.metro == null && (p.icon === 'mi-plane') === (f.icon === 'mi-plane'))));
   const w = box.getWest(), e = box.getEast(), s = box.getSouth(), n = box.getNorth(), half = hereHalf(box);
+  if (cat === 'arch') {
+    // Passen ze niet allemaal, dan bij een groot stuk kaart de bekendste
+    const all = (await archAround(at, half * 1.5)).filter(inBox);
+    return near((half <= 3 ? all : all.sort((a, b) => b.fame - a.fame)).slice(0, 25));
+  }
   if (half <= 3) return near((await nearList(cat, at, 25)).filter(inBox));
   const pts = [at, ...[[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([x, y]) => ({ lon: w + x * (e - w), lat: s + y * (n - s) }))];
   const picks = [...FILTER.sport.pick], tags = picks.length ? sportTags(picks) : [...SPORT_WIDE, ...sportTags([])];
@@ -13946,7 +14049,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // installeren of op een ander toestel. Uit de code volgen het adres van de back-up, de schrijfsleutel
 // en de sleutel waarmee alles op de telefoon versleuteld wordt: de server ziet alleen onleesbare tekst.
 const BACKUP_URL = 'https://verlocidad-backup.verlocidad.workers.dev';
-const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'sportPick', 'sportChips', 'shopsPick', 'shopsChips', 'culturePick', 'cultureChips', 'foodPick', 'foodChips', 'outPick', 'outChips', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
+const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'sportPick', 'sportChips', 'shopsPick', 'shopsChips', 'culturePick', 'cultureChips', 'foodPick', 'foodChips', 'outPick', 'outChips', 'archPick', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
   'moreText', 'recent', 'routes', 'savedRoutes', 'screenOn', 'traffic', 'trailOff2', 'travelMode', 'walks'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
