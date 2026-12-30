@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '570';
+const VERSION = '571';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -53,12 +53,13 @@ function photonGet(path, params) {
   job.catch(() => { photonMemo.delete(url); photonMiss++; });
   return job;
 }
-// Een lijst onthouden, maar niet als de zoekdienst onderweg uitviel: dan de volgende keer opnieuw
+// Een lijst onthouden, maar niet als de zoekdienst onderweg uitviel of je het filter ondertussen veranderde: dan de volgende keer opnieuw
+let filterTurn = 0;
 function keepList(memo, key, make) {
   if (!memo.has(key)) {
-    const was = photonMiss, p = make();
+    const was = photonMiss, turn = filterTurn, p = make();
     memo.set(key, p);
-    p.then(() => { if (photonMiss !== was) memo.delete(key); }, () => memo.delete(key));
+    p.then(() => { if (photonMiss !== was || filterTurn !== turn) memo.delete(key); }, () => memo.delete(key));
   }
   return memo.get(key);
 }
@@ -2874,6 +2875,8 @@ function savedItem(r) {
 }
 
 // ---------- In de buurt: plekken per soort, dichtstbij eerst (Photon) ----------
+// Uitgaan, podia, lezingen en ontmoeting; onder Uit en onder Cultuur
+const VENUES = ['nightclub', 'music_venue', 'concert_hall', 'events_venue', 'conference_centre', 'community_centre', 'social_centre'];
 // Sporten zoals de kaarttegels ze noemen, en bij welke sport uit SPORTS ze horen
 const SPORT_SUB = { yoga: 'yoga', tennis: 'tennis', padel: 'padel', squash: 'squash', golf: 'golf_course', skateboard: 'skate', equestrian: 'horse_riding',
   climbing: 'climbing', soccer: 'soccer', field_hockey: 'hockey', basketball: 'basketball', athletics: 'athletics', boxing: 'martial_arts',
@@ -2886,7 +2889,7 @@ const NEAR = {
   // Treinstations uit de eigen stationslijst (geen tram- of bushaltes), zie stationsNear
   // Bij Dichtbij ook de vijf dichtstbijzijnde metrostations (metro.json), vóór de treinen en luchthavens
   train: { label: 'Station', icon: 'mi-station', tags: {} },
-  food: { label: 'Eten', icon: 'ti-tools-kitchen-2', tags: { amenity: ['restaurant', 'cafe', 'fast_food', 'pub', 'biergarten', 'ice_cream'] } },
+  food: { label: 'Eten', icon: 'ti-tools-kitchen-2', tags: { amenity: ['restaurant', 'cafe', 'fast_food', 'pub', 'bar', 'biergarten', 'ice_cream'] } },
   shop: { label: 'Super', icon: 'ti-shopping-cart', tags: { shop: ['supermarket'] } },
   // Winkels en zaken: elke soort met een eigen icoon (SHOP_ICON); supermarkten staan ook onder Super
   shops: { label: 'Winkel', icon: 'ti-building-store',
@@ -2900,8 +2903,10 @@ const NEAR = {
   sport: { label: 'Sport', icon: 'ti-run', tags: { leisure: ['sports_centre', 'swimming_pool', 'swimming_area', 'water_park', 'golf_course', 'miniature_golf', 'ice_rink'],
     sport: Object.keys(SPORT_SUB) } },
   culture: { label: 'Cultuur', icon: 'ti-building-arch',
-    tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema'],
+    tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema', ...VENUES],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
+  // Uit: een avond uit. Podia, clubs, lezingen en ontmoeting (VENUES) staan ook onder Cultuur
+  out: { label: 'Uit', icon: 'ti-confetti', tags: { amenity: ['bar', 'pub', 'biergarten', 'theatre', 'cinema', 'arts_centre', ...VENUES] } },
   // Wandelpaden uit OpenStreetMap (Waymarked Trails), zie showWalkNear
   walk: { label: 'Wandel', icon: 'ti-trekking', tags: {} },
 };
@@ -2919,6 +2924,8 @@ const KIND_NL = {
   sauna: 'Sauna', yoga: 'Yoga', ice_rink: 'IJsbaan', golf_course: 'Golfbaan', bowling_alley: 'Bowling', sports_centre: 'Sportcentrum', sport: 'Sportclub',
   miniature_golf: 'Midgetgolf', skate: 'Skaten', horse_riding: 'Paardrijden', climbing: 'Klimmen', soccer: 'Voetbal', hockey: 'Hockey', basketball: 'Basketbal',
   athletics: 'Atletiek', martial_arts: 'Vechtsport', dance: 'Dansen',
+  bar: 'Bar', nightclub: 'Club', music_cafe: 'Muziekcafé', music_venue: 'Podium', events_venue: 'Zaal', conference_centre: 'Congrescentrum',
+  community_centre: 'Ontmoetingscentrum',
 };
 // Het icoon per soort plek (Tabler), voor de plekken met kaartjes; andere soorten de winkelpui
 const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_food: 'ti-burger', pub: 'ti-beer', biergarten: 'ti-beer',
@@ -2932,7 +2939,9 @@ const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_fo
   swimming_pool: 'ti-swimming', swimming_area: 'ti-ripple', fitness_centre: 'ti-barbell', tennis: 'ti-ball-tennis', padel: 'ti-ball-tennis', squash: 'ti-ball-tennis',
   sauna: 'ti-flame', yoga: 'ti-yoga', ice_rink: 'ti-ice-skating', golf_course: 'ti-golf', bowling_alley: 'ti-ball-bowling', sports_centre: 'ti-run', sport: 'ti-run',
   miniature_golf: 'ti-golf', skate: 'ti-skateboard', horse_riding: 'ti-horse', climbing: 'ti-mountain', soccer: 'ti-ball-football', hockey: 'ti-cricket', basketball: 'ti-ball-basketball',
-  athletics: 'ti-stopwatch', martial_arts: 'ti-karate', dance: 'ti-music' };
+  athletics: 'ti-stopwatch', martial_arts: 'ti-karate', dance: 'ti-music',
+  bar: 'ti-glass-cocktail', nightclub: 'ti-disc', music_cafe: 'ti-guitar-pick', music_venue: 'ti-microphone-2', events_venue: 'ti-armchair',
+  conference_centre: 'ti-presentation', community_centre: 'ti-messages' };
 // Een icoon delen mag alleen binnen zo'n groep (echt hetzelfde soort plek). Verschillende dingen met hetzelfde
 // icoon (dierentuin en dierenwinkel hadden allebei een pootje) geven een waarschuwing in de console.
 const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_house', 'chalet'], ['gallery', 'arts_centre'],
@@ -2972,6 +2981,22 @@ const SUB_CAT = new Map();
 // Een soort kan onder meer knoppen vallen (supermarkt: Super en Winkels)
 for (const [cat, c] of Object.entries(NEAR)) for (const vs of Object.values(c.tags)) for (const v of vs) SUB_CAT.set(v, [...(SUB_CAT.get(v) || []), cat]);
 for (const v of PARKS) SUB_CAT.set(v, ['culture']);
+// Een café, kroeg of bar met muziek in de naam is een muziekcafé: die horen ook bij Uit en Cultuur (zie kindIn)
+const LOUNGE = ['bar', 'pub', 'cafe'], MUSIC_NAME = /\bjazz|\bblues|muziek|m[uú]sic|musik|musique|\blive\b/i;
+for (const v of LOUNGE) SUB_CAT.set(v, [...new Set([...SUB_CAT.get(v), 'out', 'culture'])]);
+// Twee namen in de kaart voor hetzelfde soort plek
+const SUB_KIND = { concert_hall: 'music_venue', social_centre: 'community_centre' };
+// De soort van een plek onder deze knop, of '' als hij er niet bij hoort
+function kindIn(cat, sub, name) {
+  if (LOUNGE.includes(sub) && (cat === 'out' || cat === 'culture')) {
+    if (MUSIC_NAME.test(name || '')) return 'music_cafe';
+    if (cat === 'culture' || sub === 'cafe') return '';
+  }
+  return SUB_KIND[sub] || sub;
+}
+// Wat de kaarttegels niet kennen, daar vragen we de zoekdienst altijd naar; de tweede reeks alleen als je erop filtert
+const NO_TILE_KIND = ['music_venue', 'concert_hall', 'events_venue', 'conference_centre', 'social_centre'];
+const NO_TILE_PICK = ['windmill', 'fort', 'manor', 'city_gate', 'memorial', 'archaeological_site'];
 const PLACE_CLASSES = new Set(['city', 'town', 'village', 'hamlet', 'suburb', 'quarter', 'neighbourhood']);
 const NO_TILE = { pois: [], places: [], parks: [], size: 0 };
 let poiTpl = null;
@@ -3093,18 +3118,18 @@ function districtOf(p, places) {
 // De plekken van één soort uit een stel tegels, met afstand tot 'at' en de wijk of het dorp erbij
 function tileItems(cat, tiles, at) {
   const places = tiles.flatMap(t => t.places);
-  const all = tiles.flatMap(t => t.pois).filter(p => p.cats.includes(cat));
+  const all = tiles.flatMap(t => t.pois).filter(p => p.cats.includes(cat)).map(p => ({ ...p }));
   // Onderdelen van een dierentuin of pretpark (de dieren, de achtbanen) horen bij dat park:
   // dan alleen het park zelf
   const parks = all.filter(p => PARKS.includes(p.sub));
-  const pois = all.filter(p => (p.sub !== 'attraction' || !parks.some(q => dist(ll(p), ll(q)) < 450)) && picked(cat, p.sub));
+  const pois = all.filter(p => (p.sub !== 'attraction' || !parks.some(q => dist(ll(p), ll(q)) < 450)) && (p.kind = kindIn(cat, p.sub, p.name)) && picked(cat, p.kind));
   return pois.map(p => {
     const place = districtOf(p, places);
-    const kind = KIND_NL[p.sub] || '';
+    const kind = KIND_NL[p.kind] || '';
     const title = p.name || kind;
     return { lat: p.lat, lon: p.lon, title, sub: [p.name ? kind : '', place].filter(Boolean).join(' · '),
       name: [title, place].filter(Boolean).join(', '), d: dist(ll(at), ll(p)),
-      ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[p.sub] || NEAR[cat].icon, kind, named: !!p.name }) };
+      ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[p.kind] || NEAR[cat].icon, kind, named: !!p.name }) };
   }).sort((a, b) => a.d - b.d).filter(oneAtm(cat));
 }
 // Pinautomaten staan vaak met twee of drie naast elkaar, of bij de bank zelf: dezelfde naam binnen 50 m is één plek
@@ -3129,25 +3154,41 @@ async function tileNear(cat, at, want) {
 }
 
 // Reserve: de zoekdienst Photon (ver weg, of als de tegels niet lukken)
-async function photonNear(cat, at, km) {
+// only: alleen deze soorten uit de kaart; byName: ook muziekcafés op naam zoeken als je daarop filtert
+async function photonNear(cat, at, km, only = null, byName = true) {
   if (cat === 'sport') return (await sportNear(at, km)).slice(0, 25);
   // Is er een filter, dan alleen die soorten (dierentuinen en pretparken heten bij de zoekdienst anders alleen 'attractie')
   const tags = Object.entries(NEAR[cat].tags).flatMap(([k, vs]) => vs.map(v => [k, v]));
   if (cat === 'culture' && FILTER.culture.pick.length) tags.push(...PARKS.map(v => ['tourism', v]));
-  const include = tags.filter(([, v]) => picked(cat, v)).map(([k, v]) => `osm.${k}.${v}`).join(',');
-  const list = await photonGet(PHOTON.replace('/api/', '/reverse'), { lat: at.lat.toFixed(3), lon: at.lon.toFixed(3), radius: km, include, limit: '40' });
+  const include = tags.filter(([, v]) => picked(cat, SUB_KIND[v] || v) && (!only || only.includes(v))).map(([k, v]) => `osm.${k}.${v}`).join(',');
+  const list = include ? [...await photonGet(PHOTON.replace('/api/', '/reverse'), { lat: at.lat.toFixed(3), lon: at.lon.toFixed(3), radius: km, include, limit: '40' })] : [];
+  if (byName && FILTER[cat] && FILTER[cat].pick.includes('music_cafe')) {
+    for (const x of await oneByOne(['jazz', 'music'].map(q => () => photonGet(PHOTON, [['q', q], ['lat', at.lat.toFixed(3)], ['lon', at.lon.toFixed(3)], ['limit', '30'],
+      ['bbox', boxAround(at, km).map(v => v.toFixed(2)).join(',')], ...LOUNGE.map(v => ['osm_tag', 'amenity:' + v])])))) list.push(...(x.value || []));
+  }
   // Laadpalen hebben vaak geen naam; die heten dan gewoon 'Laadpaal'
   return list.filter(f => f.properties.name || cat === 'charging' || cat === 'money').map(f => {
-    const pr = f.properties;
+    const pr = f.properties, sub = kindIn(cat, pr.osm_value, pr.name);
+    if (!sub || !picked(cat, sub)) return null;
     const [lon, lat] = f.geometry.coordinates;
     const street = [pr.street, pr.housenumber].filter(Boolean).join(' ');
     const city = pr.city || pr.town || pr.village || '';
-    const title = pr.name || KIND_NL[pr.osm_value] || 'Laadpaal';
-    return { lat, lon, title, sub: [pr.name ? KIND_NL[pr.osm_value] || '' : '', street, city].filter(Boolean).join(' · '),
+    const title = pr.name || KIND_NL[sub] || 'Laadpaal';
+    return { lat, lon, title, sub: [pr.name ? KIND_NL[sub] || '' : '', street, city].filter(Boolean).join(' · '),
       name: [title, street, city].filter(Boolean).join(', '), d: dist([at.lon, at.lat], [lon, lat]),
-      ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[pr.osm_value] || NEAR[cat].icon, kind: KIND_NL[pr.osm_value] || '', named: !!pr.name }) };
-  }).sort((a, b) => a.d - b.d).filter(oneAtm(cat)).slice(0, 25);
+      ...(PLACE_CARDS.has(cat) && { icon: SHOP_ICON[sub] || NEAR[cat].icon, kind: KIND_NL[sub] || '', named: !!pr.name }) };
+  }).filter(Boolean).sort((a, b) => a.d - b.d).filter(oneAtm(cat)).filter((p, i, all) => !all.some((q, j) => p !== q && samePlace(p, q) && (stage(p) === stage(q) ? j < i : stage(q)))).slice(0, 25);
 }
+const stage = p => p.kind === KIND_NL.music_venue;
+// Een plek die twee keer in de kaart staat (Paradiso is een podium en een zaal: dan is het een podium)
+const samePlace = (p, q) => fold(p.title) === fold(q.title) && dist(ll(p), ll(q)) < 150;
+// De soorten die de kaarttegels missen, als die onder deze knop vallen (en in het filter aan staan)
+async function venuesNear(cat, at, km) {
+  if (cat !== 'culture' && cat !== 'out') return [];
+  const pick = FILTER[cat].pick, only = pick.length ? [...NO_TILE_KIND, ...(cat === 'culture' ? NO_TILE_PICK : [])].filter(v => pick.includes(SUB_KIND[v] || v)) : NO_TILE_KIND;
+  return only.length || pick.includes('music_cafe') ? photonNear(cat, at, km, only) : [];
+}
+
 
 // ---------- Sport ----------
 // OpenStreetMap noemt een tennispark, een zwembad en een sporthal vaak alle drie 'sportcentrum'; de naam zegt dan welke sport het is.
@@ -3178,13 +3219,16 @@ const SPORTS = {
 };
 const SPORT_WIDE = ['leisure.sports_centre', 'leisure.sports_hall', 'club.sport'];
 const LAND_WOORD = { NL: 'nl', BE: 'nl', DE: 'de', AT: 'de', CH: 'de', FR: 'fr', LU: 'fr', ES: 'es', MX: 'es', AR: 'es', CL: 'es', CO: 'es', PE: 'es', PT: 'pt', BR: 'pt', IT: 'it' };
-// ---------- Filter per soort (Sport, Winkels, Cultuur) ----------
+// ---------- Filter per soort (Eten, Winkel, Sport, Cultuur, Uit) ----------
 // kinds: wat er te kiezen is (soort -> naam op het scherm); pick: wat aan staat (niets = alles);
 // chips: wat boven de lijst staat, ook een soort die je even uit hebt gezet blijft staan, tot je op het kruisje tikt
+const kindsOf = (cat, ...more) => Object.fromEntries([...Object.values(NEAR[cat].tags).flat().filter(v => !SUB_KIND[v]), ...more].map(v => [v, KIND_NL[v]]));
 const FILTER = {
   sport: { kinds: Object.fromEntries(Object.entries(SPORTS).map(([k, [label]]) => [k, label])) },
-  shops: { kinds: Object.fromEntries(Object.values(NEAR.shops.tags).flat().map(v => [v, KIND_NL[v]])) },
-  culture: { kinds: Object.fromEntries([...Object.values(NEAR.culture.tags).flat(), ...PARKS].map(v => [v, KIND_NL[v]])) },
+  food: { kinds: kindsOf('food') },
+  shops: { kinds: kindsOf('shops') },
+  culture: { kinds: kindsOf('culture', 'music_cafe', ...PARKS) },
+  out: { kinds: kindsOf('out', 'music_cafe') },
 };
 for (const [cat, f] of Object.entries(FILTER)) {
   const read = k => { try { return (JSON.parse(localStorage.getItem(cat + k)) || []).filter(x => f.kinds[x]); } catch (e) { return []; } };
@@ -3276,7 +3320,7 @@ async function sportNear(at, km, base = []) {
   return sportList([...base, ...all.flatMap(x => x.value || [])], at, picks).filter(p => p.d <= km * 1000);
 }
 
-// Boven de lijst bij Sport, Winkels en Cultuur: een knop met een lijstje om een of meer soorten te kiezen (niets gekozen = alles),
+// Boven de lijst bij Eten, Winkel, Sport, Cultuur en Uit: een knop met een lijstje om een of meer soorten te kiezen (niets gekozen = alles),
 // en de gekozen soorten als chips op één regel: een tik zet de soort uit of weer aan, het kruisje haalt de chip weg
 let kindTimer = 0, kindAtOpen = '', kindCat = '';
 const kindsOpen = () => !$('kindlist').hidden;
@@ -3288,6 +3332,7 @@ function kindSearch(wait) {
 // on: aan of uit; keep: een soort die uit gaat houdt zijn chip
 function setKind(k, on, keep) {
   const f = FILTER[kindCat], was = f.pick.join(), fresh = on && !f.chips.includes(k);
+  filterTurn++;
   if (fresh) f.chips.push(k);
   if (!on && !keep) f.chips = f.chips.filter(x => x !== k);
   f.pick = f.chips.filter(x => (x === k ? on : f.pick.includes(x)));
@@ -3415,13 +3460,16 @@ function nearList(cat, at, want = 5) {
         if (all.length) return all;
       }
       const { items, enough } = await tileNear(cat, at, want);
-      if (enough) return items;
+      if (enough) {
+        const more = await venuesNear(cat, at, 25).catch(() => []);
+        return [...items, ...more.filter(p => !items.some(q => samePlace(p, q)))].sort((a, b) => a.d - b.d).slice(0, 25);
+      }
       // Te weinig dichtbij (platteland, of een vol stadscentrum): Photon vult aan, tot 25 km,
       // en zijn het er dan nog geen 10, tot 100 km
       const all = [...items];
       for (const km of [25, 100]) {
         const far = await photonNear(cat, at, km).catch(() => []);
-        for (const p of far) if (!all.some(q => dist(ll(p), ll(q)) < 40)) all.push(p);
+        for (const p of far) if (!all.some(q => (FILTER[cat] ? samePlace(p, q) || q.title === q.kind && dist(ll(p), ll(q)) < 40 : dist(ll(p), ll(q)) < 40))) all.push(p);
         if (all.length >= 10) break;
       }
       return all.sort((a, b) => a.d - b.d).slice(0, 25);
@@ -3521,6 +3569,9 @@ async function rankAlong(cat, n, a0, a1, o) {
       const k = p.lat.toFixed(4) + '|' + p.lon.toFixed(4);
       if (!seen.has(k)) { seen.add(k); cands.push({ ...p, d: dist(ll(ref), ll(p)), r: toRoute(p) }); }
     }
+  }
+  else for (const p of await venuesNear(cat, alongPoint(n, (a0 + a1) / 2), km).catch(() => [])) {
+    if (!cands.some(q => samePlace(p, q))) cands.push({ ...p, d: dist(ll(ref), ll(p)), r: toRoute(p) });
   }
   // De 25 die het dichtst bij de route liggen gaan mee in de reistijdberekening
   cands = cands.sort((a, b) => a.r - b.r).slice(0, 25);
@@ -3698,9 +3749,10 @@ async function showNear() {
     ul.append(sec.head, sec.note);
     try {
       let done = false;
-      // Sport: wat de kaart al weet staat er meteen; de zoekdienst vult aan zodra hij antwoordt
-      if (cat === 'sport') sportAround(at).then(base => {
-        const l = sportList(base, at, FILTER.sport.pick).slice(0, 25);
+      // Wat de kaart al weet staat er meteen; de zoekdienst vult aan zodra hij antwoordt
+      const early = cat === 'sport' ? sportAround(at).then(base => sportList(base, at, FILTER.sport.pick).slice(0, 25))
+        : cat === 'culture' || cat === 'out' ? tileNear(cat, at, 25).then(x => x.items.slice(0, 25)) : null;
+      if (early) early.then(l => {
         l.nearAt = origin;
         if (!done && seq === searchSeq && l.length) sec.fill(l, cat, null, true);
       }).catch(() => {});
@@ -4996,7 +5048,7 @@ function fillTrailCard(c, t, info) {
 // ---------- Plekken uit In de buurt als kaartjes (eerst Winkels) ----------
 // Net als bij wandelpaden: onderin een kaartje per plek, opzij vegen gaat de lijst af. Op de kaart alle
 // plekken met hun icoon, de gekozen groot, en een stippellijn vanaf je positie (of het midden van de kaart).
-const PLACE_CARDS = new Set(['shops', 'sport', 'food', 'shop', 'sleep', 'culture', 'money']);
+const PLACE_CARDS = new Set(['shops', 'sport', 'out', 'food', 'shop', 'sleep', 'culture', 'money']);
 function openPlaces(p, list) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
   let at = list.nearAt || cardFrom();
@@ -6948,7 +7000,7 @@ async function poisHere(pois, at, box) {
   const picks = [...FILTER.sport.pick], tags = picks.length ? sportTags(picks) : [...SPORT_WIDE, ...sportTags([])];
   // Sporten die we ook op naam zoeken hoeven niet nog eens rond elk punt
   const spots = cat === 'sport' && picks.length && picks.every(k => SPORTS[k][3]) ? [at] : pts;
-  const jobs = spots.map(p => async () => (cat !== 'sport' ? photonNear(cat, p, Math.max(1, Math.round(half / 2)))
+  const jobs = spots.map((p, i) => async () => (cat !== 'sport' ? photonNear(cat, p, Math.max(1, Math.round(half / 2)), null, !i)
     : tags.length ? sportList(await sportRound(p, half / 2, tags), p, picks) : []));
   if (cat === 'sport' && picks.length) {
     jobs.push(async () => {
@@ -13859,7 +13911,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // installeren of op een ander toestel. Uit de code volgen het adres van de back-up, de schrijfsleutel
 // en de sleutel waarmee alles op de telefoon versleuteld wordt: de server ziet alleen onleesbare tekst.
 const BACKUP_URL = 'https://verlocidad-backup.verlocidad.workers.dev';
-const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'sportPick', 'sportChips', 'shopsPick', 'shopsChips', 'culturePick', 'cultureChips', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
+const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'sportPick', 'sportChips', 'shopsPick', 'shopsChips', 'culturePick', 'cultureChips', 'foodPick', 'foodChips', 'outPick', 'outChips', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
   'moreText', 'recent', 'routes', 'savedRoutes', 'screenOn', 'traffic', 'trailOff2', 'travelMode', 'walks'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
