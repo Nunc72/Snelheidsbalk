@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '572';
+const VERSION = '573';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2903,7 +2903,7 @@ const NEAR = {
   sport: { label: 'Sport', icon: 'ti-run', tags: { leisure: ['sports_centre', 'swimming_pool', 'swimming_area', 'water_park', 'golf_course', 'miniature_golf', 'ice_rink'],
     sport: Object.keys(SPORT_SUB) } },
   culture: { label: 'Cultuur', icon: 'ti-building-arch',
-    tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema', ...VENUES],
+    tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema', 'library', ...VENUES],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
   // Uit: een avond uit. Podia, clubs, lezingen en ontmoeting (VENUES) staan ook onder Cultuur
   out: { label: 'Uit', icon: 'ti-confetti', tags: { amenity: ['bar', 'pub', 'biergarten', 'theatre', 'cinema', 'arts_centre', ...VENUES] } },
@@ -2925,7 +2925,7 @@ const KIND_NL = {
   miniature_golf: 'Midgetgolf', skate: 'Skaten', horse_riding: 'Paardrijden', climbing: 'Klimmen', soccer: 'Voetbal', hockey: 'Hockey', basketball: 'Basketbal',
   athletics: 'Atletiek', martial_arts: 'Vechtsport', dance: 'Dansen',
   bar: 'Bar', nightclub: 'Club', music_cafe: 'Muziekcafé', music_venue: 'Podium', events_venue: 'Zaal', conference_centre: 'Congrescentrum',
-  community_centre: 'Ontmoetingscentrum',
+  community_centre: 'Ontmoetingscentrum', library: 'Bibliotheek',
 };
 // Het icoon per soort plek (Tabler), voor de plekken met kaartjes; andere soorten de winkelpui
 const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_food: 'ti-burger', pub: 'ti-beer', biergarten: 'ti-beer',
@@ -2941,7 +2941,7 @@ const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_fo
   miniature_golf: 'ti-golf', skate: 'ti-skateboard', horse_riding: 'ti-horse', climbing: 'ti-mountain', soccer: 'ti-ball-football', hockey: 'ti-cricket', basketball: 'ti-ball-basketball',
   athletics: 'ti-stopwatch', martial_arts: 'ti-karate', dance: 'ti-music',
   bar: 'ti-glass-cocktail', nightclub: 'ti-disc', music_cafe: 'ti-guitar-pick', music_venue: 'ti-microphone-2', events_venue: 'ti-armchair',
-  conference_centre: 'ti-presentation', community_centre: 'ti-messages' };
+  conference_centre: 'ti-presentation', community_centre: 'ti-messages', library: 'ti-books' };
 // Een icoon delen mag alleen binnen zo'n groep (echt hetzelfde soort plek). Verschillende dingen met hetzelfde
 // icoon (dierentuin en dierenwinkel hadden allebei een pootje) geven een waarschuwing in de console.
 const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_house', 'chalet'], ['gallery', 'arts_centre'],
@@ -3071,7 +3071,8 @@ function decodePois(buf, tx, ty, z = POI_Z, straat = null) {
       for (let i = 0; i + 1 < tags.length; i += 2) pr[keys[tags[i]]] = vals[tags[i + 1]];
       const lon = (tx + px / extent) / n * 360 - 180;
       const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + py / extent) / n))) * 180 / Math.PI;
-      const label = pr['name:nl'] || pr.name || '';
+      // Soms staat bij de Nederlandse naam per ongeluk het adres ('Oosterdokskade 143'): dan de gewone naam
+      const nl = pr['name:nl'], label = (nl && pr.name && /\D \d+\w?$/.test(nl) && !/\d/.test(pr.name) ? pr.name : nl || pr.name) || '';
       if (name === 'place') { if (label && PLACE_CLASSES.has(pr.class)) out.places.push({ lon, lat, name: label, cls: pr.class }); }
       else if (SUB_CAT.has(pr.subclass)) out.pois.push({ lon, lat, cats: SUB_CAT.get(pr.subclass), sub: pr.subclass, name: label });
     }
@@ -3469,7 +3470,8 @@ function nearList(cat, at, want = 5) {
       const all = [...items];
       for (const km of [25, 100]) {
         const far = await photonNear(cat, at, km).catch(() => []);
-        for (const p of far) if (!all.some(q => (FILTER[cat] ? samePlace(p, q) || q.title === q.kind && dist(ll(p), ll(q)) < 40 : dist(ll(p), ll(q)) < 40))) all.push(p);
+        // Dezelfde soort op dezelfde plek is dezelfde plek, ook als de zoekdienst hem in een andere taal noemt
+        for (const p of far) if (!all.some(q => (FILTER[cat] ? samePlace(p, q) || p.kind === q.kind && dist(ll(p), ll(q)) < 15 || q.title === q.kind && dist(ll(p), ll(q)) < 40 : dist(ll(p), ll(q)) < 40))) all.push(p);
         if (all.length >= 10) break;
       }
       return all.sort((a, b) => a.d - b.d).slice(0, 25);
