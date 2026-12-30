@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '574';
+const VERSION = '575';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2906,7 +2906,7 @@ const NEAR = {
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema', 'library', ...VENUES],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
   // Nacht (tot v573 Uit): een avond uit. Podia, clubs en ontmoeting (VENUES) staan ook onder Cultuur
-  out: { label: 'Nacht', icon: 'ti-confetti', tags: { amenity: ['bar', 'pub', 'biergarten', 'theatre', 'cinema', 'arts_centre', ...VENUES] } },
+  out: { label: 'Nacht', icon: 'ti-moon', tags: { amenity: ['bar', 'pub', 'biergarten', 'theatre', 'cinema', 'arts_centre', ...VENUES] } },
   // Wandelpaden uit OpenStreetMap (Waymarked Trails), zie showWalkNear
   walk: { label: 'Wandel', icon: 'ti-trekking', tags: {} },
 };
@@ -7749,7 +7749,9 @@ async function wxAir(d) {
     return l.length < 12 ? null : Math.round(Math.max(...l));
   });
 }
-const AIR_NONE = '<i class="ti ti-lungs wxdry" aria-hidden="true"></i>–';
+// Deeltjes: drie stipjes van verschillende grootte
+const airIcon = cls => `<i class="ti ${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><circle cx="9" cy="9" r="5.5"/><circle cx="17.5" cy="16" r="3.6"/><circle cx="8" cy="19" r="2.2"/></svg></i>`;
+const AIR_NONE = airIcon('wxdry') + '–';
 // De rij onder de week invullen; lukt het niet, dan verdwijnt hij
 function wxAirFill(body, d) {
   const cells = [...body.querySelectorAll('.wxair')];
@@ -7757,7 +7759,7 @@ function wxAirFill(body, d) {
     if (air.every(v => v == null)) throw new Error('geen luchtkwaliteit');
     cells.forEach((el, k) => {
       const v = air[k];
-      if (v != null) el.innerHTML = `<i class="ti ti-lungs ${AIR_LEVELS.find(([m]) => v <= m)[1]}" aria-hidden="true"></i>${v}`;
+      if (v != null) el.innerHTML = airIcon(AIR_LEVELS.find(([m]) => v <= m)[1]) + v;
     });
   }).catch(() => { cells.forEach(el => el.remove()); body.querySelector('.wxairx')?.remove(); });
 }
@@ -7814,8 +7816,8 @@ async function openWeather() {
       + `<span class="wxdn">${name}</span>${wxIcon(day.weather_code[k], 1)}`
       + `<b class="wxhi">${wxDeg(mx)}</b><span class="wxvbar"><i style="top:${top}%;bottom:${bot}%;background:linear-gradient(0deg,${wxColor(mn)},${wxColor((mn + mx) / 2)},${wxColor(mx)})"></i></span><span class="wxlo">${wxDeg(mn)}</span>`
       + `<span class="wxex">${{ hail: `${WX_HAIL}hagel`, snow: `${wxFlake(day.snowfall_sum[k])}${wxCm(day.snowfall_sum[k])} cm` }[wxKind(day, k)] || `${wxDrop(mm)}${Math.round(mm)}`}</span>`
-      + `<span class="wxex"><i class="ti ti-uv-index ${uvLevel(u)[2]}" aria-hidden="true"></i>${u}</span>`
       + `<span class="wxex"><i class="ti ti-arrow-up wxarrow" style="color:${wxWindCol(b)};transform:rotate(${day.wind_direction_10m_dominant[k] + 180}deg)" aria-hidden="true"></i>${b} ${compassNL(day.wind_direction_10m_dominant[k])}</span>`
+      + `<span class="wxex"><i class="ti ti-uv-index ${uvLevel(u)[2]}" aria-hidden="true"></i>${u}</span>`
       + `<span class="wxex wxair">${AIR_NONE}</span></div>`;
   });
   // Zon: op, op zijn hoogst en onder
