@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=565">
+<link rel="stylesheet" href="style.css?v=566">
 </head>
 <body>
 <div id="map"></div>
@@ -174,8 +174,8 @@
   <div class="pjamrow" id="pjamrow" hidden><button type="button" class="pjam" id="pjam"></button><button type="button" class="pjamsw" id="pjamsw" role="switch" aria-checked="false" aria-label="Verkeersinformatie voor deze rit"><span class="tsw" aria-hidden="true"></span></button></div>
   <div class="pbtns">
     <button type="button" class="roundbtn stopbig" id="stop" aria-label="Terug naar de kaart, route stoppen"><i class="ti ti-x" aria-hidden="true"></i></button>
-    <button type="button" class="roundbtn addbig" id="qadd" aria-label="Adresregel toevoegen"><i class="ti ti-plus" aria-hidden="true"></i></button>
     <button type="button" class="roundbtn addbig" id="qflip" aria-label="Richting omdraaien"><i class="ti ti-arrows-up-down" aria-hidden="true"></i></button>
+    <button type="button" class="roundbtn addbig" id="qadd" aria-label="Adresregel toevoegen"><i class="ti ti-plus" aria-hidden="true"></i></button>
     <button type="button" class="roundbtn addbig playbig" id="qplay" aria-label="Route afspelen"><i class="ti ti-player-play" aria-hidden="true"></i></button>
     <button type="button" class="roundbtn okbig" id="qok" aria-label="Navigatie starten"><i class="ti ti-arrow-ramp-right" aria-hidden="true"></i></button>
   </div>
@@ -200,6 +200,7 @@
       <button type="button" role="tab" data-tab="routes" aria-selected="false"><i class="ti ti-route" aria-hidden="true"></i>Routes</button>
     </div>
     <div class="cats" id="cats" role="radiogroup" aria-label="Soort plek" hidden></div>
+    <div class="sports" id="sports" role="group" aria-label="Sport" hidden></div>
     <ul id="results"></ul>
   </div>
 
@@ -208,6 +209,7 @@
     <div class="msmap" id="msmap"></div>
     <div class="mstop" id="mstop"></div>
     <div class="mshint" id="mshint" hidden></div>
+    <button type="button" class="msagain" id="msagain" hidden>Hier opnieuw zoeken</button>
     <svg class="pin" viewBox="0 0 36 48" aria-hidden="true"><path d="M18 46.5C18 46.5 34 28.5 34 17A16 16 0 0 0 2 17C2 28.5 18 46.5 18 46.5Z"/><circle cx="18" cy="17" r="6"/></svg>
     <!-- Potlood (zoals op het aankomstkaartje): hier kun je wijzigen. De punt van het potlood wijst naar de plek. -->
     <svg class="pencil" viewBox="0 0 24 24" aria-hidden="true"><g class="halo"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></g><g class="ink"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></g></svg>
@@ -240,10 +242,10 @@
 
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="i18n.js?v=565"></script>
-<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=565"><\/script>');</script>
-<script src="stem.js?v=565"></script>
-<script src="app.js?v=565"></script>
-<script src="ov.js?v=565"></script>
+<script src="i18n.js?v=566"></script>
+<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=566"><\/script>');</script>
+<script src="stem.js?v=566"></script>
+<script src="app.js?v=566"></script>
+<script src="ov.js?v=566"></script>
 </body>
 </html>

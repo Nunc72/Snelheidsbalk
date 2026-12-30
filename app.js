@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '565';
+const VERSION = '566';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1609,7 +1609,8 @@ async function stationMatches(v) {
 }
 // Stations rond een punt voor In de buurt, dichtstbij eerst (tot 25 km)
 // Met de luchthavens tot 50 km erbij (hooguit drie), met hun eigen icoon
-async function stationsNear(at, want, withMetro = false) {
+// box: alles in dat stuk kaart in plaats van het dichtstbij (Hier opnieuw zoeken)
+async function stationsNear(at, want, withMetro = false, box = null) {
   const [list, { a }, md] = await Promise.all([loadStations(), loadAirports(), withMetro ? loadMetro() : null]);
   const d = (lat, lon) => dist([at.lon, at.lat], [lon, lat]);
   // Treinstations. Hemelsbreed alleen zegt weinig (Olot: vijf haltes van één regionale lijn op 24-34 km, achter de
@@ -1619,8 +1620,9 @@ async function stationsNear(at, want, withMetro = false) {
   const trains = list.map(s => ({ lat: s[1], lon: s[2], title: s[0], sub: s[3] === 0 || s[3] === 3 ? 'Hoofdstation' : 'Treinstation', name: s[0],
     d: d(s[1], s[2]), big: s[3] === 3 || (s[3] === 3 ? s[6] : s[5]) === 1 })).sort((x, y) => x.d - y.d);
   const n = Math.max(want, 10);
-  let nearTrains = trains.filter((p, k) => k < 5 || (k < n && p.d <= 25000));
-  if (withMetro) {
+  let nearTrains = box ? trains.filter(p => box.contains(ll(p))).sort((x, y) => y.big - x.big || x.d - y.d).slice(0, 25).sort((x, y) => x.d - y.d)
+    : trains.filter((p, k) => k < 5 || (k < n && p.d <= 25000));
+  if (withMetro && !box) {
     // Lopen: alleen stations binnen 15 km (de routeserver rekent lopend tot 30 km); staat er dan niets, dan met de auto
     let cands = [...new Set([...trains.slice(0, 15), ...trains.filter(p => p.big && p.d <= 120000).slice(0, 15)])];
     if (travelMode === 'pedestrian' && cands.some(p => p.d <= 15000)) cands = cands.filter(p => p.d <= 15000);
@@ -1649,17 +1651,18 @@ async function stationsNear(at, want, withMetro = false) {
   const all = Object.entries(a).filter(([, v]) => v[6]).map(([code, [name, city, , lat, lon]]) => ({ lat, lon, title: name, sub: `Luchthaven · ${code}`,
     name: [name, city].filter(Boolean).join(', '), d: d(lat, lon), icon: 'mi-plane' })).sort((x, y) => x.d - y.d);
   const planes = [];
-  for (const p of all) {
+  if (box) planes.push(...all.filter(p => box.contains(ll(p))).slice(0, 25));
+  else for (const p of all) {
     if (planes.length >= 5 || (planes.length && p.d > 2 * planes.at(-1).d)) break;
     planes.push(p);
   }
   if (!md) return [...nearTrains, ...planes].sort((x, y) => x.d - y.d);
   // Metro eerst (de vijf dichtstbij, binnen 5 km, één per naam), dan trein en vliegveld; zo staat het ook in de tab
-  const seen = new Map(), metro = md.s.map((st, k) => ({ st, k })).filter(({ st }) => st[3] && Math.abs(st[0] - at.lat) < 0.05 && Math.abs(st[1] - at.lon) < 0.08)
-    .map(({ st, k }) => ({ st, k, d: d(st[0], st[1]) })).filter(m => m.d <= 5000).sort((x, y) => x.d - y.d)
+  const seen = new Map(), metro = md.s.map((st, k) => ({ st, k })).filter(({ st }) => st[3] && (box ? box.contains([st[1], st[0]]) : Math.abs(st[0] - at.lat) < 0.05 && Math.abs(st[1] - at.lon) < 0.08))
+    .map(({ st, k }) => ({ st, k, d: d(st[0], st[1]) })).filter(m => box || m.d <= 5000).sort((x, y) => x.d - y.d)
     // Eén per station: dezelfde naam vlakbij is hetzelfde station; New York heeft vijf losse stations '23rd Street'
     .filter(m => { const twin = seen.has(m.st[3]) && [...seen.get(m.st[3])].some(q => kmBetween(q[0], q[1], m.st[0], m.st[1]) < 0.15);
-      if (!twin) seen.set(m.st[3], [...(seen.get(m.st[3]) || []), m.st]); return !twin; }).slice(0, 5)
+      if (!twin) seen.set(m.st[3], [...(seen.get(m.st[3]) || []), m.st]); return !twin; }).slice(0, box ? 25 : 5)
     .map(({ st, k, d: dd }) => {
       const refs = metroLinesOf(md, st).map(i => md.l[i][0]);
       return { lat: st[0], lon: st[1], title: st[3], name: st[3], d: dd, icon: 'mi-metro', metro: k, mlines: metroLinesOf(md, st).map(i => md.l[i]),
@@ -2321,13 +2324,12 @@ const MODE_ICON = { auto: 'ti-car', bicycle: 'ti-bike', pedestrian: 'ti-walk', o
 let travelMode = 'auto';
 try { travelMode = localStorage.getItem('travelMode') || 'auto'; } catch (e) { /* geen opslag */ }
 
-// OV (zie ov.js) is er alleen in de planner; daarbuiten (Nabij, zoeken op kaart, de reistijden) telt het als lopen
+// OV (zie ov.js) is er in de planner en op de wijzigkaart; daarbuiten (Nabij, de reistijden) telt het als lopen
 let ovOn = false;
 try { ovOn = localStorage.getItem('ov') === '1' && travelMode === 'pedestrian'; } catch (e) { /* geen opslag */ }
 const modeNow = () => (ovOn ? 'ov' : travelMode);
-// Bij zoeken op kaart is er geen OV-knop: daar staat dan Lopen aan
 function markModes() {
-  document.querySelectorAll('.modes button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === (b.closest('.mstop') ? travelMode : modeNow()))));
+  document.querySelectorAll('.modes button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === modeNow())));
 }
 function setTravelMode(mode) {
   ovOn = mode === 'ov';
@@ -2854,6 +2856,8 @@ const KIND_NL = {
   pet: 'Dierenwinkel', pharmacy: 'Apotheek', doctors: 'Huisarts', dentist: 'Tandarts', atm: 'Pinautomaat', bank: 'Bank',
   swimming_pool: 'Zwembad', swimming_area: 'Zwemwater', fitness_centre: 'Sportschool', tennis: 'Tennis', padel: 'Padel', squash: 'Squash',
   sauna: 'Sauna', yoga: 'Yoga', ice_rink: 'IJsbaan', golf_course: 'Golfbaan', bowling_alley: 'Bowling', sports_centre: 'Sportcentrum', sport: 'Sportclub',
+  miniature_golf: 'Midgetgolf', skate: 'Skaten', horse_riding: 'Paardrijden', climbing: 'Klimmen', soccer: 'Voetbal', hockey: 'Hockey', basketball: 'Basketbal',
+  athletics: 'Atletiek', martial_arts: 'Vechtsport', dance: 'Dansen',
 };
 // Het icoon per soort plek (Tabler), voor de plekken met kaartjes; andere soorten de winkelpui
 const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_food: 'ti-burger', pub: 'ti-beer', biergarten: 'ti-beer',
@@ -2865,12 +2869,14 @@ const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_fo
   chemist: 'ti-spray', hairdresser: 'ti-scissors', bicycle: 'ti-bike', books: 'ti-book', florist: 'ti-flower', doityourself: 'ti-hammer',
   hardware: 'ti-hammer', pet: 'ti-paw', pharmacy: 'ti-pill', doctors: 'ti-stethoscope', dentist: 'ti-dental',
   swimming_pool: 'ti-swimming', swimming_area: 'ti-ripple', fitness_centre: 'ti-barbell', tennis: 'ti-ball-tennis', padel: 'ti-ball-tennis', squash: 'ti-ball-tennis',
-  sauna: 'ti-flame', yoga: 'ti-yoga', ice_rink: 'ti-ice-skating', golf_course: 'ti-golf', bowling_alley: 'ti-ball-bowling', sports_centre: 'ti-run', sport: 'ti-run' };
+  sauna: 'ti-flame', yoga: 'ti-yoga', ice_rink: 'ti-ice-skating', golf_course: 'ti-golf', bowling_alley: 'ti-ball-bowling', sports_centre: 'ti-run', sport: 'ti-run',
+  miniature_golf: 'ti-golf', skate: 'ti-skateboard', horse_riding: 'ti-horse', climbing: 'ti-mountain', soccer: 'ti-ball-football', hockey: 'ti-cricket', basketball: 'ti-ball-basketball',
+  athletics: 'ti-stopwatch', martial_arts: 'ti-karate', dance: 'ti-music' };
 // Een icoon delen mag alleen binnen zo'n groep (echt hetzelfde soort plek). Verschillende dingen met hetzelfde
 // icoon (dierentuin en dierenwinkel hadden allebei een pootje) geven een waarschuwing in de console.
 const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_house', 'chalet'], ['gallery', 'arts_centre'],
   ['castle', 'fort'], ['monument', 'memorial'], ['doityourself', 'hardware'],
-  ['tennis', 'padel', 'squash'], ['sports_centre', 'sport']];
+  ['tennis', 'padel', 'squash'], ['sports_centre', 'sport'], ['golf_course', 'miniature_golf']];
 {
   const by = {};
   for (const [k, v] of Object.entries(SHOP_ICON)) (by[v] = by[v] || []).push(k);
@@ -3063,7 +3069,7 @@ async function tileNear(cat, at, want) {
 
 // Reserve: de zoekdienst Photon (ver weg, of als de tegels niet lukken)
 async function photonNear(cat, at, km) {
-  if (cat === 'sport') return sportNear(at, km, false);
+  if (cat === 'sport') return (await sportNear(at, km)).slice(0, 25);
   const include = Object.entries(NEAR[cat].tags).flatMap(([k, vs]) => vs.map(v => `osm.${k}.${v}`)).join(',');
   const params = new URLSearchParams({ lat: at.lat.toFixed(5), lon: at.lon.toFixed(5), radius: km, include, limit: '40' });
   const res = await fetch(`${PHOTON.replace('/api/', '/reverse')}?${params}`);
@@ -3083,39 +3089,83 @@ async function photonNear(cat, at, km) {
 
 // ---------- Sport ----------
 // OpenStreetMap noemt een tennispark, een zwembad en een sporthal vaak alle drie 'sportcentrum'; de naam zegt dan welke sport het is.
-const SPORT_NAME = [['swimming_pool', /zwem|schwimm|hallenbad|freibad|piscin|swim|nata[ct]i|\p{L}bad\b/iu], ['tennis', /tennis|\btenis/i], ['padel', /p[aá]del/i], ['squash', /squash/i],
-  ['yoga', /yoga/i], ['fitness_centre', /fitness|\bgym\b|sportschool|crossfit|\bfit\s?\d/i], ['sauna', /sauna|thermen|hammam/i]];
-const SPORT_WIDE = new Set(['sports_centre', 'sport', 'sports_hall', 'fitness_centre']);
-// De kopjes in de lijst; wat nergens bij hoort komt onder Overig
-const SPORT_GROUPS = [['Zwembad', ['swimming_pool', 'swimming_area']], ['Sportschool', ['fitness_centre']], ['Tennis', ['tennis']], ['Padel', ['padel']],
-  ['Squash', ['squash']], ['Sauna', ['sauna']], ['Overig', ['yoga', 'ice_rink', 'golf_course', 'bowling_alley', 'sports_centre', 'sport']]];
-const POOL_WORD = { NL: 'zwembad', BE: 'zwembad', DE: 'schwimm', AT: 'schwimm', CH: 'schwimm', FR: 'piscine', LU: 'piscine', ES: 'piscina', PT: 'piscina', IT: 'piscina', BR: 'piscina', MX: 'piscina', AR: 'piscina' };
-// full: ook op naam zoeken naar tennis, padel, squash en zwembaden, want in een stad staan er veel andere sportplekken dichterbij
-async function sportNear(at, km, full = true) {
-  const get = async (path, params) => {
-    const res = await fetch(`${path}?${new URLSearchParams(params)}`);
-    if (!res.ok) throw new Error('dienst bezet (' + res.status + ')');
-    return (await res.json()).features;
-  };
-  const round = tags => get(PHOTON.replace('/api/', '/reverse'), { lat: at.lat.toFixed(5), lon: at.lon.toFixed(5), radius: km, limit: '40', include: tags.split(' ').map(t => 'osm.' + t).join(',') });
-  const named = (q, i) => get(PHOTON, [['q', q], ['lat', at.lat.toFixed(5)], ['lon', at.lon.toFixed(5)], ['limit', '20'], ['zoom', '12'], ['location_bias_scale', '0.1'],
-    ['osm_tag', 'leisure:sports_centre'], ['osm_tag', 'club:sport'], ...(i === 3 ? [['osm_tag', 'leisure:swimming_pool'], ['osm_tag', 'leisure:water_park']] : [])]);
-  const all = await Promise.allSettled([round('leisure.swimming_pool leisure.water_park leisure.swimming_area'), round('leisure.sauna leisure.ice_rink leisure.golf_course leisure.bowling_alley'),
-    round('leisure.fitness_centre'), round('leisure.sports_centre leisure.sports_hall club.sport')]);
-  if (all.every(x => x.status === 'rejected')) throw all[0].reason;
-  if (full) {
-    const near = all.flatMap(x => x.value || [])[0], cc = near && near.properties.countrycode;
-    all.push(...await Promise.allSettled(['tennis', 'padel', 'squash', POOL_WORD[cc] || 'swimming pool'].map(named)));
+// Per sport: naam op de knop, eigen soorten in de kaart, waaraan je de naam herkent, en het zoekwoord per taal van het land
+// (een woord voor alle talen, of per taal; 'en' voor de rest).
+const SPORTS = {
+  swimming_pool: ['Zwembad', ['leisure.swimming_pool', 'leisure.water_park', 'leisure.swimming_area'], /zwem|schwimm|hallenbad|freibad|piscin|swim|nata[ct]i|\p{L}bad\b/iu,
+    { nl: 'zwembad', de: 'schwimm', fr: 'piscine', es: 'piscina', pt: 'piscina', it: 'piscina', en: 'swimming pool' }],
+  fitness_centre: ['Sportschool', ['leisure.fitness_centre'], /fitness|\bgym\b|sportschool|crossfit|\bfit\s?\d/i],
+  yoga: ['Yoga', [], /yoga/i, 'yoga'],
+  tennis: ['Tennis', [], /tennis|\bt[eé]nis/i, { es: 'tenis', pt: 'ténis', en: 'tennis' }],
+  padel: ['Padel', [], /p[aá]del/i, 'padel'],
+  squash: ['Squash', [], /squash/i, 'squash'],
+  golf_course: ['Golf', ['leisure.golf_course', 'leisure.miniature_golf'], /golf/i, 'golf'],
+  skate: ['Skaten', [], /skate/i, 'skate'],
+  horse_riding: ['Paardrijden', ['leisure.horse_riding'], /manege|maneggio|ruiter|\bpony|\breit|équest|equest|hippi|h[ií]pic|ippic|horse|riding/i,
+    { nl: 'manege', de: 'reit', fr: 'équestre', es: 'hípica', pt: 'hípico', it: 'maneggio', en: 'riding' }],
+  climbing: ['Klimmen', [], /\bklim(?!aat)|boulder|kletter|climb|escalad|arrampic|bloc\b/i, { nl: ['klim', 'boulder'], de: ['kletter', 'boulder'], fr: 'escalade', es: 'escalada', pt: 'escalada', it: 'arrampicata', en: ['climbing', 'boulder'] }],
+  soccer: ['Voetbal', [], /voetbal|fu(ß|ss)ball|football|f[uú]tbol|futebol|calcio|soccer/i, { nl: 'voetbal', de: 'fußball', fr: 'football', es: 'fútbol', pt: 'futebol', it: 'calcio', en: ['football', 'soccer'] }],
+  hockey: ['Hockey', [], /hockey/i, 'hockey'],
+  basketball: ['Basketbal', [], /basket|baloncesto|basquete/i, { nl: 'basketbal', fr: 'basket', es: 'baloncesto', pt: 'basquete', it: 'basket', en: 'basketball' }],
+  athletics: ['Atletiek', [], /atleti[ek]k|leichtathletik|athl[eé]ti|atletismo|atletica/i, { nl: 'atletiek', de: 'leichtathletik', fr: 'athlétisme', es: 'atletismo', pt: 'atletismo', it: 'atletica', en: 'athletics' }],
+  martial_arts: ['Vechtsport', [], /judo|karate|taekwon|aikido|jitsu|\bboks|\bbox(e|ing|en)?\b|boxclub|kickbox|vechtsport|kampfsport|martia|dojo/i, ['judo', 'karate']],
+  dance: ['Dansen', ['leisure.dance', 'amenity.dancing_school'], /\bdans|danc|danse|tanz|danza|danç|ballet|salsa/i],
+  ice_rink: ['IJsbaan', ['leisure.ice_rink'], /ijsbaan|eisbahn|patinoire|ice rink|pattinaggio/i],
+  bowling_alley: ['Bowling', ['leisure.bowling_alley'], /bowling/i],
+  sauna: ['Sauna', ['leisure.sauna'], /sauna|thermen|hammam/i],
+};
+const SPORT_WIDE = ['leisure.sports_centre', 'leisure.sports_hall', 'club.sport'];
+const LAND_WOORD = { NL: 'nl', BE: 'nl', DE: 'de', AT: 'de', CH: 'de', FR: 'fr', LU: 'fr', ES: 'es', MX: 'es', AR: 'es', CL: 'es', CO: 'es', PE: 'es', PT: 'pt', BR: 'pt', IT: 'it' };
+// De sporten die in het filter aan staan; geen = alles
+let sportPick = [];
+try { sportPick = (JSON.parse(localStorage.getItem('sportPick')) || []).filter(k => SPORTS[k]); } catch (e) { /* geen opslag */ }
+// Sleutel om een lijst te onthouden: bij sport hoort het filter erbij
+const catKey = cat => (cat === 'sport' ? cat + ':' + sportPick.join(',') : cat);
+async function photonGet(path, params) {
+  const res = await fetch(`${path}?${new URLSearchParams(params)}`);
+  if (!res.ok) throw new Error('dienst bezet (' + res.status + ')');
+  return (await res.json()).features;
+}
+const sportRound = (at, km, tags) => photonGet(PHOTON.replace('/api/', '/reverse'),
+  { lat: at.lat.toFixed(5), lon: at.lon.toFixed(5), radius: Math.max(1, Math.round(km)), limit: '40', include: tags.map(t => 'osm.' + t).join(',') });
+const boxAround = (at, km) => {
+  const dLat = km / 111.32, dLon = dLat / Math.cos(rad(at.lat));
+  return [at.lon - dLon, at.lat - dLat, at.lon + dLon, at.lat + dLat];
+};
+// Vragen aan de gratis zoekdienst een voor een, zodat we hem niet belasten
+async function oneByOne(jobs) {
+  const out = [];
+  for (const job of jobs) out.push(...await Promise.allSettled([job()]));
+  return out;
+}
+// Op naam zoeken (binnen een vak) naar de gekozen sporten: in een stad staan er veel andere sportplekken dichterbij
+async function sportNamed(at, picks, cc, box) {
+  const words = [];
+  for (const k of picks) {
+    const w = SPORTS[k][3], one = !w || typeof w === 'string' || Array.isArray(w) ? w : w[LAND_WOORD[cc]] || w.en;
+    for (const q of [].concat(one || [])) words.push([k, q]);
   }
-  const list = all.flatMap(x => x.value || []).filter(f => f.properties.name).map(f => {
-    const pr = f.properties, [lon, lat] = f.geometry.coordinates, v = pr.osm_value, title = pr.name;
-    let kinds = SPORT_WIDE.has(v) ? SPORT_NAME.filter(([, re]) => re.test(title)).map(([k]) => k) : [];
-    if (!kinds.length) kinds = [v === 'water_park' ? 'swimming_pool' : v === 'sports_hall' ? 'sports_centre' : v];
-    const street = [pr.street, pr.housenumber].filter(Boolean).join(' '), city = pr.city || pr.town || pr.village || '', kind = kinds.map(k => KIND_NL[k]).join(' · ');
-    return { lat, lon, title, kinds, part: v === 'swimming_pool', club: v === 'sport', sub: [kind, street, city].filter(Boolean).join(' · '), name: [title, street, city].filter(Boolean).join(', '),
-      d: dist([at.lon, at.lat], [lon, lat]), icon: SHOP_ICON[kinds[0]], kind, named: true };
-  }).filter(p => p.d <= km * 1000);
-  // Een plek een keer: de club op het eigen park, en de losse baden van een zwembad
+  return oneByOne(words.map(([k, q]) => () => photonGet(PHOTON, [['q', q], ['lat', at.lat.toFixed(5)], ['lon', at.lon.toFixed(5)], ['limit', '30'],
+    ['zoom', '12'], ['location_bias_scale', '0.1'], ['bbox', box.map(v => v.toFixed(4)).join(',')],
+    ...[...SPORT_WIDE, 'leisure.fitness_centre', 'leisure.pitch', 'leisure.track', ...SPORTS[k][1]].map(t => ['osm_tag', t.replace('.', ':')])])));
+}
+// De plekken uit de antwoorden: soort bepalen, filteren, en elke plek een keer
+function sportList(all, at, picks) {
+  const list = all.filter(f => f.properties.name).map(f => {
+    const pr = f.properties, [lon, lat] = f.geometry.coordinates, v = pr.osm_value, tag = pr.osm_key + '.' + v, title = pr.name;
+    const own = Object.keys(SPORTS).find(k => SPORTS[k][1].includes(tag));
+    let kinds = Object.keys(SPORTS).filter(k => SPORTS[k][2].test(title));
+    // Een sportschool die alleen yoga of padel heet, is dat; een gewone sportschool blijft een sportschool
+    if (own && (own !== 'fitness_centre' || !kinds.length)) kinds = [own, ...kinds.filter(k => k !== own)];
+    if (picks.length && !kinds.some(k => picks.includes(k))) return null;
+    const show = kinds.map(k => (k === own && KIND_NL[v] ? v : k));
+    // Een veldje of baan zonder herkenbare sport zegt niets
+    if (!show.length) { if (!SPORT_WIDE.includes(tag)) return null; show.push(v === 'sport' ? 'sport' : 'sports_centre'); }
+    const street = [pr.street, pr.housenumber].filter(Boolean).join(' '), city = pr.city || pr.town || pr.village || '', kind = show.map(k => KIND_NL[k]).join(' · ');
+    return { lat, lon, title, kinds, part: v === 'swimming_pool' || v === 'pitch', club: v === 'sport', sub: [kind, street, city].filter(Boolean).join(' · '), name: [title, street, city].filter(Boolean).join(', '),
+      d: dist([at.lon, at.lat], [lon, lat]), icon: SHOP_ICON[(picks.length && kinds.find(k => picks.includes(k))) || show[0]], kind, named: true };
+  }).filter(Boolean);
+  // Een plek een keer: de club op het eigen park, de velden van een club, en de losse baden van een zwembad
   const out = [];
   for (const p of list.sort((a, b) => a.part - b.part || a.club - b.club || a.d - b.d)) {
     const twin = q => {
@@ -3126,8 +3176,47 @@ async function sportNear(at, km, full = true) {
   }
   return out.sort((a, b) => a.d - b.d);
 }
+const sportTags = picks => (picks.length ? picks : Object.keys(SPORTS)).flatMap(k => SPORTS[k][1]);
+async function sportNear(at, km) {
+  const picks = [...sportPick], own = sportTags(picks);
+  // Zonder filter in groepjes, zodat er van alles bij zit; met filter alleen wat je koos (de sportcentra vertellen ook in welk land je bent)
+  const rounds = picks.length ? [SPORT_WIDE, ...(own.length ? [own] : [])]
+    : [SPORT_WIDE, SPORTS.swimming_pool[1], SPORTS.fitness_centre[1], own.filter(t => !/swimming|water_park|fitness/.test(t))];
+  const all = await oneByOne(rounds.map(t => () => sportRound(at, km, t)));
+  if (all.every(x => x.status === 'rejected')) throw all[0].reason;
+  const first = all.flatMap(x => x.value || [])[0];
+  if (picks.length) all.push(...await sportNamed(at, picks, first && first.properties.countrycode, boxAround(at, km)));
+  return sportList(all.flatMap(x => x.value || []), at, picks).filter(p => p.d <= km * 1000);
+}
 
+// Boven de sportlijst: kies een of meer sporten (niets gekozen = alles)
+let sportTimer = 0;
+function renderSports() {
+  const el = $('sports');
+  el.hidden = listTab !== 'near' || nearCat !== 'sport';
+  if (el.hidden) return;
+  const fresh = !el.childElementCount;
+  if (fresh) for (const [k, [label]] of Object.entries(SPORTS)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.sport = k;
+    b.innerHTML = iconHtml(SHOP_ICON[k]) + label;
+    b.addEventListener('click', () => {
+      sportPick = sportPick.includes(k) ? sportPick.filter(x => x !== k) : [...sportPick, k];
+      try { localStorage.setItem('sportPick', JSON.stringify(sportPick)); } catch (e) { /* geen opslag */ }
+      renderSports();
+      // Meer sporten achter elkaar aantikken: pas zoeken als je even wacht
+      clearTimeout(sportTimer);
+      sportTimer = setTimeout(() => { if (listTab === 'near' && nearCat === 'sport' && !$('textpane').hidden && !field().value) showNear(); }, 500);
+    });
+    el.appendChild(b);
+  }
+  el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(sportPick.includes(b.dataset.sport))));
+  const on = fresh && el.querySelector('[aria-pressed="true"]');
+  if (on) el.scrollLeft = on.offsetLeft - el.offsetLeft - 10;
+}
 function renderCats() {
+  renderSports();
   const el = $('cats');
   el.hidden = listTab !== 'near';
   if (el.hidden || el.childElementCount) {
@@ -3164,13 +3253,13 @@ function showCat() {
 // Plekken rond één punt: eerst binnen 4 km, is daar weinig dan binnen 25 km, en desnoods 100 km
 // 'want': zoveel plekken zijn nodig (5 per reeks, 25 voor de lijst Dichtbij)
 function nearList(cat, at, want = 5) {
-  const key = cat + '|' + want + '|' + at.lat.toFixed(3) + '|' + at.lon.toFixed(3) + (cat === 'charging' ? '|' + Math.floor(Date.now() / NDW_FRESH) : '');
+  const key = catKey(cat) + '|' + want + '|' + at.lat.toFixed(3) + '|' + at.lon.toFixed(3) + (cat === 'charging' ? '|' + Math.floor(Date.now() / NDW_FRESH) : '');
   if (!nearMemo.has(key)) {
     nearMemo.set(key, (async () => {
       if (cat === 'train') return stationsNear(at, want, want >= 25);
       if (cat === 'sport') {
         const near = await sportNear(at, 25);
-        return near.length >= 5 ? near : sportNear(at, 100);
+        return (near.length >= 5 ? near : await sportNear(at, 100)).slice(0, 25);
       }
       // Laadpalen: die van NDW (met vrij of bezet) én die van de kaart. NDW mist er veel,
       // bijvoorbeeld alle openbare laadpalen van de gemeente Amsterdam.
@@ -3250,7 +3339,7 @@ async function travelTimes(from, to, costing = 'auto') {
 // Een tankstation aan de snelweg 8 km verder gaat zo voor een pomp 2 km ernaast in een dorp.
 const midMemo = new Map();
 function midList(cat, bp) {
-  const key = cat + '|' + bp.lat.toFixed(4) + '|' + bp.lon.toFixed(4);
+  const key = catKey(cat) + '|' + bp.lat.toFixed(4) + '|' + bp.lon.toFixed(4);
   if (!midMemo.has(key)) midMemo.set(key, rankMid(cat, bp).catch(e => { midMemo.delete(key); throw e; }));
   return midMemo.get(key);
 }
@@ -3321,7 +3410,7 @@ function alongAtTime(n, sec) {
 }
 const routeNearMemo = new Map();
 function routeNear(cat, a, b, mode = travelMode) {
-  const key = [cat, mode, ...[a.lat, a.lon, b.lat, b.lon].map(v => v.toFixed(4))].join('|');
+  const key = [catKey(cat), mode, ...[a.lat, a.lon, b.lat, b.lon].map(v => v.toFixed(4))].join('|');
   if (!routeNearMemo.has(key)) {
     routeNearMemo.set(key, (async () => {
       let n;
@@ -3437,16 +3526,15 @@ async function showNear() {
     const ri = c ? editRow : around ? stops.indexOf(around) : editRow - 1, last = stops.length - 1;
     const kind = here ? 'here' : textFrom === 'start' ? 'look' : ri === 0 ? 'start' : ri >= last ? 'end' : 'via';
     const origin = { lat: at.lat, lon: at.lon, from: here ? (state.fix ? 'jou' : 'het midden van de kaart') : where, kind };
-    // Stations (metro, trein, vliegveld) en sport (per soort): elk een eigen kopje, met elk een eigen Kaart
-    if (cat === 'train' || cat === 'sport') {
+    // Stations: metro, trein en vliegveld elk een eigen kopje, met elk een eigen Kaart
+    if (cat === 'train') {
       const sec = nearSection('Dichtbij', where);
       ul.append(sec.head, sec.note);
       try {
         const list = await nearList(cat, at, 25);
         if (seq !== searchSeq) return;
-        const groups = (cat === 'sport' ? SPORT_GROUPS.map(([t, ks]) => [t, list.filter(p => ks.some(k => p.kinds.includes(k))).slice(0, t === 'Overig' ? 10 : 5)])
-          : [['Metro', list.filter(p => p.metro != null)], ['Trein', list.filter(p => p.metro == null && p.icon !== 'mi-plane')],
-          ['Vliegveld', list.filter(p => p.icon === 'mi-plane')]]).filter(([, l]) => l.length);
+        const groups = [['Metro', list.filter(p => p.metro != null)], ['Trein', list.filter(p => p.metro == null && p.icon !== 'mi-plane')],
+          ['Vliegveld', list.filter(p => p.icon === 'mi-plane')]].filter(([, l]) => l.length);
         if (!groups.length) { sec.fill([], cat); return; }
         sec.head.remove();
         sec.note.remove();
@@ -4107,15 +4195,8 @@ function resultsMapLink(features, recents = [], label = 'Resultaten') {
     return { lat: d.lat, lon: d.lon, title, sub: sub.join(', '), name: d.name, d: dist(at, [d.lon, d.lat]),
       icon: d.poi ? savedIcon(d.poi) : d.z ? 'ti-building-community' : isPoi(d) ? 'ti-building-store' : 'ti-map-pin' };
   });
-  const list = mine.concat(features.map(f => {
-    const { title, sub } = describe(f.properties);
-    const [lon, lat] = f.geometry.coordinates;
-    // Met het icoon van hun soort op de kaart; winkels en bedrijven openen met een tik hun kaartje
-    const poi = !f.station && isPoiF(f);
-    const icon = f.station || isStationF(f) ? 'mi-station' : f.airport || isAirportF(f) ? 'mi-plane' : poi ? poiIcon(f) : 'ti-map-pin';
-    return { lat, lon, title, sub, name: [title, sub].filter(Boolean).join(', '), d: dist(at, [lon, lat]), icon,
-      ...(poi && { card: true, named: true, kind: KIND_NL[f.properties.osm_value] || '', sub: f.properties.city || f.properties.town || f.properties.village || sub }) };
-  }));
+  const list = mine.concat(features.map(f => mapItem(f, at)));
+  const q = searchQuery();
   const head = document.createElement('li');
   head.className = 'sect link';
   head.setAttribute('role', 'button');
@@ -4124,9 +4205,19 @@ function resultsMapLink(features, recents = [], label = 'Resultaten') {
   head.addEventListener('click', () => {
     $('q').blur();
     ms.nextStartPick = textFrom === 'start';
-    openMapSearch('row', 'near', editRow, { list, cat: 'search' });
+    openMapSearch('row', 'near', editRow, { list, cat: 'search', q });
   });
   return head;
+}
+// Een zoekresultaat als plek op de kaart
+function mapItem(f, at) {
+  const { title, sub } = describe(f.properties);
+  const [lon, lat] = f.geometry.coordinates;
+  // Met het icoon van hun soort op de kaart; winkels en bedrijven openen met een tik hun kaartje
+  const poi = !f.station && isPoiF(f);
+  const icon = f.station || isStationF(f) ? 'mi-station' : f.airport || isAirportF(f) ? 'mi-plane' : poi ? poiIcon(f) : 'ti-map-pin';
+  return { lat, lon, title, sub, name: [title, sub].filter(Boolean).join(', '), d: dist(at, [lon, lat]), icon,
+    ...(poi && { card: true, named: true, kind: KIND_NL[f.properties.osm_value] || '', sub: f.properties.city || f.properties.town || f.properties.village || sub }) };
 }
 
 // ---------- Wandelpaden (proef): Waymarked Trails, uit OpenStreetMap ----------
@@ -5907,6 +5998,11 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
   // Eén regel kiezen: onderin alleen die regel, met het adres onder de pin; geen vervoer bovenin
   const rowPick = kind === 'row' && !pois;
   $('mapsearch').classList.toggle('rowpick', rowPick);
+  // Vervoer kiezen alleen bij het aanpassen van de route (potlood)
+  $('mapsearch').classList.toggle('nomode', kind !== 'edit');
+  ms.mode0 = modeNow();
+  ms.moved = false;
+  $('msagain').hidden = true;
   $('msrow').hidden = !rowPick;
   ms.pts0 = ms.pts.length;
   msPin();
@@ -5943,6 +6039,7 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
   // Een plek uit de lijst getikt: de pin er meteen op
   if (pois && pois.focus) msmap.jumpTo({ center: ll(pois.focus), zoom: Math.max(msmap.getZoom(), 15) });
   ms.start = { c: msmap.getCenter(), z: msmap.getZoom() };
+  ms.view = { ...ms.start };
   msDraw();
   msMarkers();
   ms.legs.forEach((l, i) => { if (!l) computeLeg(i); });
@@ -6522,7 +6619,7 @@ function msUi(force) {
     : ms.pois ? (h.type === 'poi' ? '' : 'Tik op een plek of schuif de kaart')
     : !ms.pts.some(p => !p.here) ? 'Schuif de kaart tot de pin goed staat' : '';
   $('mshint').textContent = hint;
-  $('mshint').hidden = !hint;
+  $('mshint').hidden = !hint || !$('msagain').hidden;
 }
 
 // Aan het toevoegen en de pin staat op het andere uiteinde van de route
@@ -6612,7 +6709,8 @@ function msAdd() {
 // Eén etappe over de weg uitrekenen; klopt de etappe daarna niet meer (punt verplaatst), dan vervalt hij
 async function computeLeg(i) {
   const a = ms.pts[i], b = ms.pts[i + 1], seq = ms.seq;
-  if (!a || !b) return;
+  // OV: de rechte hulplijnen; de reis zelf komt op het overzicht
+  if (!a || !b || ovOn) return;
   try {
     const [r] = await fetchRoutes([a, b], 0);
     if (seq !== ms.seq) return;
@@ -6653,6 +6751,85 @@ function msMarkers() {
   ms.ui = '';
   msUi();
 }
+
+// ---------- Hier opnieuw zoeken ----------
+// Plekken op de kaart (Kaart of Toon op kaart) en je schuift of zoomt uit: een knop om in dit stuk kaart opnieuw te zoeken
+map.on('movestart', e => { if (msmap && ms.pois && e.originalEvent) ms.moved = true; });
+map.on('moveend', () => {
+  if (!msmap || !ms.pois || !ms.view || !$('msagain').hidden) return;
+  const q = map.project(ms.view.c), cv = map.getCanvas();
+  if (ms.view.z - map.getZoom() < 0.4 && !(ms.moved && Math.hypot(q.x - cv.clientWidth / 2, q.y - cv.clientHeight / 2) > 70)) return;
+  $('msagain').textContent = 'Hier opnieuw zoeken';
+  $('msagain').disabled = false;
+  $('msagain').hidden = false;
+  $('mshint').hidden = true;
+});
+// De plekken in het stuk kaart dat je ziet. Klein stuk: gewoon rond het midden. Groot stuk: ook rond vier punten eromheen, anders
+// liggen de 25 dichtstbijzijnde allemaal bij het midden.
+async function poisHere(pois, at, box) {
+  const { cat } = pois, f = pois.list[0], inBox = p => box.contains(ll(p));
+  const near = l => l.map(p => ({ ...p, d: dist(ll(at), ll(p)), extra: undefined })).sort((a, b) => a.d - b.d);
+  if (cat === 'search') return near(await searchHere(pois, at, box));
+  if (cat === 'parking') return (await (f.zone ? parkZonesNear(at) : parkGaragesNear(at))).filter(p => p.zone || inBox(p));
+  if (cat === 'train') return near((await stationsNear(at, 25, true, box)).filter(p => (f.metro != null ? p.metro != null : p.metro == null && (p.icon === 'mi-plane') === (f.icon === 'mi-plane'))));
+  const w = box.getWest(), e = box.getEast(), s = box.getSouth(), n = box.getNorth(), half = dist([w, s], [e, n]) / 2000;
+  if (half <= 3) return near((await nearList(cat, at, 25)).filter(inBox));
+  const pts = [at, ...[[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([x, y]) => ({ lon: w + x * (e - w), lat: s + y * (n - s) }))];
+  const picks = [...sportPick], tags = picks.length ? sportTags(picks) : [...SPORT_WIDE, ...sportTags([])];
+  const jobs = pts.map(p => async () => (cat !== 'sport' ? photonNear(cat, p, Math.max(1, Math.round(half / 2)))
+    : tags.length ? sportList(await sportRound(p, half / 2, tags), p, picks) : []));
+  if (cat === 'sport' && picks.length) {
+    jobs.push(async () => {
+      const [x] = await sportRound(at, 100, SPORT_WIDE).catch(() => []);
+      return sportList((await sportNamed(at, picks, x && x.properties.countrycode, [w, s, e, n])).flatMap(r => r.value || []), at, picks);
+    });
+  }
+  if (cat === 'charging') jobs.push(() => ndwChargers(s, w, n, e).then(l => near(l)));
+  const got = await oneByOne(jobs);
+  if (got.every(x => x.status === 'rejected')) throw got[0].reason;
+  // Om de beurt van elk punt de volgende, tot er 25 zijn
+  const rows = got.map(x => (x.value || []).filter(inBox)), out = [];
+  for (let i = 0; out.length < 25 && rows.some(r => i < r.length); i++) {
+    for (const r of rows) if (r[i] && out.length < 25 && !out.some(q => dist(ll(q), ll(r[i])) < 40)) out.push(r[i]);
+  }
+  return near(out);
+}
+// Dezelfde zoektekst, maar alleen in dit stuk kaart; wat er al stond en in beeld ligt blijft
+async function searchHere(pois, at, box) {
+  const params = new URLSearchParams({ q: pois.q, limit: '25', lang: 'default', lat: at.lat.toFixed(5), lon: at.lon.toFixed(5), zoom: '14',
+    bbox: [box.getWest(), box.getSouth(), box.getEast(), box.getNorth()].map(v => v.toFixed(5)).join(',') });
+  const [data, trains] = await Promise.all([placeSearch(params, searchSeq), stationMatches(pois.q).catch(() => [])]);
+  const out = [];
+  for (const p of [...pois.list, ...[...trains, ...dedupe(data.features)].map(f => mapItem(f, ll(at)))]) {
+    if (box.contains(ll(p)) && !out.some(q => q.title === p.title && dist(ll(q), ll(p)) < 300) && !(p.icon === 'mi-station' && out.some(q => q.icon === p.icon && dist(ll(q), ll(p)) < 600))) out.push(p);
+  }
+  return out.slice(0, 25);
+}
+$('msagain').addEventListener('click', async e => {
+  e.stopPropagation();
+  const b = $('msagain'), pois = ms.pois, seq = ms.seq;
+  if (!msmap || !pois || b.disabled) return;
+  b.disabled = true;
+  b.textContent = 'Zoeken…';
+  const c = map.getCenter(), z = map.getZoom(), at = { lat: c.lat, lon: c.lng };
+  let list = null;
+  try { list = await poisHere(pois, at, map.getBounds()); } catch (err) { /* melding hieronder */ }
+  if (!msmap || ms.pois !== pois || ms.seq !== seq) return;
+  if (!list || !list.length) {
+    toast(list ? 'Niets gevonden.' : 'Zoeken lukt nu niet. Controleer je verbinding.');
+    b.disabled = false;
+    b.textContent = 'Hier opnieuw zoeken';
+    return;
+  }
+  // Afstanden en stippellijn nu vanaf het midden van dit stuk kaart
+  list.nearAt = { ...at, from: 'het midden van de kaart', kind: 'look' };
+  ms.pois = { ...pois, list, route: null, focus: null };
+  ms.view = { c, z };
+  ms.moved = false;
+  b.hidden = true;
+  msDraw();
+  msMarkers();
+});
 
 const cleanPlace = p => (p.here ? HERE : { lat: p.lat, lon: p.lon, name: p.name, ...(p.z && { z: p.z }), ...(p.poi && { poi: p.poi }) });
 
@@ -6697,7 +6874,13 @@ async function msOk() {
 function msBack() {
   if (ms.action) { msCancel(); return; }
   ms.seq++;
-  if (ms.back === 'overview') { showPane('overview'); renderStops(); return; }
+  if (ms.back === 'overview') {
+    showPane('overview');
+    renderStops();
+    // Op de kaart ander vervoer gekozen: de routes op het overzicht horen daarbij
+    if (ms.mode0 !== modeNow()) computePreview();
+    return;
+  }
   if (ms.back === 'text') { showPane('textpane'); $('q').focus(); return; }
   if (ms.back === 'near') { showPane('textpane'); return; }
   setTravelMode(modeAtOpen);
@@ -8290,7 +8473,7 @@ $('q').addEventListener('paste', e => {
   onSearchInput();
 });
 document.querySelectorAll('.modes button').forEach(b => b.addEventListener('click', () => {
-  if (b.dataset.mode === (b.closest('.mstop') ? travelMode : modeNow())) return;
+  if (b.dataset.mode === modeNow()) return;
   setTravelMode(b.dataset.mode);
   savedPick = null;
   if (!$('mapsearch').hidden) msRecompute();
