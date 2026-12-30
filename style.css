@@ -1370,10 +1370,6 @@ body.driving .wx { opacity: 0; pointer-events: none; }
 
 /* ---------- OV-planner (zie ov.js) ---------- */
 .planner .modes, .mstop .modes { gap: 6px; }
-/* Vier knoppen: alleen het gekozen vervoer met zijn naam */
-.planner .modes button:not([aria-checked="true"]), .mstop .modes button:not([aria-checked="true"]) { font-size: 0; gap: 0; }
-.planner .modes button[aria-checked="true"], .mstop .modes button[aria-checked="true"] { flex: 1.7; }
-.mstop .modes button[aria-checked="true"] { flex: 2.4; }
 .planner.ov { max-height: calc(100vh - 112px - env(safe-area-inset-top)); max-height: calc(100dvh - 112px - env(safe-area-inset-top)); }
 .planner.ov > * { flex: none; }
 .planner.ov #qplay { display: none; }
