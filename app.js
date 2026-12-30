@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '578';
+const VERSION = '579';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3631,7 +3631,7 @@ function nearItem(p, cat, list, route) {
   li.innerHTML = `<div class="row">${iconHtml(p.icon || NEAR[cat].icon)}<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div><span class="dist"></span></div>`;
   li.querySelector('.r1').textContent = p.title;
   li.querySelector('.r2').textContent = p.sub;
-  if (p.photo) archThumb(li.querySelector('.row').firstElementChild, p);
+  if (p.q) archThumb(li.querySelector('.row').firstElementChild, p);
   // Metro: de lijnen als kleine bolletjes in hun kleur (de tekst blijft voor de schermlezer)
   if (p.mlines?.length) {
     const r2 = li.querySelector('.r2');
@@ -5055,7 +5055,7 @@ function fillTrailCard(c, t, info) {
 }
 
 // ---------- Architectuur ----------
-// Gebouwen met een foto en een architect of bouwstijl, uit Wikidata (CC0), door tools/architecture.py klaargezet in vakken
+// Gebouwen met een architect of bouwstijl, meestal met foto, uit Wikidata (CC0), door tools/architecture.py klaargezet in vakken
 // van een halve graad op de branch arch-data. De foto's staan op Wikimedia Commons.
 const ARCH = 'https://raw.githubusercontent.com/Nunc72/Snelheidsbalk/arch-data/v1/';
 const archMemo = new Map();
@@ -5092,23 +5092,30 @@ async function archNear(at, want) {
 }
 const archPhoto = (p, width) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(p.photo)}?width=${width}`;
 function archThumb(icon, p) {
+  const none = document.createElement('span');
+  none.className = 'athumb';
+  icon.replaceWith(none);
+  none.append(icon);
+  if (!p.photo) return;
   const img = document.createElement('img');
   img.className = 'athumb';
   img.alt = '';
   img.loading = 'lazy';
   img.src = archPhoto(p, 250);
-  img.addEventListener('error', () => img.replaceWith(icon));
-  icon.replaceWith(img);
+  img.addEventListener('error', () => img.replaceWith(none));
+  none.replaceWith(img);
 }
 // Het kaartje: de foto onder de naam, en onder de knoppen wat we van het gebouw weten
 function archCard(c, p) {
-  const box = document.createElement('div');
-  box.className = 'aphoto';
-  box.innerHTML = '<img alt="" loading="lazy"><a target="_blank" rel="noopener" hidden></a>';
-  const img = box.firstChild;
-  img.src = archPhoto(p, 960);
-  img.addEventListener('error', () => box.remove());
-  c.querySelector('.phead').after(box);
+  if (p.photo) {
+    const box = document.createElement('div');
+    box.className = 'aphoto';
+    box.innerHTML = '<img alt="" loading="lazy"><a target="_blank" rel="noopener" hidden></a>';
+    const img = box.firstChild;
+    img.src = archPhoto(p, 960);
+    img.addEventListener('error', () => box.remove());
+    c.querySelector('.phead').after(box);
+  }
   const info = document.createElement('div');
   info.className = 'shopinfo afacts';
   const chips = [p.age === 1 && ['ti-building-skyscraper', 'Modern'], p.age === 2 && ['ti-building-arch', 'Historisch'], p.open && ['ti-door', 'Vaak open']].filter(Boolean);
@@ -5126,7 +5133,7 @@ function archFact(box, k, v, href) {
 // Pas als het kaartje in beeld komt: de maker van de foto (Commons) en de link naar Wikipedia
 function archMore(c, p) {
   const ask = (host, o) => fetch(`https://${host}/w/api.php?` + new URLSearchParams({ format: 'json', formatversion: '2', origin: '*', ...o }), { signal: AbortSignal.timeout(10000) }).then(r => r.json());
-  ask('commons.wikimedia.org', { action: 'query', prop: 'imageinfo', iiprop: 'url|extmetadata', iiextmetadatafilter: 'Artist|LicenseShortName', titles: 'File:' + p.photo }).then(j => {
+  if (p.photo) ask('commons.wikimedia.org', { action: 'query', prop: 'imageinfo', iiprop: 'url|extmetadata', iiextmetadatafilter: 'Artist|LicenseShortName', titles: 'File:' + p.photo }).then(j => {
     const i = j.query.pages[0].imageinfo[0], m = i.extmetadata || {}, a = c.querySelector('.aphoto a');
     if (!a) return;
     const who = new DOMParser().parseFromString(m.Artist?.value || '', 'text/html').body.textContent.trim().replace(/\s+/g, ' ');
@@ -5172,8 +5179,8 @@ function placeCard(p) {
     + '<button type="button" data-act="pick" class="tkies"><i class="ti ti-check" aria-hidden="true"></i>Kies</button></div>'
     + '<div class="shopinfo"></div>';
   c.querySelector('.t1').textContent = p.title;
-  c.querySelector('.t2').textContent = [fmtDist(p.d), p.photo ? p.architect : p.kind || p.sub].filter(Boolean).join(' · ');
-  if (p.photo) archCard(c, p);
+  c.querySelector('.t2').textContent = [fmtDist(p.d), p.q ? p.architect : p.kind || p.sub].filter(Boolean).join(' · ');
+  if (p.q) archCard(c, p);
   const px = c.querySelector('.px');
   px.addEventListener('click', e => { e.stopPropagation(); closeTrail(); });
   px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(); });
@@ -5214,7 +5221,7 @@ function showPlaceCard(i) {
       box.querySelector('span').textContent = t;
       box.hidden = false;
     });
-    if (p.photo) archMore(c, p);
+    if (p.q) archMore(c, p);
     const call = c.querySelector('[data-act="call"]');
     fillShopInfo(c.querySelector('.shopinfo:not(.afacts)'), p, t => {
       const tel = t && (t.phone || t['contact:phone']);

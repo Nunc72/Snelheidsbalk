@@ -5,7 +5,7 @@
   python3 tools/architecture.py maken CACHE UIT  maakt de bestanden voor de branch arch-data
 
 Uit: v1/<lat>_<lon>.json (vakken van een halve graad, in halve graden naar beneden afgerond), v1/index.json (welke er zijn) en v1/namen-<taal>.json (stijlen en soorten).
-Draaien met de hand, een paar keer per jaar is genoeg. Alleen gebouwen met een foto en een plek op de kaart.
+Draaien met de hand, een paar keer per jaar is genoeg. Gebouwen met een plek op de kaart, en met een foto of een architect.
 """
 import csv, io, json, math, os, re, sys, time, collections, urllib.error, urllib.parse, urllib.request
 
@@ -56,8 +56,8 @@ NOT = 'Q486972 Q123705 Q23442 Q34442'.split()
 BUILT = ['Q811979']
 # Woonhuizen: daar telt het bouwjaar, niet de opening als museum
 HOME = ['Q3947']
-# Staat er niet meer
-GONE = ['Q19860854']
+# Staat er niet meer, of is alleen een plan
+GONE = ['Q19860854', 'Q811683']
 
 
 def fetch(cache):
@@ -70,6 +70,20 @@ def fetch(cache):
             rows.append((prop, r))
         labels += ask(cache, f'{prop}-{k}-namen', 'SELECT DISTINCT ?i ?l (LANG(?l) AS ?g) WHERE { ' + part +
                       f'?i wdt:P18 ?f ; rdfs:label ?l . FILTER(LANG(?l) IN ({LANG_IN})) }}')
+    # Met een architect, maar zonder eigen foto
+    bare = []
+    for prop, k, part in slices(cache):
+        if prop != 'P84':
+            continue
+        for r in ask(cache, f'kaal-{k}', 'SELECT ?i ?x ?c ?s ?t ?o ?d ?e WHERE { ' + part +
+                     '?i wdt:P625 ?c ; wikibase:sitelinks ?s . FILTER NOT EXISTS { ?i wdt:P18 ?f } OPTIONAL { ?i wdt:P31 ?t } OPTIONAL { ?i wdt:P1619 ?o0 BIND(YEAR(?o0) AS ?o) } '
+                     'OPTIONAL { ?i wdt:P571 ?d0 BIND(YEAR(?d0) AS ?d) } OPTIONAL { ?i wdt:P576 ?e } }'):
+            bare.append((prop, {**r, 'f': ''}))
+        labels += ask(cache, f'kaal-{k}-namen', 'SELECT DISTINCT ?i ?l (LANG(?l) AS ?g) WHERE { ' + part +
+                      f'?i wdt:P625 ?c ; rdfs:label ?l . FILTER NOT EXISTS {{ ?i wdt:P18 ?f }} FILTER(LANG(?l) IN ({LANG_IN})) }}')
+    # Wie er in zit (een museum, een bedrijf) heeft soms wel een foto
+    users = ask(cache, 'gebruikers', 'SELECT ?i ?o ?c ?s ?f ?t WHERE { ?i wdt:P466 ?o ; wdt:P84 ?x ; wdt:P625 ?c0 . FILTER NOT EXISTS { ?i wdt:P18 ?g } '
+                '?o wdt:P18 ?f ; wdt:P625 ?c ; wikibase:sitelinks ?s . OPTIONAL { ?o wdt:P31 ?t } }')
     arch = ask(cache, 'architecten', 'SELECT ?x (SAMPLE(?a) AS ?en) (SAMPLE(?b) AS ?mul) (SAMPLE(?c) AS ?nl) (MIN(YEAR(?d)) AS ?born) (MAX(YEAR(?e)) AS ?died) WHERE '
                '{ { SELECT DISTINCT ?x WHERE { ?i wdt:P84 ?x } } OPTIONAL { ?x rdfs:label ?a FILTER(LANG(?a) = "en") } OPTIONAL { ?x rdfs:label ?b FILTER(LANG(?b) = "mul") } '
                'OPTIONAL { ?x rdfs:label ?c FILTER(LANG(?c) = "nl") } OPTIONAL { ?x wdt:P569 ?d } OPTIONAL { ?x wdt:P570 ?e } } GROUP BY ?x')
@@ -83,6 +97,11 @@ def fetch(cache):
     for k in range(0, len(many), 1500):
         names += ask(cache, f'soorten-{k}', 'SELECT ?x ?l (LANG(?l) AS ?g) WHERE { VALUES ?x { ' + ' '.join('wd:' + t for t in many[k:k + 1500]) +
                      f' }} ?x rdfs:label ?l FILTER(LANG(?l) IN ({LANG_IN})) }}')
+    extra = sorted({r['t'].split('/')[-1] for _, r in bare if r['t']} - set(many))
+    for k in range(0, len(extra), 1500):
+        names += ask(cache, f'soorten-kaal-{k}', 'SELECT ?x ?l (LANG(?l) AS ?g) WHERE { VALUES ?x { ' + ' '.join('wd:' + t for t in extra[k:k + 1500]) +
+                     f' }} ?x rdfs:label ?l FILTER(LANG(?l) IN ({LANG_IN})) }}')
+    rows += bare
     sub = {}
     for name, tops in (('open', OPEN), ('niet', NOT), ('bouw', BUILT), ('huis', HOME), ('weg', GONE)):
         sub[name] = set()
@@ -90,11 +109,11 @@ def fetch(cache):
             sub[name] |= {r['x'].split('/')[-1] for r in ask(cache, f'{name}-{t}', f'SELECT DISTINCT ?x WHERE {{ ?x wdt:P279* wd:{t} }}')}
     # Verzonnen personen (grapjes in Wikidata)
     sub['verzonnen'] = {r['x'].split('/')[-1] for r in ask(cache, 'verzonnen', 'SELECT DISTINCT ?x WHERE { VALUES ?t { wd:Q95074 wd:Q15632617 wd:Q3658341 wd:Q15773317 wd:Q15773347 } ?x wdt:P31 ?t . ?i wdt:P84 ?x }')}
-    return rows, labels, arch, styles, names, sub
+    return rows, labels, arch, styles, names, sub, users
 
 
 def make(got, out):
-    rows, labels, archs, styles, names, sub = got
+    rows, labels, archs, styles, names, sub, users = got
     q = lambda u: u.split('/')[-1]
     num = lambda v: int(v) if re.fullmatch(r'-?\d+', v or '') else None
     person = {}
@@ -117,6 +136,19 @@ def make(got, out):
         if num(r['o']): i['open'].add(num(r['o']))
         if num(r['d']): i['made'].add(num(r['d']))
         if r['e']: i['gone'] = True
+    # De foto van wie er in zit, als die maar een gebouw heeft; staat die zelf al in de lijst, dan hoeft het gebouw er niet nog eens in
+    homes = collections.defaultdict(set)
+    for r in users:
+        homes[q(r['o'])].add(q(r['i']))
+    for r in users:
+        i, o = item.get(q(r['i'])), q(r['o'])
+        if not i or len(homes[o]) > 1:
+            continue
+        if o in item and item[o]['f']:
+            i['gone'] = True
+        elif i['f'] in ('', r['f']):
+            i['f'], i['s'], i['wiki'] = r['f'], max(i['s'], int(r['s'])), o
+            i['user'] = i.get('user', set()) | {q(r['t'])}
     title = collections.defaultdict(dict)
     for r in labels:
         title[q(r['i'])][r['g']] = r['l']
@@ -153,9 +185,9 @@ def make(got, out):
         kind = [int(x[1:]) for x in i['type'] if x in words][:2]
         style = [int(x[1:]) for x in i['style'] if x in words][:2]
         used.update(kind + style)
-        photo = urllib.parse.unquote(q(i['f']))
+        photo = urllib.parse.unquote(q(i['f'])) or 0
         cells[f'{math.floor(lat * 2)}_{math.floor(lon * 2)}'].append([round(lat, 5), round(lon, 5), base, other or 0, year or 0, ', '.join(dict.fromkeys(p[0] for p in people[:2])),
-                                                                      style, kind, age or i['style'], int(bool(kinds & sub['open'])), photo, int(k[1:]), i['s']])
+                                                                      style, kind, age or i['style'], int(bool((kinds | i.get('user', set())) & sub['open'])), photo, int(i.get('wiki', k)[1:]), i['s']])
     # Nog geen leeftijd: die van de stijl, als minstens 95% van de gebouwen in die stijl met een jaar (10 of meer) aan dezelfde kant ligt
     side = {x: a for x, c in era.items() for a in (1, 2) if c[1] + c[2] >= 10 and c[a] >= .95 * (c[1] + c[2])}
     for row in (r for l in cells.values() for r in l):
