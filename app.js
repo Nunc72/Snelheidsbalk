@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '569';
+const VERSION = '570';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2883,25 +2883,25 @@ const NEAR = {
   fuel: { label: 'Tanken', icon: 'ti-gas-station', tags: { amenity: ['fuel'] } },
   // Parkeren: zones op straat (parkeerdata) en garages; zie showParkNear
   parking: { label: 'Park', icon: 'ti-parking', tags: { amenity: ['parking'] } },
+  // Treinstations uit de eigen stationslijst (geen tram- of bushaltes), zie stationsNear
+  // Bij Dichtbij ook de vijf dichtstbijzijnde metrostations (metro.json), vóór de treinen en luchthavens
+  train: { label: 'Station', icon: 'mi-station', tags: {} },
   food: { label: 'Eten', icon: 'ti-tools-kitchen-2', tags: { amenity: ['restaurant', 'cafe', 'fast_food', 'pub', 'biergarten', 'ice_cream'] } },
   shop: { label: 'Super', icon: 'ti-shopping-cart', tags: { shop: ['supermarket'] } },
   // Winkels en zaken: elke soort met een eigen icoon (SHOP_ICON); supermarkten staan ook onder Super
-  shops: { label: 'Winkels', icon: 'ti-building-store',
+  shops: { label: 'Winkel', icon: 'ti-building-store',
     tags: { shop: ['supermarket', 'bakery', 'butcher', 'clothes', 'shoes', 'chemist', 'hairdresser', 'bicycle', 'books', 'florist',
       'doityourself', 'hardware', 'pet'], amenity: ['pharmacy', 'doctors', 'dentist'] } },
-  // Sporten: uit de kaarttegels, aangevuld met de zoekdienst (de tegels kennen geen sportscholen en sauna's), zie sportNear
-  sport: { label: 'Sport', icon: 'ti-run', tags: { leisure: ['sports_centre', 'swimming_pool', 'swimming_area', 'water_park', 'golf_course', 'miniature_golf', 'ice_rink'],
-    sport: Object.keys(SPORT_SUB) } },
   // Pinautomaten (vaak zonder naam; die heten dan gewoon 'Pinautomaat'). Ook banken: in onder meer Spanje
   // staat de automaat in de kaart als deel van de bank, niet als losse automaat.
   money: { label: 'Geld', icon: 'ti-cash-banknote', tags: { amenity: ['atm', 'bank'] } },
   sleep: { label: 'Slapen', icon: 'ti-bed', tags: { tourism: ['hotel', 'guest_house', 'hostel', 'motel', 'camp_site', 'chalet'] } },
+  // Sporten: uit de kaarttegels, aangevuld met de zoekdienst (de tegels kennen geen sportscholen en sauna's), zie sportNear
+  sport: { label: 'Sport', icon: 'ti-run', tags: { leisure: ['sports_centre', 'swimming_pool', 'swimming_area', 'water_park', 'golf_course', 'miniature_golf', 'ice_rink'],
+    sport: Object.keys(SPORT_SUB) } },
   culture: { label: 'Cultuur', icon: 'ti-building-arch',
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema'],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
-  // Treinstations uit de eigen stationslijst (geen tram- of bushaltes), zie stationsNear
-  // Bij Dichtbij ook de vijf dichtstbijzijnde metrostations (metro.json), vóór de treinen en luchthavens
-  train: { label: 'Station', icon: 'mi-station', tags: {} },
   // Wandelpaden uit OpenStreetMap (Waymarked Trails), zie showWalkNear
   walk: { label: 'Wandel', icon: 'ti-trekking', tags: {} },
 };
