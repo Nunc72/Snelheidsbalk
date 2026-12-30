@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '575';
+const VERSION = '576';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2898,17 +2898,17 @@ const NEAR = {
   // Pinautomaten (vaak zonder naam; die heten dan gewoon 'Pinautomaat'). Ook banken: in onder meer Spanje
   // staat de automaat in de kaart als deel van de bank, niet als losse automaat.
   money: { label: 'Geld', icon: 'ti-cash-banknote', tags: { amenity: ['atm', 'bank'] } },
-  sleep: { label: 'Slapen', icon: 'ti-bed', tags: { tourism: ['hotel', 'guest_house', 'hostel', 'motel', 'camp_site', 'chalet'] } },
-  // Sporten: uit de kaarttegels, aangevuld met de zoekdienst (de tegels kennen geen sportscholen en sauna's), zie sportNear
-  sport: { label: 'Sport', icon: 'ti-run', tags: { leisure: ['sports_centre', 'swimming_pool', 'swimming_area', 'water_park', 'golf_course', 'miniature_golf', 'ice_rink'],
-    sport: Object.keys(SPORT_SUB) } },
   culture: { label: 'Cultuur', icon: 'ti-building-arch',
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema', 'library', ...VENUES],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
-  // Nacht (tot v573 Uit): een avond uit. Podia, clubs en ontmoeting (VENUES) staan ook onder Cultuur
-  out: { label: 'Nacht', icon: 'ti-moon', tags: { amenity: ['bar', 'pub', 'biergarten', 'theatre', 'cinema', 'arts_centre', ...VENUES] } },
   // Wandelpaden uit OpenStreetMap (Waymarked Trails), zie showWalkNear
   walk: { label: 'Wandel', icon: 'ti-trekking', tags: {} },
+  // Sporten: uit de kaarttegels, aangevuld met de zoekdienst (de tegels kennen geen sportscholen en sauna's), zie sportNear
+  sport: { label: 'Sport', icon: 'ti-run', tags: { leisure: ['sports_centre', 'swimming_pool', 'swimming_area', 'water_park', 'golf_course', 'miniature_golf', 'ice_rink'],
+    sport: Object.keys(SPORT_SUB) } },
+  // Nacht (tot v573 Uit): een avond uit. Podia, clubs en ontmoeting (VENUES) staan ook onder Cultuur
+  out: { label: 'Nacht', icon: 'ti-moon', tags: { amenity: ['bar', 'pub', 'biergarten', 'theatre', 'cinema', 'arts_centre', ...VENUES] } },
+  sleep: { label: 'Slapen', icon: 'ti-bed', tags: { tourism: ['hotel', 'guest_house', 'hostel', 'motel', 'camp_site', 'chalet'] } },
 };
 const KIND_NL = {
   fuel: 'Tankstation', charging_station: 'Laadpaal', restaurant: 'Restaurant', cafe: 'Café', fast_food: 'Snackbar', pub: 'Kroeg',
