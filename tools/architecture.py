@@ -56,6 +56,8 @@ NOT = 'Q486972 Q123705 Q23442 Q34442'.split()
 BUILT = ['Q811979']
 # Woonhuizen: daar telt het bouwjaar, niet de opening als museum
 HOME = ['Q3947']
+# Stations en stadions zijn vaak bekend om iets anders dan het gebouw
+STATION, STADIUM = ['Q55488'], ['Q483110']
 # Staat er niet meer, of is alleen een plan
 GONE = ['Q19860854', 'Q811683']
 
@@ -103,10 +105,15 @@ def fetch(cache):
                      f' }} ?x rdfs:label ?l FILTER(LANG(?l) IN ({LANG_IN})) }}')
     rows += bare
     sub = {}
-    for name, tops in (('open', OPEN), ('niet', NOT), ('bouw', BUILT), ('huis', HOME), ('weg', GONE)):
-        sub[name] = set()
+    for name, tops in (('open', OPEN), ('niet', NOT), ('bouw', BUILT), ('huis', HOME), ('open', STATION), ('sport', STADIUM), ('weg', GONE)):
+        got = set()
         for t in tops:
-            sub[name] |= {r['x'].split('/')[-1] for r in ask(cache, f'{name}-{t}', f'SELECT DISTINCT ?x WHERE {{ ?x wdt:P279* wd:{t} }}')}
+            got |= {r['x'].split('/')[-1] for r in ask(cache, f'{name}-{t}', f'SELECT DISTINCT ?x WHERE {{ ?x wdt:P279* wd:{t} }}')}
+        sub['station' if tops is STATION else name] = got
+    sub['namen'] = collections.defaultdict(set)
+    for r in ask(cache, 'gebruikers-namen', 'SELECT DISTINCT ?o ?l WHERE { ?i wdt:P466 ?o ; wdt:P84 ?x . FILTER NOT EXISTS { ?i wdt:P18 ?g } '
+                 f'?o wdt:P18 ?f ; rdfs:label ?l . FILTER(LANG(?l) IN ({LANG_IN})) }}'):
+        sub['namen'][r['o'].split('/')[-1]].add(r['l'].lower())
     # Verzonnen personen (grapjes in Wikidata)
     sub['verzonnen'] = {r['x'].split('/')[-1] for r in ask(cache, 'verzonnen', 'SELECT DISTINCT ?x WHERE { VALUES ?t { wd:Q95074 wd:Q15632617 wd:Q3658341 wd:Q15773317 wd:Q15773347 } ?x wdt:P31 ?t . ?i wdt:P84 ?x }')}
     return rows, labels, arch, styles, names, sub, users
@@ -136,6 +143,9 @@ def make(got, out):
         if num(r['o']): i['open'].add(num(r['o']))
         if num(r['d']): i['made'].add(num(r['d']))
         if r['e']: i['gone'] = True
+    title = collections.defaultdict(dict)
+    for r in labels:
+        title[q(r['i'])][r['g']] = r['l']
     # De foto van wie er in zit, als die maar een gebouw heeft; staat die zelf al in de lijst, dan hoeft het gebouw er niet nog eens in
     homes = collections.defaultdict(set)
     for r in users:
@@ -147,11 +157,11 @@ def make(got, out):
         if o in item and item[o]['f']:
             i['gone'] = True
         elif i['f'] in ('', r['f']):
-            i['f'], i['s'], i['wiki'] = r['f'], max(i['s'], int(r['s'])), o
+            i['f'], i['wiki'] = r['f'], o
+            # Alleen net zo bekend als hij hetzelfde heet: een bijgebouw van het Rijksmuseum is het Rijksmuseum niet
+            if any(l.lower() in n for l in title[q(r['i'])].values() for n in sub['namen'][o]):
+                i['s'] = max(i['s'], int(r['s']))
             i['user'] = i.get('user', set()) | {q(r['t'])}
-    title = collections.defaultdict(dict)
-    for r in labels:
-        title[q(r['i'])][r['g']] = r['l']
 
     era = collections.defaultdict(collections.Counter)
     cells, used, count = collections.defaultdict(list), set(), collections.Counter()
@@ -187,7 +197,8 @@ def make(got, out):
         used.update(kind + style)
         photo = urllib.parse.unquote(q(i['f'])) or 0
         cells[f'{math.floor(lat * 2)}_{math.floor(lon * 2)}'].append([round(lat, 5), round(lon, 5), base, other or 0, year or 0, ', '.join(dict.fromkeys(p[0] for p in people[:2])),
-                                                                      style, kind, age or i['style'], int(bool((kinds | i.get('user', set())) & sub['open'])), photo, int(i.get('wiki', k)[1:]), i['s']])
+                                                                      style, kind, age or i['style'], int(bool((kinds | i.get('user', set())) & sub['open'])), photo, int(i.get('wiki', k)[1:]), i['s'],
+                                                                      int(i['s'] >= (40 if kinds & sub['sport'] else 20 if kinds & sub['station'] else 4))])
     # Nog geen leeftijd: die van de stijl, als minstens 95% van de gebouwen in die stijl met een jaar (10 of meer) aan dezelfde kant ligt
     side = {x: a for x, c in era.items() for a in (1, 2) if c[1] + c[2] >= 10 and c[a] >= .95 * (c[1] + c[2])}
     for row in (r for l in cells.values() for r in l):
@@ -201,6 +212,15 @@ def make(got, out):
     for name, l in cells.items():
         dump(name, l)
     dump('index', sorted(cells))
+    # Bijzonder: in vakken van twee graden, en de bekendste van de hele wereld in een bestand, voor waar weinig staat
+    top = collections.defaultdict(list)
+    for r in (r for l in cells.values() for r in l if r[13]):
+        top[f'{math.floor(r[0] / 2)}_{math.floor(r[1] / 2)}'].append(r)
+    for name, l in top.items():
+        dump('top-' + name, l)
+    dump('top-index', sorted(top))
+    dump('top-wereld', [r for l in top.values() for r in l if r[12] >= 20])
+    print(sum(map(len, top.values())), 'bijzonder')
     for g in LANGS:
         dump('namen-' + g, {n: w for n in sorted(used) for w in [words[f'Q{n}'].get(g) or words[f'Q{n}'].get('en') or words[f'Q{n}'].get('mul')] if w})
     print(sum(count.values()), 'gebouwen', dict(count), len(cells), 'vakken')

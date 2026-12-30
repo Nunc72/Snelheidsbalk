@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '579';
+const VERSION = '580';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3233,7 +3233,7 @@ const FILTER = {
   culture: { kinds: kindsOf('culture', 'music_cafe', ...PARKS) },
   out: { kinds: kindsOf('out', 'music_cafe') },
   // fixed: geen lijstje, alle keuzes staan er meteen als chip (Rik, 30 dec)
-  arch: { kinds: { modern: 'Modern', old: 'Historisch', open: 'Vaak open' }, fixed: true },
+  arch: { kinds: { special: 'Bijzonder', modern: 'Modern', old: 'Historisch', open: 'Vaak open' }, fixed: true },
 };
 for (const [cat, f] of Object.entries(FILTER)) {
   const read = k => { try { return (JSON.parse(localStorage.getItem(cat + k)) || []).filter(x => f.kinds[x]); } catch (e) { return []; } };
@@ -5067,26 +5067,38 @@ function archFile(name) {
   }
   return archMemo.get(name);
 }
-// Alles binnen km, dichtstbij eerst, met het filter. Modern en Historisch samen is allebei; Vaak open komt daar nog bovenop
-async function archAround(at, km) {
-  const [cells, words] = await Promise.all([archFile('index').then(l => new Set(l)), archFile('namen-' + LANG)]);
-  const [w, s, e, n] = boxAround(at, km).map(v => Math.floor(v * 2)), want = [];
-  for (let y = s; y <= n; y++) for (let x = w; x <= e; x++) if (cells.has(y + '_' + x)) want.push(y + '_' + x);
+// Alles binnen km, dichtstbij eerst, met het filter. Modern en Historisch samen is allebei; Vaak open en Bijzonder komen daar nog bovenop.
+// top: alleen de bijzondere gebouwen, in grotere vakken; zonder km de bekendste van de hele wereld
+async function archAround(at, km, top = false) {
+  const [cells, words] = await Promise.all([archFile(top ? 'top-index' : 'index').then(l => new Set(l)), archFile('namen-' + LANG)]);
+  const want = [];
+  if (km === Infinity) want.push('top-wereld');
+  else {
+    const [w, s, e, n] = boxAround(at, km).map(v => Math.floor(top ? v / 2 : v * 2));
+    for (let y = s; y <= n; y++) for (let x = w; x <= e; x++) if (cells.has(y + '_' + x)) want.push((top ? 'top-' : '') + y + '_' + x);
+  }
   const pick = FILTER.arch.pick, ages = [pick.includes('modern') && 1, pick.includes('old') && 2].filter(Boolean), out = [];
   for (const row of (await Promise.all(want.map(archFile))).flat()) {
-    const [lat, lon, base, names, year, architect, styles, types, age, open, photo, q, fame] = row, d = dist([at.lon, at.lat], [lon, lat]);
-    if (d > km * 1000 || (ages.length && !ages.includes(age)) || (pick.includes('open') && !open)) continue;
+    const [lat, lon, base, names, year, architect, styles, types, age, open, photo, q, fame, special] = row, d = dist([at.lon, at.lat], [lon, lat]);
+    if (d > km * 1000 || (ages.length && !ages.includes(age)) || (pick.includes('open') && !open) || (pick.includes('special') && !special)) continue;
     const title = names && names[LANG] || base, say = l => l.map(k => words[k]).filter(Boolean).join(', ');
     out.push({ lat, lon, title, name: title, d, sub: [architect || say(styles), year || ''].filter(Boolean).join(' · ') || say(types), kind: KIND_NL.architecture,
-      icon: SHOP_ICON.architecture, named: true, architect, year, style: say(styles), type: say(types), age, open, photo, q, fame });
+      icon: SHOP_ICON.architecture, named: true, architect, year, style: say(styles), type: say(types), age, open, photo, q, fame, special });
   }
   return out.sort((a, b) => a.d - b.d);
 }
 async function archNear(at, want) {
+  const special = FILTER.arch.pick.includes('special');
   let l = [];
   for (const km of [5, 25, 100]) {
-    l = await archAround(at, km);
-    if (l.length >= (km === 5 ? want : 10)) break;
+    l = await archAround(at, km, special);
+    if (l.length >= want) return l.slice(0, 25);
+  }
+  // Verder weg vult hij aan met bijzondere gebouwen, zodat de lijst overal vol komt
+  for (const km of [500, Infinity]) {
+    const near = new Set(l.map(p => p.lat + ',' + p.lon + p.title));
+    l = [...l, ...(await archAround(at, km, true)).filter(p => !near.has(p.lat + ',' + p.lon + p.title))].sort((a, b) => a.d - b.d);
+    if (l.length >= want) break;
   }
   return l.slice(0, 25);
 }
@@ -5118,7 +5130,7 @@ function archCard(c, p) {
   }
   const info = document.createElement('div');
   info.className = 'shopinfo afacts';
-  const chips = [p.age === 1 && ['ti-building-skyscraper', 'Modern'], p.age === 2 && ['ti-building-arch', 'Historisch'], p.open && ['ti-door', 'Vaak open']].filter(Boolean);
+  const chips = [p.special && ['ti-star', 'Bijzonder'], p.age === 1 && ['ti-building-skyscraper', 'Modern'], p.age === 2 && ['ti-building-arch', 'Historisch'], p.open && ['ti-door', 'Vaak open']].filter(Boolean);
   info.innerHTML = (chips.length ? `<div class="chips">${chips.map(([icon, text]) => `<span><i class="ti ${icon}" aria-hidden="true"></i>${text}</span>`).join('')}</div>` : '') + '<ul></ul>';
   for (const [k, v] of [['Architect', p.architect], ['Jaar', p.year], ['Stijl', p.style], ['Soort', p.type]]) if (v) archFact(info, k, v);
   c.querySelector('.shopinfo').before(info);
