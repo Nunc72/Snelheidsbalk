@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '573';
+const VERSION = '574';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2875,8 +2875,8 @@ function savedItem(r) {
 }
 
 // ---------- In de buurt: plekken per soort, dichtstbij eerst (Photon) ----------
-// Uitgaan, podia, lezingen en ontmoeting; onder Uit en onder Cultuur
-const VENUES = ['nightclub', 'music_venue', 'concert_hall', 'events_venue', 'conference_centre', 'community_centre', 'social_centre'];
+// Uitgaan, podia en ontmoeting; onder Nacht en onder Cultuur
+const VENUES = ['nightclub', 'music_venue', 'concert_hall', 'community_centre', 'social_centre'];
 // Sporten zoals de kaarttegels ze noemen, en bij welke sport uit SPORTS ze horen
 const SPORT_SUB = { yoga: 'yoga', tennis: 'tennis', padel: 'padel', squash: 'squash', golf: 'golf_course', skateboard: 'skate', equestrian: 'horse_riding',
   climbing: 'climbing', soccer: 'soccer', field_hockey: 'hockey', basketball: 'basketball', athletics: 'athletics', boxing: 'martial_arts',
@@ -2905,8 +2905,8 @@ const NEAR = {
   culture: { label: 'Cultuur', icon: 'ti-building-arch',
     tags: { tourism: ['museum', 'gallery', 'attraction'], amenity: ['theatre', 'arts_centre', 'cinema', 'library', ...VENUES],
       historic: ['castle', 'monument', 'ruins', 'archaeological_site', 'fort', 'manor', 'city_gate', 'memorial'], man_made: ['windmill'] } },
-  // Uit: een avond uit. Podia, clubs, lezingen en ontmoeting (VENUES) staan ook onder Cultuur
-  out: { label: 'Uit', icon: 'ti-confetti', tags: { amenity: ['bar', 'pub', 'biergarten', 'theatre', 'cinema', 'arts_centre', ...VENUES] } },
+  // Nacht (tot v573 Uit): een avond uit. Podia, clubs en ontmoeting (VENUES) staan ook onder Cultuur
+  out: { label: 'Nacht', icon: 'ti-confetti', tags: { amenity: ['bar', 'pub', 'biergarten', 'theatre', 'cinema', 'arts_centre', ...VENUES] } },
   // Wandelpaden uit OpenStreetMap (Waymarked Trails), zie showWalkNear
   walk: { label: 'Wandel', icon: 'ti-trekking', tags: {} },
 };
@@ -2924,7 +2924,7 @@ const KIND_NL = {
   sauna: 'Sauna', yoga: 'Yoga', ice_rink: 'IJsbaan', golf_course: 'Golfbaan', bowling_alley: 'Bowling', sports_centre: 'Sportcentrum', sport: 'Sportclub',
   miniature_golf: 'Midgetgolf', skate: 'Skaten', horse_riding: 'Paardrijden', climbing: 'Klimmen', soccer: 'Voetbal', hockey: 'Hockey', basketball: 'Basketbal',
   athletics: 'Atletiek', martial_arts: 'Vechtsport', dance: 'Dansen',
-  bar: 'Bar', nightclub: 'Club', music_cafe: 'Muziekcafé', music_venue: 'Podium', events_venue: 'Zaal', conference_centre: 'Congrescentrum',
+  bar: 'Bar', nightclub: 'Club', music_cafe: 'Muziekcafé', music_venue: 'Podium',
   community_centre: 'Ontmoetingscentrum', library: 'Bibliotheek',
 };
 // Het icoon per soort plek (Tabler), voor de plekken met kaartjes; andere soorten de winkelpui
@@ -2940,8 +2940,8 @@ const SHOP_ICON = { restaurant: 'ti-tools-kitchen-2', cafe: 'ti-coffee', fast_fo
   sauna: 'ti-flame', yoga: 'ti-yoga', ice_rink: 'ti-ice-skating', golf_course: 'ti-golf', bowling_alley: 'ti-ball-bowling', sports_centre: 'ti-run', sport: 'ti-run',
   miniature_golf: 'ti-golf', skate: 'ti-skateboard', horse_riding: 'ti-horse', climbing: 'ti-mountain', soccer: 'ti-ball-football', hockey: 'ti-cricket', basketball: 'ti-ball-basketball',
   athletics: 'ti-stopwatch', martial_arts: 'ti-karate', dance: 'ti-music',
-  bar: 'ti-glass-cocktail', nightclub: 'ti-disc', music_cafe: 'ti-guitar-pick', music_venue: 'ti-microphone-2', events_venue: 'ti-armchair',
-  conference_centre: 'ti-presentation', community_centre: 'ti-messages', library: 'ti-books' };
+  bar: 'ti-glass-cocktail', nightclub: 'ti-disc', music_cafe: 'ti-guitar-pick', music_venue: 'ti-microphone-2',
+  community_centre: 'ti-messages', library: 'ti-books' };
 // Een icoon delen mag alleen binnen zo'n groep (echt hetzelfde soort plek). Verschillende dingen met hetzelfde
 // icoon (dierentuin en dierenwinkel hadden allebei een pootje) geven een waarschuwing in de console.
 const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_house', 'chalet'], ['gallery', 'arts_centre'],
@@ -2981,7 +2981,7 @@ const SUB_CAT = new Map();
 // Een soort kan onder meer knoppen vallen (supermarkt: Super en Winkels)
 for (const [cat, c] of Object.entries(NEAR)) for (const vs of Object.values(c.tags)) for (const v of vs) SUB_CAT.set(v, [...(SUB_CAT.get(v) || []), cat]);
 for (const v of PARKS) SUB_CAT.set(v, ['culture']);
-// Een café, kroeg of bar met muziek in de naam is een muziekcafé: die horen ook bij Uit en Cultuur (zie kindIn)
+// Een café, kroeg of bar met muziek in de naam is een muziekcafé: die horen ook bij Nacht en Cultuur (zie kindIn)
 const LOUNGE = ['bar', 'pub', 'cafe'], MUSIC_NAME = /\bjazz|\bblues|muziek|m[uú]sic|musik|musique|\blive\b/i;
 for (const v of LOUNGE) SUB_CAT.set(v, [...new Set([...SUB_CAT.get(v), 'out', 'culture'])]);
 // Twee namen in de kaart voor hetzelfde soort plek
@@ -2995,7 +2995,7 @@ function kindIn(cat, sub, name) {
   return SUB_KIND[sub] || sub;
 }
 // Wat de kaarttegels niet kennen, daar vragen we de zoekdienst altijd naar; de tweede reeks alleen als je erop filtert
-const NO_TILE_KIND = ['music_venue', 'concert_hall', 'events_venue', 'conference_centre', 'social_centre'];
+const NO_TILE_KIND = ['music_venue', 'concert_hall', 'social_centre'];
 const NO_TILE_PICK = ['windmill', 'fort', 'manor', 'city_gate', 'memorial', 'archaeological_site'];
 const PLACE_CLASSES = new Set(['city', 'town', 'village', 'hamlet', 'suburb', 'quarter', 'neighbourhood']);
 const NO_TILE = { pois: [], places: [], parks: [], size: 0 };
@@ -3181,7 +3181,7 @@ async function photonNear(cat, at, km, only = null, byName = true) {
   }).filter(Boolean).sort((a, b) => a.d - b.d).filter(oneAtm(cat)).filter((p, i, all) => !all.some((q, j) => p !== q && samePlace(p, q) && (stage(p) === stage(q) ? j < i : stage(q)))).slice(0, 25);
 }
 const stage = p => p.kind === KIND_NL.music_venue;
-// Een plek die twee keer in de kaart staat (Paradiso is een podium en een zaal: dan is het een podium)
+// Een plek die twee keer in de kaart staat (een podium dat ook een club is: dan is het een podium)
 const samePlace = (p, q) => fold(p.title) === fold(q.title) && dist(ll(p), ll(q)) < 150;
 // De soorten die de kaarttegels missen, als die onder deze knop vallen (en in het filter aan staan)
 async function venuesNear(cat, at, km) {
@@ -3220,7 +3220,7 @@ const SPORTS = {
 };
 const SPORT_WIDE = ['leisure.sports_centre', 'leisure.sports_hall', 'club.sport'];
 const LAND_WOORD = { NL: 'nl', BE: 'nl', DE: 'de', AT: 'de', CH: 'de', FR: 'fr', LU: 'fr', ES: 'es', MX: 'es', AR: 'es', CL: 'es', CO: 'es', PE: 'es', PT: 'pt', BR: 'pt', IT: 'it' };
-// ---------- Filter per soort (Eten, Winkel, Sport, Cultuur, Uit) ----------
+// ---------- Filter per soort (Eten, Winkel, Sport, Cultuur, Nacht) ----------
 // kinds: wat er te kiezen is (soort -> naam op het scherm); pick: wat aan staat (niets = alles);
 // chips: wat boven de lijst staat, ook een soort die je even uit hebt gezet blijft staan, tot je op het kruisje tikt
 const kindsOf = (cat, ...more) => Object.fromEntries([...Object.values(NEAR[cat].tags).flat().filter(v => !SUB_KIND[v]), ...more].map(v => [v, KIND_NL[v]]));
@@ -7734,6 +7734,34 @@ function sunTimes(lat, lon, off, now = Date.now()) {
   return { up: at(-1), noon: at(0), down: at(1) };
 }
 
+// Luchtkwaliteit per dag: de hoogste waarde van de Europese index (EAQI), voor de hele wereld dezelfde. Pas opgehaald als je het
+// weer opent. De verwachting gaat een dag of vier, vijf vooruit; een dag met minder dan 12 uren telt niet mee
+const AIR_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+const AIR_LEVELS = [[40, 'uv1'], [60, 'uv2'], [80, 'uv3'], [100, 'uv4'], [Infinity, 'uv5']];
+async function wxAir(d) {
+  if (d.air) return d.air;
+  const q = new URLSearchParams({ latitude: wx.c[1].toFixed(3), longitude: wx.c[0].toFixed(3), timezone: 'auto', forecast_days: 7, hourly: 'european_aqi' });
+  const r = await fetch(`${AIR_URL}?${q}`, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error('geen luchtkwaliteit');
+  const h = (await r.json()).hourly;
+  return d.air = d.daily.time.map(t => {
+    const l = h.european_aqi.filter((v, i) => v != null && h.time[i].startsWith(t));
+    return l.length < 12 ? null : Math.round(Math.max(...l));
+  });
+}
+const AIR_NONE = '<i class="ti ti-lungs wxdry" aria-hidden="true"></i>–';
+// De rij onder de week invullen; lukt het niet, dan verdwijnt hij
+function wxAirFill(body, d) {
+  const cells = [...body.querySelectorAll('.wxair')];
+  wxAir(d).then(air => {
+    if (air.every(v => v == null)) throw new Error('geen luchtkwaliteit');
+    cells.forEach((el, k) => {
+      const v = air[k];
+      if (v != null) el.innerHTML = `<i class="ti ti-lungs ${AIR_LEVELS.find(([m]) => v <= m)[1]}" aria-hidden="true"></i>${v}`;
+    });
+  }).catch(() => { cells.forEach(el => el.remove()); body.querySelector('.wxairx')?.remove(); });
+}
+
 async function openWeather() {
   const d = wx.data;
   if (!d) return;
@@ -7787,14 +7815,17 @@ async function openWeather() {
       + `<b class="wxhi">${wxDeg(mx)}</b><span class="wxvbar"><i style="top:${top}%;bottom:${bot}%;background:linear-gradient(0deg,${wxColor(mn)},${wxColor((mn + mx) / 2)},${wxColor(mx)})"></i></span><span class="wxlo">${wxDeg(mn)}</span>`
       + `<span class="wxex">${{ hail: `${WX_HAIL}hagel`, snow: `${wxFlake(day.snowfall_sum[k])}${wxCm(day.snowfall_sum[k])} cm` }[wxKind(day, k)] || `${wxDrop(mm)}${Math.round(mm)}`}</span>`
       + `<span class="wxex"><i class="ti ti-uv-index ${uvLevel(u)[2]}" aria-hidden="true"></i>${u}</span>`
-      + `<span class="wxex"><i class="ti ti-arrow-up wxarrow" style="color:${wxWindCol(b)};transform:rotate(${day.wind_direction_10m_dominant[k] + 180}deg)" aria-hidden="true"></i>${b} ${compassNL(day.wind_direction_10m_dominant[k])}</span></div>`;
+      + `<span class="wxex"><i class="ti ti-arrow-up wxarrow" style="color:${wxWindCol(b)};transform:rotate(${day.wind_direction_10m_dominant[k] + 180}deg)" aria-hidden="true"></i>${b} ${compassNL(day.wind_direction_10m_dominant[k])}</span>`
+      + `<span class="wxex wxair">${AIR_NONE}</span></div>`;
   });
   // Zon: op, op zijn hoogst en onder
   const zon = sunTimes(wx.c[1], wx.c[0], d.utc_offset_seconds || 0);
   html += '</div><div class="wxsun">' + [['Zonsopgang', 'ti-sunrise', zon.up], ['Hoogste stand', 'ti-sun', zon.noon], ['Zonsondergang', 'ti-sunset', zon.down]]
     .map(([l, icon, m]) => `<div><div class="wxl">${l}</div><div class="wxv"><i class="ti ${icon} sun" aria-hidden="true"></i>${m == null ? '–' : ohTime(m)}</div></div>`).join('');
-  html += '</div><div class="vexpl">Weer van Open-Meteo, voor het midden van de kaart. Waarschuwingen zijn een eigen inschatting, geen officiële code.</div>';
+  html += '</div><div class="vexpl">Weer van Open-Meteo, voor het midden van de kaart. Waarschuwingen zijn een eigen inschatting, geen officiële code.</div>'
+    + '<div class="vexpl wxairx">Luchtkwaliteit van CAMS, volgens de Europese index: hoe lager, hoe schoner.</div>';
   body.innerHTML = html;
+  wxAirFill(body, d);
   // Tik op een uur of dag met een driehoekje: wat de waarschuwing betekent
   body.querySelectorAll('.wxh[data-wx]').forEach(el => el.addEventListener('click', () =>
     wxTip(el.querySelector('.wxw') || el, wxTipLines([{ what: el.dataset.wx }]))));
