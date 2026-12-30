@@ -1496,16 +1496,25 @@ body.land .recenter.voicemute, body.land .recenter.voicebad { right: auto; left:
 .gpxrow input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
 
 /* Sportfilter boven de lijst: een knop met een lijstje, en de gekozen sporten als chips met een kruisje */
-.sports { position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; flex: none; border-bottom: 1px solid #eee; }
+.sports { position: relative; min-height: 57px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 6px 0 6px 10px; flex: none; border-bottom: 1px solid #eee; }
 .sports[hidden], .splist[hidden] { display: none; }
-.spchips { display: contents; }
-.spchips.many { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 0 100%; max-height: 106px; overflow-y: auto; overscroll-behavior: contain; }
-.spbtn, .spchip { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px; white-space: nowrap; }
-.spbtn { background: #F1F0EC; color: #3a3a3c; }
+.spchips { flex: 1; min-width: 0; display: flex; gap: 6px; padding-right: 10px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.spchips::-webkit-scrollbar { display: none; }
+.spbtn { display: flex; align-items: center; justify-content: center; gap: 5px; flex: none; min-height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px; background: #F1F0EC; color: #3a3a3c; }
+.spbtn.bare { width: 40px; padding: 0; }
+.spbtn.bare span { display: none; }
+.spbtn[aria-expanded="true"] { background: #1F6FE0; color: #fff; }
 .spbtn .ti { font-size: 17px; transition: transform .15s; }
 .spbtn[aria-expanded="true"] .ti { transform: rotate(180deg); }
-.spchip { background: #1F6FE0; color: #fff; padding-right: 9px; }
-.spchip .ti { font-size: 16px; }
+/* De chip is 30 hoog, maar je kunt hem over 44 aantikken */
+.spchip { position: relative; display: flex; flex: none; height: 44px; font-size: 13px; white-space: nowrap; color: #6b6b6b; }
+.spchip::before { content: ""; position: absolute; inset: 7px 0; border-radius: 15px; background: #F1F0EC; }
+.spchip.on { color: #1F6FE0; font-weight: 600; }
+.spchip.on::before { background: #E8F0FD; }
+.spchip button { position: relative; color: inherit; font: inherit; }
+.spchip .spname { padding: 0 4px 0 11px; }
+.spchip .spx { width: 30px; display: flex; align-items: center; justify-content: center; }
+.spchip .ti { font-size: 14px; }
 .splist { position: absolute; left: 10px; right: 10px; top: calc(100% - 4px); overflow-y: auto; overscroll-behavior: contain; background: #fff; border-radius: 14px;
   padding: 4px 0; box-shadow: 0 4px 24px rgba(0,0,0,.28); }
 .splist button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 16px; font-size: 16px; text-align: left; color: #1c1c1e; }
@@ -1520,7 +1529,11 @@ body.land .recenter.voicemute, body.land .recenter.voicebad { right: auto; left:
 .msagain:disabled { opacity: .8; }
 @media (prefers-color-scheme: dark) {
   .sports { border-bottom-color: #2c2c2e; }
-  .spbtn { background: #1c1c1e; color: #c7c7cc; }
+  .spbtn:not([aria-expanded="true"]) { background: #1c1c1e; color: #c7c7cc; }
+  .spchip { color: #8e8e93; }
+  .spchip::before { background: #1c1c1e; }
+  .spchip.on { color: #5EA0FF; }
+  .spchip.on::before { background: rgba(94,160,255,.2); }
   .splist { background: #2c2c2e; box-shadow: 0 4px 24px rgba(0,0,0,.7); }
   .splist button { color: #f2f2f7; }
   .splist button .ti { color: #8e8e93; }

@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '567';
+const VERSION = '568';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3120,6 +3120,9 @@ const LAND_WOORD = { NL: 'nl', BE: 'nl', DE: 'de', AT: 'de', CH: 'de', FR: 'fr',
 let sportPick = [];
 try { sportPick = (JSON.parse(localStorage.getItem('sportPick')) || []).filter(k => SPORTS[k]); } catch (e) { /* geen opslag */ }
 // Sleutel om een lijst te onthouden: bij sport hoort het filter erbij
+// De chips boven de lijst: ook een sport die je even uit hebt gezet blijft staan, tot je op het kruisje tikt
+let sportChips = [...sportPick];
+try { sportChips = [...new Set([...(JSON.parse(localStorage.getItem('sportChips')) || []).filter(k => SPORTS[k]), ...sportPick])]; } catch (e) { /* geen opslag */ }
 const catKey = cat => (cat === 'sport' ? cat + ':' + sportPick.join(',') : cat);
 async function photonGet(path, params) {
   const res = await fetch(`${path}?${new URLSearchParams(params)}`);
@@ -3190,17 +3193,26 @@ async function sportNear(at, km) {
 }
 
 // Boven de sportlijst: een knop met een lijstje om een of meer sporten te kiezen (niets gekozen = alles),
-// en de gekozen sporten als chips; een tik op een chip (het kruisje) zet hem weer uit
+// en de gekozen sporten als chips op één regel: een tik zet de sport uit of weer aan, het kruisje haalt de chip weg
 let sportTimer = 0, sportAtOpen = '';
 const sportsOpen = () => !$('sportlist').hidden;
 function sportSearch(wait) {
   clearTimeout(sportTimer);
   sportTimer = setTimeout(() => { if (listTab === 'near' && nearCat === 'sport' && !$('textpane').hidden && !field().value) showNear(); }, wait);
 }
-function toggleSport(k) {
-  sportPick = sportPick.includes(k) ? sportPick.filter(x => x !== k) : [...sportPick, k];
-  try { localStorage.setItem('sportPick', JSON.stringify(sportPick)); } catch (e) { /* geen opslag */ }
+// on: aan of uit; keep: een sport die uit gaat houdt zijn chip
+function setSport(k, on, keep) {
+  const was = sportPick.join(), fresh = on && !sportChips.includes(k);
+  if (fresh) sportChips.push(k);
+  if (!on && !keep) sportChips = sportChips.filter(x => x !== k);
+  sportPick = sportChips.filter(x => (x === k ? on : sportPick.includes(x)));
+  try {
+    localStorage.setItem('sportPick', JSON.stringify(sportPick));
+    localStorage.setItem('sportChips', JSON.stringify(sportChips));
+  } catch (e) { /* geen opslag */ }
   renderSports();
+  if (fresh) $('sportchips').scrollLeft = 1e5;  // de nieuwe chip in beeld
+  if (!sportsOpen() && sportPick.join() !== was) sportSearch(500);
 }
 function openSports(on) {
   if (on === sportsOpen()) return;
@@ -3213,7 +3225,7 @@ function openSports(on) {
     fitSports();
   } else if (sportPick.join() !== sportAtOpen) sportSearch(0);  // pas zoeken als het lijstje dicht gaat, niet na elk vinkje
 }
-// Het lijstje loopt tot onderin het scherm (de chips erboven kunnen op een tweede regel komen)
+// Het lijstje loopt tot onderin het scherm
 function fitSports() {
   if (sportsOpen()) $('sportlist').style.maxHeight = Math.max(160, innerHeight - $('sportlist').getBoundingClientRect().top - 16) + 'px';
 }
@@ -3227,25 +3239,25 @@ function renderSports() {
     b.dataset.sport = k;
     b.setAttribute('role', 'checkbox');
     b.innerHTML = iconHtml(SHOP_ICON[k]) + `<span>${label}</span><i class="ti ti-check spcheck" aria-hidden="true"></i>`;
-    b.addEventListener('click', () => toggleSport(k));
+    b.addEventListener('click', () => setSport(k, !sportPick.includes(k)));
     list.appendChild(b);
   }
   list.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(sportPick.includes(b.dataset.sport))));
-  const chips = $('sportchips'), top = chips.scrollTop;
-  chips.replaceChildren();
-  // Heel veel gekozen: de chips in een eigen vak dat schuift, anders blijft er geen ruimte over voor de lijst
-  chips.classList.toggle('many', sportPick.length > 6);
-  for (const k of sportPick) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'spchip';
-    b.dataset.chip = k;
-    b.setAttribute('aria-pressed', 'true');
-    b.innerHTML = `<span>${SPORTS[k][0]}</span><i class="ti ti-x" aria-hidden="true"></i>`;
-    b.addEventListener('click', () => { toggleSport(k); if (!sportsOpen()) sportSearch(500); });
-    chips.appendChild(b);
-  }
-  chips.scrollTop = top;
+  // Staan er chips, dan is de knop alleen het pijltje
+  $('sportbtn').classList.toggle('bare', sportChips.length > 0);
+  const chips = $('sportchips'), left = chips.scrollLeft;
+  chips.replaceChildren(...sportChips.map(k => {
+    const chip = document.createElement('span'), on = sportPick.includes(k), name = SPORTS[k][0];
+    chip.className = 'spchip' + (on ? ' on' : '');
+    chip.dataset.chip = k;
+    chip.innerHTML = `<button type="button" class="spname" aria-pressed="${on}">${name}</button><button type="button" class="spx"><i class="ti ti-x" aria-hidden="true"></i></button>`;
+    const [flip, x] = chip.children;
+    x.setAttribute('aria-label', t('Verwijderen') + ': ' + t(name));
+    flip.addEventListener('click', () => setSport(k, !sportPick.includes(k), true));
+    x.addEventListener('click', () => setSport(k, false));
+    return chip;
+  }));
+  chips.scrollLeft = left;
   fitSports();
 }
 $('sportbtn').addEventListener('click', () => openSports(!sportsOpen()));
@@ -13725,7 +13737,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // installeren of op een ander toestel. Uit de code volgen het adres van de back-up, de schrijfsleutel
 // en de sleutel waarmee alles op de telefoon versleuteld wordt: de server ziet alleen onleesbare tekst.
 const BACKUP_URL = 'https://verlocidad-backup.verlocidad.workers.dev';
-const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
+const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'sportPick', 'sportChips', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
   'moreText', 'recent', 'routes', 'savedRoutes', 'screenOn', 'traffic', 'trailOff2', 'travelMode', 'walks'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
