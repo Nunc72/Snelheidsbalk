@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '566';
+const VERSION = '567';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -3189,32 +3189,74 @@ async function sportNear(at, km) {
   return sportList(all.flatMap(x => x.value || []), at, picks).filter(p => p.d <= km * 1000);
 }
 
-// Boven de sportlijst: kies een of meer sporten (niets gekozen = alles)
-let sportTimer = 0;
+// Boven de sportlijst: een knop met een lijstje om een of meer sporten te kiezen (niets gekozen = alles),
+// en de gekozen sporten als chips; een tik op een chip (het kruisje) zet hem weer uit
+let sportTimer = 0, sportAtOpen = '';
+const sportsOpen = () => !$('sportlist').hidden;
+function sportSearch(wait) {
+  clearTimeout(sportTimer);
+  sportTimer = setTimeout(() => { if (listTab === 'near' && nearCat === 'sport' && !$('textpane').hidden && !field().value) showNear(); }, wait);
+}
+function toggleSport(k) {
+  sportPick = sportPick.includes(k) ? sportPick.filter(x => x !== k) : [...sportPick, k];
+  try { localStorage.setItem('sportPick', JSON.stringify(sportPick)); } catch (e) { /* geen opslag */ }
+  renderSports();
+}
+function openSports(on) {
+  if (on === sportsOpen()) return;
+  $('sportlist').hidden = !on;
+  $('sportbtn').setAttribute('aria-expanded', String(on));
+  if (on) {
+    field().blur();
+    sportAtOpen = sportPick.join();
+    $('sportlist').scrollTop = 0;
+    fitSports();
+  } else if (sportPick.join() !== sportAtOpen) sportSearch(0);  // pas zoeken als het lijstje dicht gaat, niet na elk vinkje
+}
+// Het lijstje loopt tot onderin het scherm (de chips erboven kunnen op een tweede regel komen)
+function fitSports() {
+  if (sportsOpen()) $('sportlist').style.maxHeight = Math.max(160, innerHeight - $('sportlist').getBoundingClientRect().top - 16) + 'px';
+}
 function renderSports() {
-  const el = $('sports');
+  const el = $('sports'), list = $('sportlist');
   el.hidden = listTab !== 'near' || nearCat !== 'sport';
-  if (el.hidden) return;
-  const fresh = !el.childElementCount;
-  if (fresh) for (const [k, [label]] of Object.entries(SPORTS)) {
+  if (el.hidden) { openSports(false); return; }
+  if (!list.childElementCount) for (const [k, [label]] of Object.entries(SPORTS)) {
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.sport = k;
-    b.innerHTML = iconHtml(SHOP_ICON[k]) + label;
-    b.addEventListener('click', () => {
-      sportPick = sportPick.includes(k) ? sportPick.filter(x => x !== k) : [...sportPick, k];
-      try { localStorage.setItem('sportPick', JSON.stringify(sportPick)); } catch (e) { /* geen opslag */ }
-      renderSports();
-      // Meer sporten achter elkaar aantikken: pas zoeken als je even wacht
-      clearTimeout(sportTimer);
-      sportTimer = setTimeout(() => { if (listTab === 'near' && nearCat === 'sport' && !$('textpane').hidden && !field().value) showNear(); }, 500);
-    });
-    el.appendChild(b);
+    b.setAttribute('role', 'checkbox');
+    b.innerHTML = iconHtml(SHOP_ICON[k]) + `<span>${label}</span><i class="ti ti-check spcheck" aria-hidden="true"></i>`;
+    b.addEventListener('click', () => toggleSport(k));
+    list.appendChild(b);
   }
-  el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(sportPick.includes(b.dataset.sport))));
-  const on = fresh && el.querySelector('[aria-pressed="true"]');
-  if (on) el.scrollLeft = on.offsetLeft - el.offsetLeft - 10;
+  list.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(sportPick.includes(b.dataset.sport))));
+  const chips = $('sportchips'), top = chips.scrollTop;
+  chips.replaceChildren();
+  // Heel veel gekozen: de chips in een eigen vak dat schuift, anders blijft er geen ruimte over voor de lijst
+  chips.classList.toggle('many', sportPick.length > 6);
+  for (const k of sportPick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'spchip';
+    b.dataset.chip = k;
+    b.setAttribute('aria-pressed', 'true');
+    b.innerHTML = `<span>${SPORTS[k][0]}</span><i class="ti ti-x" aria-hidden="true"></i>`;
+    b.addEventListener('click', () => { toggleSport(k); if (!sportsOpen()) sportSearch(500); });
+    chips.appendChild(b);
+  }
+  chips.scrollTop = top;
+  fitSports();
 }
+$('sportbtn').addEventListener('click', () => openSports(!sportsOpen()));
+// Een tik ernaast sluit alleen het lijstje (en opent niet ook de plek eronder)
+document.addEventListener('click', e => {
+  if (!sportsOpen() || e.target.closest('#sports')) return;
+  openSports(false);
+  if (e.target.closest('#results')) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sportsOpen()) openSports(false); });
+addEventListener('resize', fitSports);
 function renderCats() {
   renderSports();
   const el = $('cats');

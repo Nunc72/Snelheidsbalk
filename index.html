@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=566">
+<link rel="stylesheet" href="style.css?v=567">
 </head>
 <body>
 <div id="map"></div>
@@ -200,7 +200,11 @@
       <button type="button" role="tab" data-tab="routes" aria-selected="false"><i class="ti ti-route" aria-hidden="true"></i>Routes</button>
     </div>
     <div class="cats" id="cats" role="radiogroup" aria-label="Soort plek" hidden></div>
-    <div class="sports" id="sports" role="group" aria-label="Sport" hidden></div>
+    <div class="sports" id="sports" role="group" aria-label="Sport" hidden>
+      <button type="button" class="spbtn" id="sportbtn" aria-expanded="false" aria-controls="sportlist">Sport<i class="ti ti-chevron-down" aria-hidden="true"></i></button>
+      <div class="spchips" id="sportchips"></div>
+      <div class="splist" id="sportlist" role="group" aria-label="Sport" hidden></div>
+    </div>
     <ul id="results"></ul>
   </div>
 
@@ -242,10 +246,10 @@
 
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="i18n.js?v=566"></script>
-<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=566"><\/script>');</script>
-<script src="stem.js?v=566"></script>
-<script src="app.js?v=566"></script>
-<script src="ov.js?v=566"></script>
+<script src="i18n.js?v=567"></script>
+<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=567"><\/script>');</script>
+<script src="stem.js?v=567"></script>
+<script src="app.js?v=567"></script>
+<script src="ov.js?v=567"></script>
 </body>
 </html>

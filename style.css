@@ -1495,13 +1495,24 @@ body.land .recenter.voicemute, body.land .recenter.voicebad { right: auto; left:
 .gpxrow { position: relative; }
 .gpxrow input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
 
-/* Sportfilter boven de lijst: schuift opzij, meer dan een tegelijk */
-.sports { display: flex; gap: 6px; padding: 10px; overflow-x: auto; flex: none; scrollbar-width: none; border-bottom: 1px solid #eee; }
-.sports[hidden] { display: none; }
-.sports::-webkit-scrollbar { display: none; }
-.sports button { flex: none; display: flex; align-items: center; gap: 5px; padding: 9px 11px; border-radius: 10px; background: #F1F0EC; color: #3a3a3c; font-size: 14px; white-space: nowrap; }
-.sports button .ti { font-size: 17px; }
-.sports button[aria-pressed="true"] { background: #1F6FE0; color: #fff; }
+/* Sportfilter boven de lijst: een knop met een lijstje, en de gekozen sporten als chips met een kruisje */
+.sports { position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; flex: none; border-bottom: 1px solid #eee; }
+.sports[hidden], .splist[hidden] { display: none; }
+.spchips { display: contents; }
+.spchips.many { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 0 100%; max-height: 106px; overflow-y: auto; overscroll-behavior: contain; }
+.spbtn, .spchip { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px; white-space: nowrap; }
+.spbtn { background: #F1F0EC; color: #3a3a3c; }
+.spbtn .ti { font-size: 17px; transition: transform .15s; }
+.spbtn[aria-expanded="true"] .ti { transform: rotate(180deg); }
+.spchip { background: #1F6FE0; color: #fff; padding-right: 9px; }
+.spchip .ti { font-size: 16px; }
+.splist { position: absolute; left: 10px; right: 10px; top: calc(100% - 4px); overflow-y: auto; overscroll-behavior: contain; background: #fff; border-radius: 14px;
+  padding: 4px 0; box-shadow: 0 4px 24px rgba(0,0,0,.28); }
+.splist button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 16px; font-size: 16px; text-align: left; color: #1c1c1e; }
+.splist button .ti { font-size: 21px; color: #6b6b6b; }
+.splist button .spcheck { margin-left: auto; color: #1F6FE0; visibility: hidden; }
+.splist button[aria-checked="true"] { font-weight: 600; }
+.splist button[aria-checked="true"] .spcheck { visibility: visible; }
 /* Plekken op de kaart en je schuift of zoomt uit: hier opnieuw zoeken */
 .msagain { position: absolute; left: 12px; right: 68px; top: 12px; margin: 0 auto; z-index: 3; width: max-content; max-width: calc(100% - 80px); min-height: 44px;
   padding: 8px 16px; border-radius: 22px; background: #1F6FE0; color: #fff; font-size: 15px; font-weight: 600; line-height: 1.2; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
@@ -1509,5 +1520,9 @@ body.land .recenter.voicemute, body.land .recenter.voicebad { right: auto; left:
 .msagain:disabled { opacity: .8; }
 @media (prefers-color-scheme: dark) {
   .sports { border-bottom-color: #2c2c2e; }
-  .sports button { background: #1c1c1e; color: #c7c7cc; }
+  .spbtn { background: #1c1c1e; color: #c7c7cc; }
+  .splist { background: #2c2c2e; box-shadow: 0 4px 24px rgba(0,0,0,.7); }
+  .splist button { color: #f2f2f7; }
+  .splist button .ti { color: #8e8e93; }
+  .splist button .spcheck { color: #5EA0FF; }
 }
