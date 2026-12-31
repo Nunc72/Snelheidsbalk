@@ -1309,6 +1309,7 @@ body.driving .wx { opacity: 0; pointer-events: none; }
 .wxlo + .wxex { border-top: 1px solid #f0f0f0; padding-top: 8px; margin-top: 8px; align-self: stretch; }
 .wxex .ti { font-size: 16px; margin-bottom: 1px; }
 .ti.wxdry { color: #9a9aa0; }
+.ti.wxnone { color: #dcdcdc; }
 .ti.wxarrow { -webkit-text-stroke: 1.1px currentColor; }
 @media (prefers-color-scheme: dark) {
   .wxweek, .wxlo + .wxex { border-color: #2c2c2e; }
@@ -1316,6 +1317,7 @@ body.driving .wx { opacity: 0; pointer-events: none; }
   .wxcol > .ti, .wxex { color: #a1a1a6; }
   .wxvbar { background: #3a3a3c; }
   .ti.wxdry { color: #8e8e93; }
+  .ti.wxnone { color: #3a3a3c; }
 }
 
 /* v252: hagel als waarschuwing */

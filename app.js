@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '580';
+const VERSION = '581';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -7872,8 +7872,8 @@ async function wxAir(d) {
   });
 }
 // Deeltjes: drie stipjes van verschillende grootte
-const airIcon = cls => `<i class="ti ${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><circle cx="9" cy="9" r="5.5"/><circle cx="17.5" cy="16" r="3.6"/><circle cx="8" cy="19" r="2.2"/></svg></i>`;
-const AIR_NONE = airIcon('wxdry') + '–';
+const airIcon = cls => `<i class="ti ${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><circle cx="15.6" cy="8" r="5"/><circle cx="6.4" cy="12.4" r="4.2"/><circle cx="14.4" cy="18.8" r="3.5"/></svg></i>`;
+const AIR_NONE = airIcon('wxnone') + '–';
 // De rij onder de week invullen; lukt het niet, dan verdwijnt hij
 function wxAirFill(body, d) {
   const cells = [...body.querySelectorAll('.wxair')];
