@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '581';
+const VERSION = '582';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -7899,10 +7899,12 @@ async function openWeather() {
   else wxName();
 
   const alerts = wxAlerts(d, now, now + 24);
+  // Begint het pas morgen (in de tijd van daar), dan staat dat erbij (Rik, 31 dec)
+  const morrow = a => (d.hourly.time[a.i].slice(0, 10) > cur.time.slice(0, 10) ? `${t('morgen')} ` : '');
   const wind = bft(cur.wind_speed_10m), uv = Math.round(day.uv_index_max[0]), lvl = uvLevel(uv);
   let html = `<div class="wxnow"><span class="wxtemp">${wxDeg(cur.temperature_2m)}</span><div><div class="wxdesc">${c.text}</div>`
     + `<div class="wxfeel">Voelt als ${wxDeg(cur.apparent_temperature)} · ${wxDeg(day.temperature_2m_min[0])} tot ${wxDeg(day.temperature_2m_max[0])}</div></div></div>`;
-  for (const a of alerts) html += `<div class="wxwarn" data-wx="${a.what}" role="button" tabindex="0"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>${a.what}, ${a.from}–${a.to}</span></div>`;
+  for (const a of alerts) html += `<div class="wxwarn" data-wx="${a.what}" role="button" tabindex="0"><i class="ti ti-alert-triangle" aria-hidden="true"></i><span>${a.what}, ${morrow(a)}${a.from}–${a.to}</span></div>`;
   html += '<div class="wxtiles">'
     + wxPrecipTile(day, cur)
     + `<div class="wxtile"><div class="wxl">UV</div><div class="wxv"><i class="ti ti-uv-index ${lvl[2]}" aria-hidden="true"></i>${uv}</div><div class="wxs">${lvl[1]}</div></div>`
