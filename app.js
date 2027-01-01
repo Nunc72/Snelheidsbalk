@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '592';
+const VERSION = '593';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -4827,7 +4827,9 @@ async function showWalkNear(seq) {
 let trailView = null;
 const MARK_NL = { white: 'wit', red: 'rood', yellow: 'geel', blue: 'blauw', green: 'groen', black: 'zwart', orange: 'oranje', purple: 'paars', brown: 'bruin' };
 // 'back': terug naar de lijst, met de kaart zoals hij was (niet na Start)
-function closeTrail(back = true) {
+// 'smooth' (het kruisje of wegvegen): de kaart vliegt terug, net zo rustig als bij het openen
+let trailBack = null;
+function closeTrail(back = true, smooth = false) {
   document.querySelectorAll('.tsheet').forEach(el => el.remove());
   if (!trailView) return;
   const v = trailView;
@@ -4838,7 +4840,13 @@ function closeTrail(back = true) {
   if (!back) return;
   $('search').hidden = v.search;
   $('overview').hidden = v.overview;
-  map.jumpTo(v.cam);
+  if (smooth && !v.following) {
+    trailBack = { cam: v.cam, until: Date.now() + 700 };
+    map.flyTo({ ...v.cam, duration: 700 });
+    return;
+  }
+  // Volgde de kaart je, dan vliegt hij zelf terug naar waar je nu bent
+  if (!smooth) map.jumpTo(v.cam);
   if (v.following) follow();
 }
 // Ingeklapt: van elk kaartje alleen de kop (naam en soort)
@@ -4862,7 +4870,7 @@ function openTrail(t, at, list = [t], make = trailCard, show = showTrailCard) {
   sh.setAttribute('role', 'dialog');
   sh.innerHTML = '<div class="tcards"></div>';
   const row = sh.firstChild;
-  const v = trailView = { search, cam: camNow(), following: state.following, overview: $('overview').hidden, sh, at, list, cards: [], idx: -1, show };
+  const v = trailView = { search, cam: trailBack && Date.now() < trailBack.until ? trailBack.cam : camNow(), following: state.following, overview: $('overview').hidden, sh, at, list, cards: [], idx: -1, show };
   stopFollowing();
   $('search').hidden = true;
   $('overview').hidden = true;
@@ -4928,8 +4936,8 @@ function trailCard(t, at) {
   c.querySelector('.tchips span:last-child span').textContent = 'Nabijheid ' + fmtDist(t.near);
   // Sluiten al bij het loslaten: een tik terwijl de rij nog naschuift wordt anders geen klik
   const px = c.querySelector('.px');
-  px.addEventListener('click', e => { e.stopPropagation(); closeTrail(); });
-  px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(); });
+  px.addEventListener('click', e => { e.stopPropagation(); closeTrail(true, true); });
+  px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(true, true); });
   cardGestures(c);
   return c;
 }
@@ -4988,7 +4996,7 @@ function rowGestures(row) {
     if (!dir || !v) return;
     v.swiped = Date.now();
     if (dir === 'y') {
-      if (dy > 50) { if (low()) closeTrail(); else lowTrail(true); } else if (dy < -40) lowTrail(false);
+      if (dy > 50) { if (low()) closeTrail(true, true); else lowTrail(true); } else if (dy < -40) lowTrail(false);
       return;
     }
     const step = dx < -30 || (dx < -10 && vx < -0.3) ? 1 : dx > 30 || (dx > 10 && vx > 0.3) ? -1 : 0;
@@ -5265,8 +5273,8 @@ function placeCard(p) {
   const n = c.querySelectorAll('.tacts button').length;
   if (n < 4) c.querySelector('.tacts').classList.add(n < 3 ? 'two' : 'three');
   const px = c.querySelector('.px');
-  px.addEventListener('click', e => { e.stopPropagation(); closeTrail(); });
-  px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(); });
+  px.addEventListener('click', e => { e.stopPropagation(); closeTrail(true, true); });
+  px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(true, true); });
   const call = c.querySelector('[data-act="call"]');
   if (call) call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
   c.querySelector('[data-act="share"]').addEventListener('click', () => sharePlace(p.own ? { lat: p.lat, lon: p.lon, name: p.name, ...(p.fav.label && { title: p.fav.label }) } : { lat: p.lat, lon: p.lon, name: coordText(p), title: p.title }));
