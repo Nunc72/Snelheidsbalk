@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '590';
+const VERSION = '591';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -6092,6 +6092,7 @@ function clearLook() {
 // Het beginscherm met de gevonden plek: naam, en Hier vandaan / Hier naartoe in plaats van het zoekveld
 function syncFound() {
   $('found').hidden = !found;
+  $('foundshare').hidden = !found;
   $('whererow').hidden = !!found;
   $('fromrow').hidden = !!found || homeStart === false;
   if (found) $('foundname').textContent = withoutPostcode(found.name);
@@ -8168,6 +8169,7 @@ function placeAsk(p, row) {
 }
 // Nabij: In de buurt rond de gevonden plek
 $('foundnear').addEventListener('click', () => { const p = found; clearLook(); metroClose(); placeNear(p); });
+$('foundshare').addEventListener('click', () => sharePlace(found));
 $('foundfrom').addEventListener('click', () => placeAsk(found, 1));
 $('foundto').addEventListener('click', () => placeAsk(found, 0));
 // Tik op de gevonden plek: een andere plaats zoeken
@@ -8872,7 +8874,7 @@ function favName(el, f) {
   const l = document.createElement('span');
   l.className = 'favlbl';
   l.setAttribute('data-nt', '');
-  l.textContent = f.label || withoutPostcode(f.name);
+  l.textContent = f.label || f.name.split(', ')[0];  // alleen de naam, niet ook het adres (Rik, 1 jan)
   el.classList.add('named');
   el.append(l);
   // Past hij rechts niet op het scherm, dan links van het ruitje
