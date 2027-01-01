@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '591';
+const VERSION = '592';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2873,11 +2873,17 @@ function cardFrom() {
   }
   return state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' };
 }
+// Een los kaartje (gezocht, of uit het menu van een pin) terwijl er nog niets gekozen is: geen stippellijn vanaf je eigen positie,
+// alleen de plek. Wel een lijn in de lijsten onder Nabij, onderweg, en als er in de planner al een plek staat.
+function looseCard() {
+  if (state.nav || state.concept) return false;
+  return !((planning() || (inSearch() && textFrom !== 'start')) && stops.some(s => s && !s.here && s.lat != null));
+}
 function openPoi(d) {
   const parts = d.name.split(', ');
   const item = { lat: d.lat, lon: d.lon, title: parts[0], sub: parts.at(-1) === parts[0] ? '' : parts.filter(x => !/\d/.test(x)).slice(1).at(-1) || '',
     name: d.name, d: dist(ll(cardFrom()), [d.lon, d.lat]), icon: (d.poi && savedIcon(d.poi)) || 'ti-building-store', kind: (d.poi && d.poi.kind) || '', named: true };
-  openPlaces(item, [item]);
+  openPlaces(item, [item], looseCard());
 }
 
 // Bovenaan de lijst bij het vertrekpunt: je eigen positie
@@ -5225,9 +5231,9 @@ function archMore(c, p) {
 // Net als bij wandelpaden: onderin een kaartje per plek, opzij vegen gaat de lijst af. Op de kaart alle
 // plekken met hun icoon, de gekozen groot, en een stippellijn vanaf je positie (of het midden van de kaart).
 const PLACE_CARDS = new Set(['fav', 'shops', 'sport', 'out', 'food', 'shop', 'sleep', 'culture', 'money', 'arch']);
-function openPlaces(p, list) {
+function openPlaces(p, list, loose = false) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
-  let at = list.nearAt || cardFrom();
+  let at = { ...(list.nearAt || cardFrom()), loose };
   // Een waypoint van de lopende route: het Nabij-punt precies op de stip van de route (die ligt op de weg), anders zie je er twee
   const n = state.nav;
   if (n && ['start', 'via', 'end'].includes(at.kind)) {
@@ -5306,7 +5312,7 @@ function pinInfo(f) {
   const home = homeIdle();
   if (home && f.poi && f.poi.kind === 'Metrostation') { stopFollowing(); metroOpen(f.name.split(', ')[0], f.lat, f.lon); return; }
   const p = { ...favItem(f, cardFrom()), menu: { home } };
-  openPlaces(p, [p]);
+  openPlaces(p, [p], looseCard());
 }
 function showPlaceCard(i) {
   const v = trailView;
@@ -5321,8 +5327,8 @@ function showPlaceCard(i) {
     m.getElement().addEventListener('click', e => { e.stopPropagation(); if (trailView === v && j !== v.idx) { v.scrollTo(j); v.show(j); } });
   });
   trailLayers('trail');
-  map.getSource('trailnear').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[at.lon, at.lat], ll(p)] } });
-  if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from k-' + (at.kind || 'look') : ''}"></div>`, [at.lon, at.lat]);
+  if (!at.loose) map.getSource('trailnear').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[at.lon, at.lat], ll(p)] } });
+  if (!at.loose && (at.from !== 'jou' || !markerOn)) trailMark(`<div class="tme${at.from !== 'jou' ? ' from k-' + (at.kind || 'look') : ''}"></div>`, [at.lon, at.lat]);
   if (p.own) growNote(c.querySelector('.pnote'));
   else if (!c.dataset.done) {
     c.dataset.done = '1';
@@ -5346,12 +5352,12 @@ function showPlaceCard(i) {
   if (!v.fitted) {
     v.fitted = true;
     // Net als Toon op kaart: de vijf dichtstbijzijnde en het Nabij-punt (en de gekozen plek), de rest erbuiten
-    const b = new maplibregl.LngLatBounds([at.lon, at.lat], [at.lon, at.lat]);
+    const b = at.loose ? new maplibregl.LngLatBounds(ll(p), ll(p)) : new maplibregl.LngLatBounds([at.lon, at.lat], [at.lon, at.lat]);
     [...v.list].sort((x, y) => dist(ll(at), ll(x)) - dist(ll(at), ll(y))).slice(0, 5).forEach(q => b.extend(ll(q)));
     b.extend(ll(p));
     map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, bearing: 0, pitch: 0 });
-    map.fitBounds(b, { padding: pad, duration: 700, maxZoom: 16 });
-  } else keepBoth(ll(p), [at.lon, at.lat], pad);
+    map.fitBounds(b, { padding: pad, duration: 700, maxZoom: at.loose ? Math.max(15, Math.min(17, map.getZoom())) : 16 });
+  } else keepBoth(ll(p), at.loose ? ll(p) : [at.lon, at.lat], pad);
 }
 // Bladeren: de gekozen plek én het Nabij-punt (of je positie) samen in beeld boven het kaartje. Staan ze er
 // allebei al in, dan blijft de kaart stil; anders schuift hij (en zoomt zo nodig uit, nooit in).
