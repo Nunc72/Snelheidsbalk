@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '582';
+const VERSION = '583';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2376,7 +2376,7 @@ let textFrom = 'home';   // vanwaar het tekst-zoekscherm kwam: 'home' of 'overvi
 const field = () => $('q');
 
 const MODE_LABEL = { auto: 'auto', bicycle: 'fiets', pedestrian: 'lopen', ov: 'OV' };
-const MODE_ICON = { auto: 'ti-car', bicycle: 'ti-bike', pedestrian: 'ti-walk', ov: 'ti-bus' };
+const MODE_ICON = { auto: 'ti-car', bicycle: 'ti-bike', pedestrian: 'ti-walk', ov: 'ti-train' };
 
 let travelMode = 'auto';
 try { travelMode = localStorage.getItem('travelMode') || 'auto'; } catch (e) { /* geen opslag */ }
