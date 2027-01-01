@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '583';
+const VERSION = '584';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2376,7 +2376,7 @@ let textFrom = 'home';   // vanwaar het tekst-zoekscherm kwam: 'home' of 'overvi
 const field = () => $('q');
 
 const MODE_LABEL = { auto: 'auto', bicycle: 'fiets', pedestrian: 'lopen', ov: 'OV' };
-const MODE_ICON = { auto: 'ti-car', bicycle: 'ti-bike', pedestrian: 'ti-walk', ov: 'ti-train' };
+const MODE_ICON = { auto: 'ti-car', bicycle: 'ti-bike', pedestrian: 'ti-walk', ov: 'mi-station' };
 
 let travelMode = 'auto';
 try { travelMode = localStorage.getItem('travelMode') || 'auto'; } catch (e) { /* geen opslag */ }
@@ -2855,7 +2855,7 @@ function hereItem() {
 function savedItem(r) {
   const li = document.createElement('li');
   li.className = 'recent';
-  li.innerHTML = `<div class="row"><i class="ti ${MODE_ICON[r.mode] || 'ti-route'}" aria-hidden="true"></i><div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div>`
+  li.innerHTML = `<div class="row">${iconHtml(MODE_ICON[r.mode] || 'ti-route')}<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div>`
     + `<button type="button" class="dl${r.offline ? ' on' : ''}"><i class="ti ti-download" aria-hidden="true"></i></button>`
     + '<button type="button" class="star on" aria-label="Uit Routes halen" aria-pressed="true"><i class="ti ti-star-filled" aria-hidden="true"></i></button></div>';
   li.querySelector('.r1').textContent = r.label || routeText(r.stops);
