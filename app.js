@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '589';
+const VERSION = '590';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2429,6 +2429,11 @@ function renameFav(d, label) {
   const f = favOf(d), key = f && favKey(f);
   saveFavs(loadFavs().map(x => (favKey(x) === key ? { ...x, label: label.trim() || undefined } : x)));
 }
+// De notitie bij een eigen pin. Stond hij net uit, dan zet typen hem weer bij de favorieten: anders ben je de tekst kwijt
+function noteFav(d, note) {
+  const f = favOf(d), key = f && favKey(f), list = f ? loadFavs() : [...loadFavs(), d];
+  saveFavs(list.map(x => (favKey(x) === (key || favKey(d)) ? { ...x, note: note.trim() ? note : undefined } : x)));
+}
 const favIcon = on => `<i class="ti ${on ? 'ti-square-rotated-filled' : 'ti-square-rotated'}" aria-hidden="true"></i>`;
 // De knop op een plekkaartje. Weer aanzetten geeft ook de eigen naam terug
 function favButton(btn, d, text = '') {
@@ -3486,11 +3491,14 @@ function showCat() {
 }
 
 // Favorieten als plekken in de lijst. 'find': de naam in de kaart (voor openingstijden), ook als je hem zelf een naam gaf
-const favItems = at => favPlaces().map(f => {
-  const [first, ...rest] = f.name.split(', ');
-  return { lat: f.lat, lon: f.lon, name: f.name, title: f.label || first, sub: f.label ? f.name : rest.join(', '), find: first, d: dist(ll(at), ll(f)), fav: f,
-    icon: f.poi ? savedIcon(f.poi) : f.z ? 'ti-building-community' : isPoi(f) ? 'ti-building-store' : 'ti-map-pin', kind: (f.poi && f.poi.kind) || '', named: isPoi(f) };
-}).sort((a, b) => a.d - b.d);
+// 'own': zelf geplaatst en geen bekende plek (winkel, museum, station): het kaartje heeft dan een notitie
+const ownPin = f => !f.poi && (!!f.pin || !isPoi(f));
+function favItem(f, at) {
+  const [first, ...rest] = f.name.split(', '), own = ownPin(f);
+  return { lat: f.lat, lon: f.lon, name: f.name, title: f.label || first, sub: f.label ? f.name : rest.join(', '), find: first, d: dist(ll(at), ll(f)), fav: f, own,
+    icon: f.poi ? savedIcon(f.poi) : f.z ? 'ti-building-community' : own ? 'ti-map-pin' : 'ti-building-store', kind: (f.poi && f.poi.kind) || '', named: !own };
+}
+const favItems = at => favPlaces().map(f => favItem(f, at)).sort((a, b) => a.d - b.d);
 // Alle favorieten binnen 25 km; zijn het er geen 10, dan tot 100 km
 function favNear(at) {
   const all = favItems(at), near = all.filter(p => p.d <= 25000);
@@ -4822,7 +4830,7 @@ function closeTrail(back = true) {
   syncLand();
   clearTrail();
   if (!back) return;
-  $('search').hidden = false;
+  $('search').hidden = v.search;
   $('overview').hidden = v.overview;
   map.jumpTo(v.cam);
   if (v.following) follow();
@@ -4842,12 +4850,13 @@ function lowTrail(on) {
 function openTrail(t, at, list = [t], make = trailCard, show = showTrailCard) {
   $('q').blur();
   closeTrail();
+  const search = $('search').hidden;  // vanaf het menu op de kaart: terug naar de kaart, niet naar zoeken
   const sh = document.createElement('div');
   sh.className = 'tsheet';
   sh.setAttribute('role', 'dialog');
   sh.innerHTML = '<div class="tcards"></div>';
   const row = sh.firstChild;
-  const v = trailView = { cam: camNow(), following: state.following, overview: $('overview').hidden, sh, at, list, cards: [], idx: -1, show };
+  const v = trailView = { search, cam: camNow(), following: state.following, overview: $('overview').hidden, sh, at, list, cards: [], idx: -1, show };
   stopFollowing();
   $('search').hidden = true;
   $('overview').hidden = true;
@@ -4941,7 +4950,7 @@ function rowGestures(row) {
   let g = null;
   const band = px => { row.style.transform = px ? `translateX(${px}px)` : ''; };
   row.addEventListener('pointerdown', e => {
-    if (e.target.closest('.px, a') || !trailView || (e.pointerType === 'mouse' && e.button)) return;
+    if (e.target.closest('.px, a, textarea') || !trailView || (e.pointerType === 'mouse' && e.button)) return;
     row.style.transition = '';
     g = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, t: performance.now(), id: e.pointerId, dir: null,
       left: row.scrollLeft, head: !!e.target.closest('.tgrab, .phead'), vx: 0, lt: performance.now() };
@@ -5242,25 +5251,62 @@ function placeCard(p) {
     + '<button type="button" data-act="pick" class="tkies"><i class="ti ti-check" aria-hidden="true"></i>Kies</button></div>'
     + '<div class="shopinfo"></div>';
   c.querySelector('.t1').textContent = p.title;
-  c.querySelector('.t2').textContent = [fmtDist(p.d), p.q ? p.architect : p.kind || p.sub].filter(Boolean).join(' · ');
+  c.querySelector('.t2').textContent = [fmtDist(p.d), p.own ? '' : p.q ? p.architect : p.kind || p.sub].filter(Boolean).join(' · ');
   if (p.q) archCard(c, p);
+  if (p.own) pinCard(c, p);
+  // Vanuit het menu op de kaart: Kies maakt er de gevonden plek van, maar niet tijdens een route of het plannen
+  if (p.menu && !p.menu.home) c.querySelector('[data-act="pick"]').remove();
+  const n = c.querySelectorAll('.tacts button').length;
+  if (n < 4) c.querySelector('.tacts').classList.add(n < 3 ? 'two' : 'three');
   const px = c.querySelector('.px');
   px.addEventListener('click', e => { e.stopPropagation(); closeTrail(); });
   px.addEventListener('touchend', e => { e.preventDefault(); e.stopPropagation(); closeTrail(); });
   const call = c.querySelector('[data-act="call"]');
-  call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
-  c.querySelector('[data-act="share"]').addEventListener('click', () => sharePlace({ lat: p.lat, lon: p.lon, name: coordText(p), title: p.title }));
+  if (call) call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
+  c.querySelector('[data-act="share"]').addEventListener('click', () => sharePlace(p.own ? { lat: p.lat, lon: p.lon, name: p.name, ...(p.fav.label && { title: p.fav.label }) } : { lat: p.lat, lon: p.lon, name: coordText(p), title: p.title }));
   const dest = p.fav ? place(p.fav) : { lat: p.lat, lon: p.lon, name: p.name, poi: { icon: p.icon || 'ti-building-store', kind: p.kind || '' } };
   favButton(c.querySelector('[data-act="fav"]'), p.fav || dest, '<span>Favo</span>');
   // Kies: de plek in het veld waar je mee bezig was (zoals de groene knop op de kaart). Vanaf het beginscherm
   // (Zoek) wordt het de gevonden plek, met Vanaf en Route. Geen Start: niet ongemerkt vanaf je positie.
   const home = () => textFrom === 'start';
-  c.querySelector('[data-act="pick"]').addEventListener('click', () => {
+  c.querySelector('[data-act="pick"]')?.addEventListener('click', () => {
     closeTrail();
-    if (home()) pickStart(dest); else useChoice(dest);
+    if (p.menu || home()) pickStart(dest); else useChoice(dest);
   });
   cardGestures(c);
   return c;
+}
+// Een eigen pin: geen telefoon en openingstijden, maar het adres (dat weten we al) en een notitie. De notitie blijft op de telefoon
+// (en in je back-up) en gaat niet mee met Deel.
+function pinCard(c, p) {
+  c.querySelector('[data-act="call"]').remove();
+  c.querySelector('.t1').setAttribute('data-nt', '');
+  const addr = withoutPostcode(p.name);
+  if (addr !== p.title) {
+    c.querySelector('.paddr span').textContent = addr;
+    c.querySelector('.paddr').hidden = false;
+  }
+  const box = document.createElement('textarea');
+  box.className = 'pnote';
+  box.rows = 4;
+  box.placeholder = t('Notitie');
+  box.setAttribute('aria-label', t('Notitie'));
+  box.value = (favOf(p.fav) || p.fav).note || '';
+  box.addEventListener('input', () => {
+    const on = isFav(p.fav);
+    noteFav(p.fav, box.value);
+    if (!on) favButton(c.querySelector('[data-act="fav"]'), p.fav, '<span>Favo</span>');
+    growNote(box);
+  });
+  c.querySelector('.shopinfo').replaceWith(box);
+}
+const growNote = box => { box.style.height = ''; box.style.height = Math.max(box.offsetHeight, box.scrollHeight) + 'px'; };
+// Info in het menu van een pin: het kaartje van de winkel, het station of de eigen pin
+function pinInfo(f) {
+  const home = homeIdle();
+  if (home && f.poi && f.poi.kind === 'Metrostation') { stopFollowing(); metroOpen(f.name.split(', ')[0], f.lat, f.lon); return; }
+  const p = { ...favItem(f, cardFrom()), menu: { home } };
+  openPlaces(p, [p]);
 }
 function showPlaceCard(i) {
   const v = trailView;
@@ -5277,7 +5323,8 @@ function showPlaceCard(i) {
   trailLayers('trail');
   map.getSource('trailnear').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[at.lon, at.lat], ll(p)] } });
   if (at.from !== 'jou' || !markerOn) trailMark(`<div class="tme${at.from !== 'jou' ? ' from k-' + (at.kind || 'look') : ''}"></div>`, [at.lon, at.lat]);
-  if (!c.dataset.done) {
+  if (p.own) growNote(c.querySelector('.pnote'));
+  else if (!c.dataset.done) {
     c.dataset.done = '1';
     placeAddress(p).then(t => {
       const box = c.querySelector('.paddr');
@@ -8166,6 +8213,7 @@ function openPlaceMenu(at, pin = null, known = null) {
     + '<button type="button" data-act="route"><i class="ti ti-route" aria-hidden="true"></i>Route hier naartoe</button>'
     + '<button type="button" data-act="start"><i class="ti ti-flag" aria-hidden="true"></i>Vertrekpunt</button>'
     + '<button type="button" data-act="near"><i class="ti ti-map-search" aria-hidden="true"></i>Zoek nabij</button>'
+    + (pin ? '<button type="button" data-act="info"><i class="ti ti-info-circle" aria-hidden="true"></i>Info</button>' : '')
     + '<button type="button" data-act="share"><i class="ti ti-share" aria-hidden="true"></i>Deel</button>'
     + (pin ? '<button type="button" data-act="del" class="del"><i class="ti ti-trash" aria-hidden="true"></i>Uit favorieten halen</button>'
       : '<button type="button" data-act="pin"><i class="ti ti-map-pin-plus" aria-hidden="true"></i>Plaats pin</button>')
@@ -8174,7 +8222,7 @@ function openPlaceMenu(at, pin = null, known = null) {
     + '</div><div class="ptail"></div>';
   shield(el);
   if (known && known.term) el.querySelector('input').value = known.name;
-  const p = pin ? { lat: pin.lat, lon: pin.lon, name: pin.label || pin.name, ...(pin.poi && { poi: pin.poi }) } : known ? { lat: known.lat, lon: known.lon, name: known.name, naming: known.naming } : placeAt(at.lat, at.lon);
+  const p = pin ? { lat: pin.lat, lon: pin.lon, name: pin.label || pin.name, ...(pin.poi && { poi: pin.poi }) } : known ? { lat: known.lat, lon: known.lon, name: known.name, naming: known.naming, ...(known.poi && { poi: known.poi }) } : placeAt(at.lat, at.lon);
   const title = el.querySelector('.ptitle');
   title.textContent = pin ? pin.label || withoutPostcode(pin.name) : known && !known.naming ? withoutPostcode(known.name) : 'Adres zoeken…';
   if (p.naming) p.naming.then(() => { if (known) p.name = known.name; title.textContent = withoutPostcode(p.name); });
@@ -8214,6 +8262,7 @@ function placeAction(act, p, pin, el) {
     return;
   }
   closePlaceMenu();
+  if (act === 'info') { pinInfo(pin); return; }
   if (act === 'share') { sharePlace(pin && pin.label ? { ...p, name: pin.name, title: pin.label } : p); return; }
   // Een wandelpad (het detail of de bekeken route) vergeten: dit is iets nieuws
   if (trailView) leaveTrail();
@@ -8664,7 +8713,7 @@ addEventListener('hashchange', openPlaceLink);
 // Lang drukken op een naam of icoon op de kaart: dat is de plek (Rik, 1 jan). Ernaast: het adres van dat punt.
 function holdAt(pt, at) {
   const p = termAt(pt, at) || snapAt(pt, 14) || publicAt(pt);
-  if (p) openPlaceMenu(p, favAt(p), { ...p, term: true });
+  if (p) openPlaceMenu(p, favAt(p), { ...p, term: true, poi: termPoi(p) });
   else openPlaceMenu({ lat: at.lat, lon: at.lng });
 }
 // Lang drukken: 0,55 s stil op één plek. Met de muis werkt rechtsklikken ook.
@@ -8752,7 +8801,7 @@ map.on('movestart', e => { if (e.originalEvent) clearTimeout(tapTimer); });
 function snapAt(pt, S = 6) {
   const PLACES = ['city', 'town', 'village', 'suburb', 'quarter'];
   let best = null;
-  const take = (lon, lat, name, d) => { if (name && (!best || d < best.d)) best = { d, p: { lat, lon, name } }; };
+  const take = (lon, lat, name, d, layer) => { if (name && (!best || d < best.d)) best = { d, p: { lat, lon, name, ...(layer && { layer }) } }; };
   const near = (lon, lat, dy = 0) => { const q = map.project([lon, lat]); return Math.hypot(q.x - pt.x, q.y - dy - pt.y); };
   for (const pin of favPlaces()) {
     const d = near(pin.lon, pin.lat);
@@ -8768,7 +8817,7 @@ function snapAt(pt, S = 6) {
       const ring = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates[0][0] : null;
       if (f.geometry.type !== 'Point' && !ring) continue;
       const [lon, lat] = ring ? [0, 1].map(k => ring.reduce((s, c) => s + c[k], 0) / ring.length) : f.geometry.coordinates;
-      take(lon, lat, f.properties['name:nl'] || f.properties.name, near(lon, lat));
+      take(lon, lat, f.properties['name:nl'] || f.properties.name, near(lon, lat), f.layer.id);
     }
   }
   if (best) return best.p;
@@ -8792,9 +8841,19 @@ function termAt(pt, at) {
     const name = f.properties['name:latin'] || f.properties.name;
     if (!name) continue;
     const [lon, lat] = f.geometry.type === 'Point' ? f.geometry.coordinates : [at.lng, at.lat];
-    return { lat, lon, name };
+    return { lat, lon, name, layer: f.layer.id };
   }
   return null;
+}
+
+// Is het een bekende soort plek (station, museum), dan krijgt de pin dat icoon en het kaartje met informatie
+function termPoi(p) {
+  const id = p.layer || '';
+  if (/^metro/.test(id)) return { icon: 'mi-metro', kind: 'Metrostation' };
+  if (/^stations/.test(id)) return { icon: 'mi-station', kind: 'Station' };
+  if (/^airports/.test(id)) return { icon: 'mi-plane', kind: 'Luchthaven' };
+  const q = (!id || id === 'public-label') && publicPlaces.find(q => q.name === p.name && dist(ll(q), ll(p)) < 500);
+  return q ? { icon: q.icon, kind: q.kind } : undefined;
 }
 
 // Een openbaar gebouw (donkerder op de kaart) onder de tik, ook naast de naam
@@ -8862,7 +8921,7 @@ drawFavs = () => {
 };
 // Plaats pin: een favoriet met een eigen naam
 async function addPin(p, label) {
-  const f = { lat: p.lat, lon: p.lon, name: p.name, label: label && label !== p.name ? label : undefined, pin: Date.now() };
+  const f = { lat: p.lat, lon: p.lon, name: p.name, label: label && label !== p.name ? label : undefined, pin: Date.now(), ...(p.poi && { poi: p.poi }) };
   saveFavs([...loadFavs(), f]);
   if (!p.naming) return;
   await p.naming;

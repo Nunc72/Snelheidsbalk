@@ -821,6 +821,8 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
 /* Adres onder de naam van een plek */
 .ncard .paddr { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; color: #3a3a3c; margin: 8px 0 2px; }
 .ncard .paddr[hidden] { display: none; }
+.pnote { display: block; width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px 12px; border: 0; border-radius: 10px; background: #F1F0EC; color: inherit; outline: none;
+  font: inherit; font-size: 16px; line-height: 1.35; resize: none; overflow: hidden; -webkit-user-select: text; user-select: text; }
 .ncard .paddr .ti { font-size: 16px; color: #8a8a8a; margin-top: 1px; }
 .tacts .busy .ti { animation: spin 1s linear infinite; }
 .tbody .psrc { border-top: 1px solid #f0f0f0; padding-top: 8px; margin-top: 2px; }
@@ -1016,6 +1018,7 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .tacts .tgo { background: #1F6FE0; color: #fff; }
   .tacts .tkies { background: #008000; color: #fff; }
   .ncard .paddr { color: #d1d1d6; }
+  .pnote { background: #2c2c2e; }
   .ncard .paddr .ti { color: #8e8e93; }
   /* De gekozen plek op de donkere kaart: zwart met een witte rand, anders valt hij weg */
   .poimark.on { border-color: #fff; }
