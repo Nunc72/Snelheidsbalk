@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '585';
+const VERSION = '586';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2915,7 +2915,7 @@ const SPORT_SUB = { yoga: 'yoga', tennis: 'tennis', padel: 'padel', squash: 'squ
   martial_arts: 'martial_arts', judo: 'martial_arts', karate: 'martial_arts', ice_skating: 'ice_rink', swimming: 'swimming_pool' };
 const NEAR = {
   // Je favorieten, dichtstbij eerst; zie favNear
-  fav: { label: 'Favo', icon: 'ti-square-rotated', tags: {} },
+  fav: { label: 'Favo', icon: 'ti-map-pin', tags: {} },
   charging: { label: 'Laden', icon: 'ti-charging-pile', tags: { amenity: ['charging_station'] } },
   fuel: { label: 'Tanken', icon: 'ti-gas-station', tags: { amenity: ['fuel'] } },
   // Parkeren: zones op straat (parkeerdata) en garages; zie showParkNear
@@ -8796,14 +8796,28 @@ function publicAt(pt) {
   return { lat: at.lat, lon: at.lng, name: f.properties['name:nl'] || f.properties.name };
 }
 
-// ---------- Favorieten op de kaart: een klein ruitje, de naam pas na een tik (Rik, 1 jan) ----------
+// ---------- Favorieten op de kaart: een klein ruitje (Rik, 1 jan) ----------
+// Een tik toont de naam ernaast, een tweede tik (ook op de naam) het menu. Een tik ergens anders haalt de naam weg.
+function favName(el, f) {
+  document.querySelectorAll('.favmark.named').forEach(x => { x.classList.remove('named'); x.replaceChildren(); });
+  if (!el) return;
+  const l = document.createElement('span');
+  l.className = 'favlbl';
+  l.setAttribute('data-nt', '');
+  l.textContent = f.label || withoutPostcode(f.name);
+  el.classList.add('named');
+  el.append(l);
+  // Past hij rechts niet op het scherm, dan links van het ruitje
+  el.classList.toggle('left', l.getBoundingClientRect().right > innerWidth - 8);
+}
+document.addEventListener('click', e => { if (!e.target.closest('.favmark.named')) favName(null); }, true);
 const favMarks = new Map();
 function favMark(f) {
   const el = document.createElement('div');
   el.className = 'favmark';
   el.setAttribute('role', 'button');
   shield(el);
-  // Een tik opent het kaartje met de naam en de keuzes, met delen en weghalen. Lang drukken doet hetzelfde.
+  // Lang drukken: meteen het menu
   let held = 0, eat = false;
   el.addEventListener('pointerdown', () => { eat = false; held = setTimeout(() => { eat = true; if (!msmap && $('search').hidden) openPlaceMenu(f, f); }, 550); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, () => clearTimeout(held)));
@@ -8822,7 +8836,10 @@ function favMark(f) {
       return;
     }
     if (msmap || !$('search').hidden) return;
-    if (placeMenu) closePlaceMenu(); else openPlaceMenu(f, f);
+    if (placeMenu) { closePlaceMenu(); return; }
+    if (!el.classList.contains('named')) { favName(el, f); return; }
+    favName(null);
+    openPlaceMenu(f, f);
   });
   const m = new maplibregl.Marker({ element: el }).setLngLat([f.lon, f.lat]).addTo(map);
   el.setAttribute('aria-label', f.label || withoutPostcode(f.name));  // de kaart zet er zelf 'Map marker' in
