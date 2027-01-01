@@ -536,14 +536,11 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .ptail { width: 14px; height: 14px; background: #fff; transform: rotate(45deg); margin-top: -8px; box-shadow: 3px 3px 6px rgba(0,0,0,.08); }
 .pmenu.below .ptail { margin: 0 0 -8px; box-shadow: -3px -3px 6px rgba(0,0,0,.06); }
 
-/* Eigen pins: paars, met de naam ernaast */
-.upin { width: 28px; height: 37px; cursor: pointer; }
-.upin svg { width: 28px; height: 37px; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
-.upin path { fill: #8E4EC6; stroke: #fff; stroke-width: 2.5; }
-.upin circle { fill: #fff; }
-.upin-lbl { position: absolute; left: 30px; top: 6px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  background: #fff; color: #1c1c1e; font-size: 13px; font-weight: 600; padding: 3px 7px; border-radius: 7px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
-.msmap .upin, .msmap .startmark { pointer-events: none; }
+/* Favorieten op de kaart: een klein paars ruitje (het raakvlak is groter) */
+.favmark { width: 30px; height: 30px; cursor: pointer; }
+.favmark::before { content: ""; position: absolute; left: 9px; top: 9px; width: 12px; height: 12px; box-sizing: border-box; transform: rotate(45deg);
+  border-radius: 2px; background: #8E4EC6; border: 1.5px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.45); }
+.msmap .startmark { pointer-events: none; }
 
 .toast {
   position: absolute; left: 50%; transform: translateX(-50%); z-index: 7;
@@ -692,6 +689,9 @@ button.mline[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1c1c1
 .phead .t2 { font-size: 13.5px; color: #6b6b6b; margin-top: 1px; }
 .px { margin-left: auto; width: 32px; height: 32px; flex: none; border-radius: 50%; background: #F1F0EC; color: #6b6b6b; display: flex; align-items: center; justify-content: center; }
 .px .ti { font-size: 18px; }
+.px.mfav { margin-left: 0; }
+.px.mfav + .px { margin-left: -4px; }
+.px.mfav.on { background: #DCE8FB; color: #1F6FE0; }
 .pnow { margin: 14px 0 12px; padding: 11px 13px; border-radius: 14px; background: #E8F0FD; }
 .pnow .l { font-size: 13px; color: #1F6FE0; font-weight: 600; }
 .pnow .v { font-size: 25px; font-weight: 700; margin-top: 1px; }
@@ -941,7 +941,6 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .pcard button.del, .pcard button.del .ti { color: #FF6B6B; }
   .ptitle { color: #8e8e93; }
   .pinform input { background: #1c1c1e; }
-  .upin-lbl { background: #2c2c2e; color: #f2f2f7; }
   .car { box-shadow: 0 1px 8px rgba(0,0,0,.6); }
   .sheet { background: #000; }
   .sheet-head { border-bottom-color: #2c2c2e; }
@@ -983,6 +982,7 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .bkstat { color: #c7c7cc; }
   .psheet, .ptoast, .zcard, .zonepick .ztop { background: #1c1c1e; color: #f2f2f7; }
   .px, .pchip.grey { background: #2c2c2e; color: #a1a1a6; }
+  .px.mfav.on { background: #1d3557; color: #5EA0FF; }
   .pchip { background: #1E2F4D; color: #5EA0FF; }
   .pchip.free, .pchip.mine { background: #173322; color: #4CC46F; }
   .pchip.zone, .pnow.zone { background: #2A2140; color: #C3A6F0; }
@@ -1547,3 +1547,5 @@ body.land .recenter.voicemute, body.land .recenter.voicebad { right: auto; left:
   .splist button .ti { color: #8e8e93; }
   .splist button .spcheck { color: #5EA0FF; }
 }
+/* Het menu van een plek op de kaart: de ronde knoppen liggen er niet overheen */
+body:has(.pmenu) :is(#voicebad, #recenter) { display: none; }

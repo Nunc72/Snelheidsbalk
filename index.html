@@ -15,7 +15,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=584">
+<link rel="stylesheet" href="style.css?v=585">
 </head>
 <body>
 <div id="map"></div>
@@ -53,7 +53,8 @@
 <!-- Metro: laag kaartje met de lijnen van een station als bolletjes; zakt bij bladeren, weg met het kruisje -->
 <div class="ptoast mcard" id="mcard" role="dialog" aria-label="Metrostation" hidden>
   <div class="mhead"><span class="fsq big msq" aria-hidden="true">M</span><div class="pt" role="button" tabindex="0"><div class="tt"></div><div class="ts">Metrostation</div></div>
-    <button type="button" class="px" aria-label="Sluiten"><i class="ti ti-x" aria-hidden="true"></i></button></div>
+    <button type="button" class="px mfav"></button>
+    <button type="button" class="px mclose" aria-label="Sluiten"><i class="ti ti-x" aria-hidden="true"></i></button></div>
   <div class="mbody"><div class="mbubbles"></div><div class="mdesc" hidden></div></div>
 </div>
 <div class="injam" id="injam" hidden><i class="ti ti-car" aria-hidden="true"></i><span id="injamtxt"></span></div>
@@ -195,7 +196,7 @@
     </form>
     <div class="tabs" role="tablist" aria-label="Bestemmingen">
       <button type="button" role="tab" data-tab="recent" aria-selected="true"><i class="ti ti-history" aria-hidden="true"></i>Recent</button>
-      <button type="button" role="tab" data-tab="fav" aria-selected="false"><i class="ti ti-map-pin" aria-hidden="true"></i>Favorieten</button>
+      <button type="button" role="tab" data-tab="fav" aria-selected="false"><i class="ti ti-square-rotated" aria-hidden="true"></i>Favorieten</button>
       <button type="button" role="tab" data-tab="near" aria-selected="false"><i class="ti ti-map-pin-search" aria-hidden="true"></i>Nabij</button>
       <button type="button" role="tab" data-tab="routes" aria-selected="false"><i class="ti ti-route" aria-hidden="true"></i>Routes</button>
     </div>
@@ -246,10 +247,10 @@
 
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="i18n.js?v=584"></script>
-<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=584"><\/script>');</script>
-<script src="stem.js?v=584"></script>
-<script src="app.js?v=584"></script>
-<script src="ov.js?v=584"></script>
+<script src="i18n.js?v=585"></script>
+<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=585"><\/script>');</script>
+<script src="stem.js?v=585"></script>
+<script src="app.js?v=585"></script>
+<script src="ov.js?v=585"></script>
 </body>
 </html>

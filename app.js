@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '584';
+const VERSION = '585';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1257,7 +1257,7 @@ function metroUnselect(line) {
 }
 // Bladeren over de kaart: het kaartje zakt tot alleen de kop; een tik erop haalt het terug
 function metroLow(on) { $('mcard').classList.toggle('low', on); }
-$('mcard').querySelector('.px').addEventListener('click', e => { e.stopPropagation(); metroClose(); });
+$('mcard').querySelector('.mclose').addEventListener('click', e => { e.stopPropagation(); metroClose(); });
 $('mcard').addEventListener('click', () => { if ($('mcard').classList.contains('low')) metroLow(false); });
 // De stationsnaam: de kaart terug naar het station
 // Een ingeklapt kaartje: alleen weer groot maken, de kaart blijft stil
@@ -1387,6 +1387,8 @@ async function metroOpen(name, lat, lon, k = null) {
   metroK = null;
   metroHere();
   card.querySelector('.tt').textContent = name || 'Metrostation';
+  const fav = () => favButton(card.querySelector('.mfav'), { lat, lon, name: card.querySelector('.tt').textContent, poi: { icon: 'mi-metro', kind: 'Metrostation' } });
+  fav();
   card.querySelector('.mbubbles').replaceChildren();
   card.querySelector('.mdesc').hidden = true;
   card.hidden = false;
@@ -1397,7 +1399,7 @@ async function metroOpen(name, lat, lon, k = null) {
   if (metroAt?.lat !== lat || metroAt?.lon !== lon) return;
   if (k == null || !data.s[k]) k = metroStationAt(data, lat, lon);
   metroK = k >= 0 ? k : null;
-  if (k >= 0 && data.s[k][3]) card.querySelector('.tt').textContent = data.s[k][3];
+  if (k >= 0 && data.s[k][3]) { card.querySelector('.tt').textContent = data.s[k][3]; fav(); }
   const lines = k < 0 ? [] : metroLinesOf(data, data.s[k]);
   if (!lines.length) {
     const p = document.createElement('div');
@@ -2406,19 +2408,51 @@ function saveRecent(dest) {
   try { localStorage.setItem('recent', JSON.stringify(list)); } catch (e) { /* geen opslag */ }
 }
 
-// Favorieten: met het sterretje gemarkeerde bestemmingen, in eigen volgorde
+// Favorieten: met het ruitje gemarkeerde plekken, in eigen volgorde. Een pin van de kaart is gewoon een favoriet (met 'pin' als nummer).
+// Ze staan als ruitje op de kaart, zie drawFavs
+let drawFavs = () => {};
 function loadFavs() {
   try { return JSON.parse(localStorage.getItem('favorites') || '[]'); } catch (e) { return []; }
 }
 function saveFavs(list) {
   try { localStorage.setItem('favorites', JSON.stringify(list)); } catch (e) { /* geen opslag */ }
+  drawFavs();
 }
-const isFav = d => loadFavs().some(f => f.name === d.name);
-const favLabel = d => d.label || (loadFavs().find(f => f.name === d.name) || {}).label || '';
+// Dezelfde favoriet: dezelfde pin, of dezelfde naam op ongeveer dezelfde plek (twee filialen van een winkel heten vaak hetzelfde)
+const sameFav = (f, d) => (d.pin ? f.pin === d.pin : f.name === d.name && (d.lat == null || f.lat == null || dist(ll(f), ll(d)) < 300));
+const favOf = d => loadFavs().find(f => sameFav(f, d));
+const favKey = f => [f.pin || '', f.name, f.lat, f.lon].join('|');
+const favPlaces = () => loadFavs().filter(f => !stopsOf(f) && f.lat != null);
+const isFav = d => !!favOf(d);
+const favLabel = d => d.label || (favOf(d) || {}).label || '';
 function renameFav(d, label) {
-  const f = loadFavs().find(x => x.name === d.name);
-  saveFavs(loadFavs().map(x => (x.name === d.name ? { ...x, label: label.trim() || undefined } : x)));
-  if (f && f.pin) renamePin(f.pin, label.trim());
+  const f = favOf(d), key = f && favKey(f);
+  saveFavs(loadFavs().map(x => (favKey(x) === key ? { ...x, label: label.trim() || undefined } : x)));
+}
+const favIcon = on => `<i class="ti ${on ? 'ti-square-rotated-filled' : 'ti-square-rotated'}" aria-hidden="true"></i>`;
+// De knop op een plekkaartje. Weer aanzetten geeft ook de eigen naam terug
+function favButton(btn, d, text = '') {
+  let kept = favOf(d);
+  const show = () => {
+    const on = isFav(d);
+    btn.innerHTML = favIcon(on) + text;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-label', on ? 'Uit favorieten halen' : 'Favoriet maken');
+    btn.setAttribute('aria-pressed', String(on));
+  };
+  show();
+  btn.onclick = e => {
+    e.stopPropagation();
+    const f = favOf(d);
+    if (f) { kept = f; removeFav(f); } else saveFavs([...loadFavs(), kept || place(d)]);
+    show();
+    // De lijst Favo achter het kaartje klopt dan ook weer
+    if (listTab === 'near' && nearCat === 'fav' && !$('textpane').hidden) showNear();
+  };
+}
+function removeFav(f) {
+  const key = favKey(f);
+  saveFavs(loadFavs().filter(x => favKey(x) !== key));
 }
 function deleteRecent(d) {
   try { localStorage.setItem('recent', JSON.stringify(loadRecent().filter(r => r.name !== d.name))); } catch (e) { /* geen opslag */ }
@@ -2677,15 +2711,13 @@ function editLabel(li, d, route = null) {
   input.focus();
   input.select();
 }
-// Sterretje bij een plek: Favorieten; bij een route: tab Routes
+// Ruitje bij een plek: Favorieten; bij een route: tab Routes
 function toggleFav(d) {
-  const favs = loadFavs(), f = favs.find(x => x.name === d.name);
-  // Een pin van de kaart: uit favorieten halen haalt ook de pin weg
-  if (f && f.pin) { removePin(f.pin); return; }
-  saveFavs(f ? favs.filter(x => x !== f) : [...favs, place(d)]);
+  const f = favOf(d);
+  if (f) removeFav(f); else saveFavs([...loadFavs(), place(d)]);
 }
 
-// Een regel in de lijst: klik kiest de bestemming, het sterretje maakt hem (geen) favoriet,
+// Een regel in de lijst: klik kiest de bestemming, het ruitje maakt hem (geen) favoriet,
 // in de favorietenlijst zit links een greep om te slepen.
 function recentItem(d, { star = false, handle = false } = {}) {
   // Met een eigen naam staat die bovenaan en het hele adres eronder.
@@ -2706,14 +2738,14 @@ function recentItem(d, { star = false, handle = false } = {}) {
   li.querySelector('.r2').textContent = rest.join(', ');
   li.addEventListener('click', () => { if (!li.dataset.swiped && !li.classList.contains('editing')) chooseRecent(d); });
   if (star && route) {
-    // Een route: met het sterretje staat hij bij Routes
+    // Een route: met het ruitje staat hij bij Routes
     const on = isBookmarked(d);
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'star' + (on ? ' on' : '');
     btn.setAttribute('aria-label', on ? 'Uit Routes halen' : 'Bewaren bij Routes');
     btn.setAttribute('aria-pressed', String(on));
-    btn.innerHTML = `<i class="ti ${on ? 'ti-star-filled' : 'ti-star'}" aria-hidden="true"></i>`;
+    btn.innerHTML = favIcon(on);
     btn.addEventListener('click', async e => {
       e.stopPropagation();
       await toggleBookmark(d);
@@ -2726,7 +2758,7 @@ function recentItem(d, { star = false, handle = false } = {}) {
     btn.className = 'star' + (fav ? ' on' : '');
     btn.setAttribute('aria-label', fav ? 'Uit favorieten halen' : 'Favoriet maken');
     btn.setAttribute('aria-pressed', String(fav));
-    btn.innerHTML = `<i class="ti ${fav ? 'ti-star-filled' : 'ti-star'}" aria-hidden="true"></i>`;
+    btn.innerHTML = favIcon(fav);
     btn.addEventListener('click', e => {
       e.stopPropagation();
       toggleFav(d);
@@ -2736,11 +2768,11 @@ function recentItem(d, { star = false, handle = false } = {}) {
   }
   if (handle) {
     makeDraggable(li, li.querySelector('.grip'), ul => {
-      const byName = new Map(loadFavs().map(f => [f.name, f]));
+      const byName = new Map(loadFavs().map(f => [favKey(f), f]));
       saveFavs([...ul.querySelectorAll('li[data-name]')].map(el => byName.get(el.dataset.name)).filter(Boolean));
     });
   }
-  li.dataset.name = d.name;
+  li.dataset.name = handle ? favKey(d) : d.name;
   return li;
 }
 
@@ -2857,7 +2889,7 @@ function savedItem(r) {
   li.className = 'recent';
   li.innerHTML = `<div class="row">${iconHtml(MODE_ICON[r.mode] || 'ti-route')}<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div>`
     + `<button type="button" class="dl${r.offline ? ' on' : ''}"><i class="ti ti-download" aria-hidden="true"></i></button>`
-    + '<button type="button" class="star on" aria-label="Uit Routes halen" aria-pressed="true"><i class="ti ti-star-filled" aria-hidden="true"></i></button></div>';
+    + '<button type="button" class="star on" aria-label="Uit Routes halen" aria-pressed="true"><i class="ti ti-square-rotated-filled" aria-hidden="true"></i></button></div>';
   li.querySelector('.r1').textContent = r.label || routeText(r.stops);
   li.querySelector('.r2').textContent = [r.km != null && `${dec(r.km)} km`, MODE_LABEL[r.mode], r.offline && 'ook zonder bereik'].filter(Boolean).join(' · ');
   li.querySelector('.star').addEventListener('click', e => {
@@ -2869,7 +2901,7 @@ function savedItem(r) {
   dl.setAttribute('aria-label', r.offline ? 'Opgeslagen voor zonder bereik' : 'Kaart downloaden voor zonder bereik');
   dl.addEventListener('click', e => { e.stopPropagation(); downloadRoute(r, dl); });
   li.addEventListener('click', () => { if (!li.dataset.swiped) openSaved(r); });
-  // Vegen hernoemt; weghalen doe je met het sterretje
+  // Vegen hernoemt; weghalen doe je met het ruitje
   swipeable(li, 'Hernoemen', () => editLabel(li, null, r));
   return li;
 }
@@ -2882,6 +2914,8 @@ const SPORT_SUB = { yoga: 'yoga', tennis: 'tennis', padel: 'padel', squash: 'squ
   climbing: 'climbing', soccer: 'soccer', field_hockey: 'hockey', basketball: 'basketball', athletics: 'athletics', boxing: 'martial_arts',
   martial_arts: 'martial_arts', judo: 'martial_arts', karate: 'martial_arts', ice_skating: 'ice_rink', swimming: 'swimming_pool' };
 const NEAR = {
+  // Je favorieten, dichtstbij eerst; zie favNear
+  fav: { label: 'Favo', icon: 'ti-square-rotated', tags: {} },
   charging: { label: 'Laden', icon: 'ti-charging-pile', tags: { amenity: ['charging_station'] } },
   fuel: { label: 'Tanken', icon: 'ti-gas-station', tags: { amenity: ['fuel'] } },
   // Parkeren: zones op straat (parkeerdata) en garages; zie showParkNear
@@ -3242,7 +3276,7 @@ for (const [cat, f] of Object.entries(FILTER)) {
 }
 const picked = (cat, sub) => cat === 'sport' || !FILTER[cat] || !FILTER[cat].pick.length || FILTER[cat].pick.includes(sub);
 // Sleutel om een lijst te onthouden: het filter hoort erbij
-const catKey = cat => (FILTER[cat] ? cat + ':' + FILTER[cat].pick.join(',') : cat);
+const catKey = cat => (cat === 'fav' ? cat + JSON.stringify(loadFavs()) : FILTER[cat] ? cat + ':' + FILTER[cat].pick.join(',') : cat);
 const sportRound = (at, km, tags) => photonGet(PHOTON.replace('/api/', '/reverse'),
   { lat: at.lat.toFixed(3), lon: at.lon.toFixed(3), radius: Math.max(1, Math.round(km)), limit: '40', include: tags.map(t => 'osm.' + t).join(',') });
 const boxAround = (at, km) => {
@@ -3405,11 +3439,14 @@ function renderKinds() {
   fitKinds();
 }
 $('kindbtn').addEventListener('click', () => openKinds(!kindsOpen()));
-// Een tik ernaast sluit alleen het lijstje (en opent niet ook de plek eronder)
+// Een tik ernaast, waar dan ook, sluit eerst alleen het lijstje (Rik, 1 jan); alleen de kruisjes op de chips werken dan gewoon
+const besideKinds = e => kindsOpen() && !e.target.closest('#kindlist, #kindbtn, #kinds .spx');
+document.addEventListener('mousedown', e => { if (besideKinds(e)) e.preventDefault(); }, true);  // geen toetsenbord door een tik op het zoekveld
 document.addEventListener('click', e => {
-  if (!kindsOpen() || e.target.closest('#kinds')) return;
+  if (!besideKinds(e)) return;
   openKinds(false);
-  if (e.target.closest('#results')) { e.stopPropagation(); e.preventDefault(); }
+  e.stopPropagation();
+  e.preventDefault();
 }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && kindsOpen()) openKinds(false); });
 addEventListener('resize', fitKinds);
@@ -3448,12 +3485,24 @@ function showCat() {
   else if (r > el.scrollLeft + el.clientWidth) el.scrollLeft = r - el.clientWidth + 10;
 }
 
+// Favorieten als plekken in de lijst. 'find': de naam in de kaart (voor openingstijden), ook als je hem zelf een naam gaf
+const favItems = at => favPlaces().map(f => {
+  const [first, ...rest] = f.name.split(', ');
+  return { lat: f.lat, lon: f.lon, name: f.name, title: f.label || first, sub: f.label ? f.name : rest.join(', '), find: first, d: dist(ll(at), ll(f)), fav: f,
+    icon: f.poi ? savedIcon(f.poi) : f.z ? 'ti-building-community' : isPoi(f) ? 'ti-building-store' : 'ti-map-pin', kind: (f.poi && f.poi.kind) || '', named: isPoi(f) };
+}).sort((a, b) => a.d - b.d);
+// Alle favorieten binnen 25 km; zijn het er geen 10, dan tot 100 km
+function favNear(at) {
+  const all = favItems(at), near = all.filter(p => p.d <= 25000);
+  return near.length >= 10 ? near : all.filter(p => p.d <= 100000);
+}
 // Plekken rond één punt: eerst binnen 4 km, is daar weinig dan binnen 25 km, en desnoods 100 km
 // 'want': zoveel plekken zijn nodig (5 per reeks, 25 voor de lijst Dichtbij)
 function nearList(cat, at, want = 5) {
   const key = catKey(cat) + '|' + want + '|' + at.lat.toFixed(3) + '|' + at.lon.toFixed(3) + (cat === 'charging' ? '|' + Math.floor(Date.now() / NDW_FRESH) : '');
   return keepList(nearMemo, key, async () => {
       if (cat === 'train') return stationsNear(at, want, want >= 25);
+      if (cat === 'fav') return favNear(at);
       if (cat === 'arch') return archNear(at, want);
       if (cat === 'sport') {
         const base = await sportAround(at), near = await sportNear(at, 25, base);
@@ -3558,8 +3607,8 @@ async function rankAlong(cat, n, a0, a1, o) {
     const [x1, y1] = tileAt(q.lon - dLon, q.lat + dLat, POI_Z), [x2, y2] = tileAt(q.lon + dLon, q.lat - dLat, POI_Z);
     for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) ids.add(x + '/' + y);
   }
-  const tiles = cat === 'train' || cat === 'arch' ? [] : await Promise.all([...ids].map(k => poiTile(...k.split('/').map(Number))));
-  let found = cat === 'train' ? await stationsNear(ref, 50) : cat === 'arch' ? await archAround(ref, (Math.max(...near.map(c => dist(c, ll(ref)))) + side) / 1000) : cat === 'sport' ? sportList(sportTiles(tiles), ref, FILTER.sport.pick) : tileItems(cat, tiles, ref);
+  const tiles = cat === 'train' || cat === 'arch' || cat === 'fav' ? [] : await Promise.all([...ids].map(k => poiTile(...k.split('/').map(Number))));
+  let found = cat === 'fav' ? favItems(ref) : cat === 'train' ? await stationsNear(ref, 50) : cat === 'arch' ? await archAround(ref, (Math.max(...near.map(c => dist(c, ll(ref)))) + side) / 1000) : cat === 'sport' ? sportList(sportTiles(tiles), ref, FILTER.sport.pick) : tileItems(cat, tiles, ref);
   // Laadpalen: ook die van NDW (met vrij of bezet) in het vak rond dit stuk route
   if (cat === 'charging') {
     const lats = near.map(c => c[1]), lons = near.map(c => c[0]), dLon = dLat / Math.cos(rad(ref.lat));
@@ -3569,7 +3618,8 @@ async function rankAlong(cat, n, a0, a1, o) {
   }
   let cands = found.map(p => ({ ...p, r: toRoute(p) })).filter(p => p.r <= side);
   // Weinig langs de route: ook Photon, iets verder van de weg
-  if (cands.length < 5 && cat !== 'train') {
+  if (cat === 'fav') { /* alleen wat je zelf bewaarde */ }
+  else if (cands.length < 5 && cat !== 'train') {
     const seen = new Set(cands.map(p => p.lat.toFixed(4) + '|' + p.lon.toFixed(4)));
     const mid = (a0 + a1) / 2;
     const more = (await Promise.all(photon.map(k => photonNear(cat, alongPoint(n, mid + k * 1000), km).catch(() => [])))).flat();
@@ -3853,7 +3903,7 @@ function showRecent() {
   if (listTab === 'near') { showNear(); return; }
   if (listTab === 'routes') {
     const saved = bookmarked();
-    if (!saved.length) ul.innerHTML = '<li class="empty">Nog geen routes. Tik bij Recent op het sterretje achter een route om hem hier te bewaren. Met het download-icoontje sla je de kaart op voor onderweg zonder bereik.</li>';
+    if (!saved.length) ul.innerHTML = '<li class="empty">Nog geen routes. Tik bij Recent op het ruitje achter een route om hem hier te bewaren. Met het download-icoontje sla je de kaart op voor onderweg zonder bereik.</li>';
     ul.prepend(gpxItem());
     for (const r of saved) ul.appendChild(savedItem(r));
     return;
@@ -3862,7 +3912,7 @@ function showRecent() {
   const list = fav ? loadFavs().filter(d => !stopsOf(d)) : loadRecent();
   if (!fav && (editRow === 0 || !stops.some(s => s && s.here))) ul.appendChild(hereItem());
   if (!list.length) {
-    ul.insertAdjacentHTML('beforeend', `<li class="empty">${fav ? 'Nog geen favorieten. Tik bij Recent op het sterretje, of druk lang op de kaart en kies Plaats pin.' : 'Nog geen recente bestemmingen.'}</li>`);
+    ul.insertAdjacentHTML('beforeend', `<li class="empty">${fav ? 'Nog geen favorieten. Tik bij Recent op het ruitje, of druk lang op de kaart en kies Plaats pin.' : 'Nog geen recente bestemmingen.'}</li>`);
     return;
   }
   for (const d of list) {
@@ -5165,7 +5215,7 @@ function archMore(c, p) {
 // ---------- Plekken uit In de buurt als kaartjes (eerst Winkels) ----------
 // Net als bij wandelpaden: onderin een kaartje per plek, opzij vegen gaat de lijst af. Op de kaart alle
 // plekken met hun icoon, de gekozen groot, en een stippellijn vanaf je positie (of het midden van de kaart).
-const PLACE_CARDS = new Set(['shops', 'sport', 'out', 'food', 'shop', 'sleep', 'culture', 'money', 'arch']);
+const PLACE_CARDS = new Set(['fav', 'shops', 'sport', 'out', 'food', 'shop', 'sleep', 'culture', 'money', 'arch']);
 function openPlaces(p, list) {
   // Vanaf het Nabij-punt van de lijst (je positie, of de plek waar je in de buurt zocht), net als bij wandelpaden
   let at = list.nearAt || cardFrom();
@@ -5185,9 +5235,10 @@ function placeCard(p) {
     + '<button type="button" class="px" aria-label="Sluiten"><i class="ti ti-x" aria-hidden="true"></i></button></div>'
     + `<div class="phead"><span class="psym">${iconHtml(p.icon || 'ti-map-pin')}</span><div class="ph"><div class="t1"></div><div class="t2"></div></div></div>`
     + '<div class="paddr" hidden><i class="ti ti-map-pin" aria-hidden="true"></i><span></span></div>'
-    + '<div class="tacts three">'
+    + '<div class="tacts">'
     + '<button type="button" data-act="call" disabled><i class="ti ti-phone" aria-hidden="true"></i>Bel</button>'
     + '<button type="button" data-act="share"><i class="ti ti-share" aria-hidden="true"></i>Deel</button>'
+    + '<button type="button" data-act="fav"></button>'
     + '<button type="button" data-act="pick" class="tkies"><i class="ti ti-check" aria-hidden="true"></i>Kies</button></div>'
     + '<div class="shopinfo"></div>';
   c.querySelector('.t1').textContent = p.title;
@@ -5199,7 +5250,8 @@ function placeCard(p) {
   const call = c.querySelector('[data-act="call"]');
   call.addEventListener('click', () => { if (call.dataset.tel) location.href = 'tel:' + call.dataset.tel; });
   c.querySelector('[data-act="share"]').addEventListener('click', () => sharePlace({ lat: p.lat, lon: p.lon, name: coordText(p), title: p.title }));
-  const dest = { lat: p.lat, lon: p.lon, name: p.name, poi: { icon: p.icon || 'ti-building-store', kind: p.kind || '' } };
+  const dest = p.fav ? place(p.fav) : { lat: p.lat, lon: p.lon, name: p.name, poi: { icon: p.icon || 'ti-building-store', kind: p.kind || '' } };
+  favButton(c.querySelector('[data-act="fav"]'), p.fav || dest, '<span>Favo</span>');
   // Kies: de plek in het veld waar je mee bezig was (zoals de groene knop op de kaart). Vanaf het beginscherm
   // (Zoek) wordt het de gevonden plek, met Vanaf en Route. Geen Start: niet ongemerkt vanaf je positie.
   const home = () => textFrom === 'start';
@@ -6026,7 +6078,7 @@ function lookPin(p, fly = true) {
   el.addEventListener('click', e => {
     if (!homeIdle() || Date.now() < lp.eatUntil) return;
     e.stopPropagation();
-    if (placeMenu) closePlaceMenu(); else openPlaceMenu(p, pinAt(p), p);
+    if (placeMenu) closePlaceMenu(); else openPlaceMenu(p, favAt(p), p);
   });
   lookMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(map);
   // Iets verder uitgezoomd dan de plek zelf, voor wat stad of bergen eromheen (land en provincie blijven zo)
@@ -6742,7 +6794,7 @@ function shopInfo(p) {
     const wait = nominatimAt + 1100 - Date.now();
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     nominatimAt = Date.now();
-    const q = new URLSearchParams({ q: p.title, format: 'jsonv2', extratags: '1', addressdetails: '1', bounded: '1', limit: '5',
+    const q = new URLSearchParams({ q: p.find || p.title, format: 'jsonv2', extratags: '1', addressdetails: '1', bounded: '1', limit: '5',
       viewbox: [p.lon - 0.0015, p.lat + 0.001, p.lon + 0.0015, p.lat - 0.001].map(v => v.toFixed(5)).join(',') });
     const list = await (await fetch(`https://nominatim.openstreetmap.org/search?${q}`)).json();
     // De dichtstbijzijnde met deze naam
@@ -7091,7 +7143,7 @@ map.on('movestart', e => { if (msmap && ms.pois && e.originalEvent) ms.moved = t
 // Te ver uitgezoomd (meer dan ongeveer een provincie): niet zoeken. Zoeken op tekst en stations kan altijd: dat is een vraag of de eigen lijst.
 const HERE_MAX = 75;
 const hereHalf = box => dist([box.getWest(), box.getSouth()], [box.getEast(), box.getNorth()]) / 2000;
-const hereFar = () => !['search', 'train', 'parking'].includes(ms.pois.cat) && hereHalf(map.getBounds()) > HERE_MAX;
+const hereFar = () => !['search', 'train', 'parking', 'fav'].includes(ms.pois.cat) && hereHalf(map.getBounds()) > HERE_MAX;
 map.on('moveend', () => {
   const b = $('msagain');
   if (!msmap || !ms.pois || !ms.view || b.dataset.busy) return;
@@ -7111,6 +7163,7 @@ async function poisHere(pois, at, box) {
   const { cat } = pois, f = pois.list[0], inBox = p => box.contains(ll(p));
   const near = l => l.map(p => ({ ...p, d: dist(ll(at), ll(p)), extra: undefined })).sort((a, b) => a.d - b.d);
   if (cat === 'search') return near(await searchHere(pois, at, box));
+  if (cat === 'fav') return favItems(at).filter(inBox);
   if (cat === 'parking') return (await (f.zone ? parkZonesNear(at) : parkGaragesNear(at))).filter(p => p.zone || inBox(p));
   if (cat === 'train') return near((await stationsNear(at, 25, true, box)).filter(p => (f.metro != null ? p.metro != null : p.metro == null && (p.icon === 'mi-plane') === (f.icon === 'mi-plane'))));
   const w = box.getWest(), e = box.getEast(), s = box.getSouth(), n = box.getNorth(), half = hereHalf(box);
@@ -8115,8 +8168,8 @@ function closePlaceMenu() {
   placeMenu = null;
 }
 
-// De eigen pin die precies op deze plek staat (binnen een meter of twee)
-const pinAt = p => loadPins().find(q => dist([q.lon, q.lat], [p.lon, p.lat]) < 2) || null;
+// De favoriet die precies op deze plek staat (binnen een meter of twee)
+const favAt = p => favPlaces().find(q => dist([q.lon, q.lat], [p.lon, p.lat]) < 2) || null;
 // known: een plek waarvan we de naam al hebben (de grijze zoekpin); anders zoeken we het adres op
 function openPlaceMenu(at, pin = null, known = null) {
   closePlaceMenu();
@@ -8128,13 +8181,13 @@ function openPlaceMenu(at, pin = null, known = null) {
     + '<button type="button" data-act="start"><i class="ti ti-flag" aria-hidden="true"></i>Vertrekpunt</button>'
     + '<button type="button" data-act="near"><i class="ti ti-map-search" aria-hidden="true"></i>Zoek nabij</button>'
     + '<button type="button" data-act="share"><i class="ti ti-share" aria-hidden="true"></i>Deel</button>'
-    + (pin ? '<button type="button" data-act="del" class="del"><i class="ti ti-trash" aria-hidden="true"></i>Pin verwijderen</button>'
+    + (pin ? '<button type="button" data-act="del" class="del"><i class="ti ti-trash" aria-hidden="true"></i>Uit favorieten halen</button>'
       : '<button type="button" data-act="pin"><i class="ti ti-map-pin-plus" aria-hidden="true"></i>Plaats pin</button>')
     + '<form class="pinform" hidden><input type="text" enterkeyhint="done" placeholder="Naam van de pin" autocomplete="off" autocorrect="off" autocapitalize="sentences">'
     + '<button type="submit" aria-label="Pin plaatsen"><i class="ti ti-check" aria-hidden="true"></i></button></form>'
     + '</div><div class="ptail"></div>';
   shield(el);
-  const p = pin ? { lat: pin.lat, lon: pin.lon, name: pin.label || pin.name } : known ? { lat: known.lat, lon: known.lon, name: known.name, naming: known.naming } : placeAt(at.lat, at.lon);
+  const p = pin ? { lat: pin.lat, lon: pin.lon, name: pin.label || pin.name, ...(pin.poi && { poi: pin.poi }) } : known ? { lat: known.lat, lon: known.lon, name: known.name, naming: known.naming } : placeAt(at.lat, at.lon);
   const title = el.querySelector('.ptitle');
   title.textContent = pin ? pin.label || withoutPostcode(pin.name) : known && !known.naming ? withoutPostcode(known.name) : 'Adres zoeken…';
   if (p.naming) p.naming.then(() => { if (known) p.name = known.name; title.textContent = withoutPostcode(p.name); });
@@ -8175,7 +8228,7 @@ function placeAction(act, p, pin, el) {
   // Een wandelpad (het detail of de bekeken route) vergeten: dit is iets nieuws
   if (trailView) leaveTrail();
   if (state.concept && state.concept.trail) { stopRoute(true); stops = []; savedPick = null; }
-  if (act === 'del') { removePin(pin.id); return; }
+  if (act === 'del') { removeFav(pin); return; }
   if (act === 'go') { placeGo(p); return; }
   if (act === 'near') { placeNear(p); return; }
   if (p.naming) p.naming.then(() => { delete p.naming; if (!$('overview').hidden && stops.includes(p)) renderStops(); });
@@ -8706,10 +8759,9 @@ function snapAt(pt, S = 6) {
   let best = null;
   const take = (lon, lat, name, d) => { if (name && (!best || d < best.d)) best = { d, p: { lat, lon, name } }; };
   const near = (lon, lat, dy = 0) => { const q = map.project([lon, lat]); return Math.hypot(q.x - pt.x, q.y - dy - pt.y); };
-  // Een pin staat boven zijn punt: de kop telt
-  for (const pin of loadPins()) {
-    const d = near(pin.lon, pin.lat, 26);
-    if (d <= 20) take(pin.lon, pin.lat, pin.label || withoutPostcode(pin.name), d);
+  for (const pin of favPlaces()) {
+    const d = near(pin.lon, pin.lat);
+    if (d <= 16) take(pin.lon, pin.lat, pin.label || withoutPostcode(pin.name), d);
   }
   // Icoontjes en namen op de kaart: geraakt als de tik binnen hun vakje valt (met een paar pixels speling)
   const ids = (map.getStyle().layers || []).filter(l => l.type === 'symbol' && ['poi', 'place'].includes(l['source-layer'])).map(l => l.id);
@@ -8744,38 +8796,24 @@ function publicAt(pt) {
   return { lat: at.lat, lon: at.lng, name: f.properties['name:nl'] || f.properties.name };
 }
 
-// ---------- Eigen pins: blijven staan tot je ze verwijdert ----------
-function loadPins() {
-  try { return JSON.parse(localStorage.getItem('pins')) || []; } catch (e) { return []; }
-}
-function savePins(list) {
-  try { localStorage.setItem('pins', JSON.stringify(list)); } catch (e) { /* geen opslag */ }
-}
-const pinMarkers = new Map();
-function drawPin(pin) {
+// ---------- Favorieten op de kaart: een klein ruitje, de naam pas na een tik (Rik, 1 jan) ----------
+const favMarks = new Map();
+function favMark(f) {
   const el = document.createElement('div');
-  el.className = 'upin';
+  el.className = 'favmark';
   el.setAttribute('role', 'button');
-  el.setAttribute('aria-label', 'Pin ' + (pin.label || withoutPostcode(pin.name)));
-  el.innerHTML = '<svg viewBox="0 0 36 48" aria-hidden="true"><path d="M18 46.5C18 46.5 34 28.5 34 17A16 16 0 0 0 2 17C2 28.5 18 46.5 18 46.5Z"/><circle cx="18" cy="17" r="6"/></svg>';
-  if (pin.label) {
-    const l = document.createElement('span');
-    l.className = 'upin-lbl';
-    l.textContent = pin.label;
-    el.appendChild(l);
-  }
   shield(el);
-  // Een tik opent het kaartje met de keuzes, met delen en verwijderen (Rik, 22 dec). Lang drukken doet hetzelfde.
+  // Een tik opent het kaartje met de naam en de keuzes, met delen en weghalen. Lang drukken doet hetzelfde.
   let held = 0, eat = false;
-  el.addEventListener('pointerdown', () => { eat = false; held = setTimeout(() => { eat = true; if (!msmap && $('search').hidden) openPlaceMenu(pin, pin); }, 550); });
+  el.addEventListener('pointerdown', () => { eat = false; held = setTimeout(() => { eat = true; if (!msmap && $('search').hidden) openPlaceMenu(f, f); }, 550); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, () => clearTimeout(held)));
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('click', () => {
     if (eat) return;
-    const at = { lat: pin.lat, lon: pin.lon, name: pin.label || withoutPostcode(pin.name) };
-    // Een plek aan het kiezen op de kaart: de pin wordt die plek
+    const at = { lat: f.lat, lon: f.lon, name: f.label || withoutPostcode(f.name) };
+    // Een plek aan het kiezen op de kaart: de favoriet wordt die plek
     if (msTapPick()) { msGoTo(at); return; }
-    // Planner met een lege regel (Waar naartoe?): naar de kaart om die regel te kiezen, op deze pin
+    // Planner met een lege regel (Waar naartoe?): naar de kaart om die regel te kiezen, op deze plek
     const row = stops.findIndex(s => !s);
     if (!msmap && planning() && !$('overview').hidden && !$('overview').classList.contains('peek') && row >= 0 && !placeMenu) {
       ms.keep = true;
@@ -8784,44 +8822,36 @@ function drawPin(pin) {
       return;
     }
     if (msmap || !$('search').hidden) return;
-    if (placeMenu) closePlaceMenu(); else openPlaceMenu(pin, pin);
+    if (placeMenu) closePlaceMenu(); else openPlaceMenu(f, f);
   });
-  pinMarkers.set(pin.id, new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([pin.lon, pin.lat]).addTo(map));
+  const m = new maplibregl.Marker({ element: el }).setLngLat([f.lon, f.lat]).addTo(map);
+  el.setAttribute('aria-label', f.label || withoutPostcode(f.name));  // de kaart zet er zelf 'Map marker' in
+  map.getCanvas().after(el);  // onder de pinnen, de route en je positie
+  return m;
 }
-// Elke pin staat ook bij Favorieten (met zijn naam als label)
-const pinFav = pin => ({ lat: pin.lat, lon: pin.lon, name: pin.name, label: pin.label || undefined, pin: pin.id });
+drawFavs = () => {
+  const now = new Map(favPlaces().map(f => [favKey(f) + '|' + (f.label || ''), f]));
+  for (const [k, m] of favMarks) if (!now.has(k)) { m.remove(); favMarks.delete(k); }
+  for (const [k, f] of now) if (!favMarks.has(k)) favMarks.set(k, favMark(f));
+};
+// Plaats pin: een favoriet met een eigen naam
 async function addPin(p, label) {
-  const pin = { id: Date.now(), lat: p.lat, lon: p.lon, name: p.name, label };
-  savePins([...loadPins(), pin]);
-  drawPin(pin);
-  if (p.naming) {
-    await p.naming;
-    pin.name = p.name;
-    savePins(loadPins().map(q => (q.id === pin.id ? { ...q, name: p.name } : q)));
+  const f = { lat: p.lat, lon: p.lon, name: p.name, label: label || undefined, pin: Date.now() };
+  saveFavs([...loadFavs(), f]);
+  if (!p.naming) return;
+  await p.naming;
+  saveFavs(loadFavs().map(x => (x.pin === f.pin ? { ...x, name: p.name } : x)));
+}
+// Pins van vroeger (tot v584 een eigen lijst): eenmalig bij Favorieten. De oude lijst blijft staan, met 'fav' erbij.
+try {
+  const old = JSON.parse(localStorage.getItem('pins')) || [], fresh = old.filter(q => !q.fav);
+  if (fresh.length) {
+    const favs = loadFavs(), add = fresh.filter(q => !favs.some(f => f.pin === q.id));
+    localStorage.setItem('favorites', JSON.stringify([...favs, ...add.map(q => ({ lat: q.lat, lon: q.lon, name: q.name, label: q.label || undefined, pin: q.id }))]));
+    localStorage.setItem('pins', JSON.stringify(old.map(q => ({ ...q, fav: 1 }))));
   }
-  if (loadPins().some(q => q.id === pin.id)) saveFavs([...loadFavs().filter(f => f.pin !== pin.id && f.name !== pin.name), pinFav(pin)]);
-}
-function removePin(id) {
-  savePins(loadPins().filter(q => q.id !== id));
-  saveFavs(loadFavs().filter(f => f.pin !== id));
-  const m = pinMarkers.get(id);
-  if (m) m.remove();
-  pinMarkers.delete(id);
-}
-function renamePin(id, label) {
-  const pin = loadPins().find(q => q.id === id);
-  if (!pin) return;
-  pin.label = label;
-  savePins(loadPins().map(q => (q.id === id ? pin : q)));
-  const m = pinMarkers.get(id);
-  if (m) m.remove();
-  drawPin(pin);
-}
-loadPins().forEach(pin => {
-  drawPin(pin);
-  // Pins van vóór deze versie alsnog bij Favorieten
-  if (!loadFavs().some(f => f.pin === pin.id)) saveFavs([...loadFavs().filter(f => f.name !== pin.name), pinFav(pin)]);
-});
+} catch (e) { /* geen opslag */ }
+drawFavs();
 homeControls(true);
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => setListTab(b.dataset.tab)));
 $('qclear').addEventListener('click', () => {
