@@ -536,10 +536,10 @@ body.menuopen .mapctl { z-index: 12; opacity: 1; pointer-events: auto; }
 .ptail { width: 14px; height: 14px; background: #fff; transform: rotate(45deg); margin-top: -8px; box-shadow: 3px 3px 6px rgba(0,0,0,.08); }
 .pmenu.below .ptail { margin: 0 0 -8px; box-shadow: -3px -3px 6px rgba(0,0,0,.06); }
 
-/* Favorieten op de kaart: een klein blauw ruitje (het raakvlak is groter), na een tik met de naam ernaast */
+/* Favorieten op de kaart: een klein paars ruitje (blauw lijkt te veel op je eigen positie) (het raakvlak is groter), na een tik met de naam ernaast */
 .favmark { width: 30px; height: 30px; cursor: pointer; }
 .favmark::before { content: ""; position: absolute; left: 9px; top: 9px; width: 12px; height: 12px; box-sizing: border-box; transform: rotate(45deg);
-  border-radius: 2px; background: #1F6FE0; border: 1.5px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.45); }
+  border-radius: 2px; background: #8E4EC6; border: 1.5px solid #fff; box-shadow: 0 0 3px rgba(0,0,0,.45); }
 .favmark.named { z-index: 5; }
 .favlbl { position: absolute; left: 27px; top: 50%; transform: translateY(-50%); box-sizing: border-box; width: max-content; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: #fff; color: #1c1c1e; font-size: 13px; font-weight: 600; padding: 5px 8px; border-radius: 7px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
@@ -987,7 +987,6 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .psheet, .ptoast, .zcard, .zonepick .ztop { background: #1c1c1e; color: #f2f2f7; }
   .px, .pchip.grey { background: #2c2c2e; color: #a1a1a6; }
   .px.mfav.on { background: #1d3557; color: #5EA0FF; }
-  .favmark::before { background: #5EA0FF; }
   .favlbl { background: #2c2c2e; color: #f2f2f7; }
   .pchip { background: #1E2F4D; color: #5EA0FF; }
   .pchip.free, .pchip.mine { background: #173322; color: #4CC46F; }
