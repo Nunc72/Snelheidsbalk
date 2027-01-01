@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '588';
+const VERSION = '589';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8106,19 +8106,6 @@ function placeNear(p) {
   field().blur();
   showRecent();
 }
-// Start: meteen navigeren, vanaf je eigen positie. Lukt de route niet, dan blijft het overzicht staan.
-async function placeGo(p) {
-  const cam = camNow();
-  clearLook();
-  openSheet();
-  plan.from = p;
-  plan.cam = cam;
-  stops = [HERE, p];
-  showPane('overview');
-  renderStops();
-  await computePreview();
-  if (previewNav && planning()) confirmPreview();
-}
 // De neutrale plek (na Zoek of Pin): Vanaf zoekt een bestemming, Route zoekt een vertrekpunt; daarna het overzicht.
 // Terug zonder te kiezen: weer deze plek.
 let foundBack = null;
@@ -8176,7 +8163,6 @@ function openPlaceMenu(at, pin = null, known = null) {
   const el = document.createElement('div');
   el.className = 'pmenu';
   el.innerHTML = '<div class="pcard"><div class="ptitle"></div>'
-    + '<button type="button" data-act="go"><i class="ti ti-arrow-ramp-right" aria-hidden="true"></i>Start navigatie</button>'
     + '<button type="button" data-act="route"><i class="ti ti-route" aria-hidden="true"></i>Route hier naartoe</button>'
     + '<button type="button" data-act="start"><i class="ti ti-flag" aria-hidden="true"></i>Vertrekpunt</button>'
     + '<button type="button" data-act="near"><i class="ti ti-map-search" aria-hidden="true"></i>Zoek nabij</button>'
@@ -8233,7 +8219,6 @@ function placeAction(act, p, pin, el) {
   if (trailView) leaveTrail();
   if (state.concept && state.concept.trail) { stopRoute(true); stops = []; savedPick = null; }
   if (act === 'del') { removeFav(pin); return; }
-  if (act === 'go') { placeGo(p); return; }
   if (act === 'near') { placeNear(p); return; }
   if (p.naming) p.naming.then(() => { delete p.naming; if (!$('overview').hidden && stops.includes(p)) renderStops(); });
   // In de planner: de plek vervangt de bestemming of het vertrekpunt
