@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '586';
+const VERSION = '587';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8187,6 +8187,7 @@ function openPlaceMenu(at, pin = null, known = null) {
     + '<button type="submit" aria-label="Pin plaatsen"><i class="ti ti-check" aria-hidden="true"></i></button></form>'
     + '</div><div class="ptail"></div>';
   shield(el);
+  if (known && known.term) el.querySelector('input').value = known.name;
   const p = pin ? { lat: pin.lat, lon: pin.lon, name: pin.label || pin.name, ...(pin.poi && { poi: pin.poi }) } : known ? { lat: known.lat, lon: known.lon, name: known.name, naming: known.naming } : placeAt(at.lat, at.lon);
   const title = el.querySelector('.ptitle');
   title.textContent = pin ? pin.label || withoutPostcode(pin.name) : known && !known.naming ? withoutPostcode(known.name) : 'Adres zoeken…';
@@ -8204,6 +8205,8 @@ function openPlaceMenu(at, pin = null, known = null) {
   const dy = r.top < 8 || r.height > top - 16 ? r.top - 8 : Math.max(0, r.bottom - (top - 8));
   if (Math.abs(dy) > 1) { stopFollowing(); map.panBy([0, dy], { duration: 250 }); }
   el.addEventListener('click', e => {
+    // Het menu kan onder de vinger opengaan: loslaten na lang drukken is geen keuze
+    if (Date.now() < lp.eatUntil) return;
     const b = e.target.closest('button[data-act]');
     if (b) placeAction(b.dataset.act, p, pin, el);
   });
@@ -8221,6 +8224,7 @@ function placeAction(act, p, pin, el) {
     const form = el.querySelector('form');
     form.hidden = false;
     form.querySelector('input').focus();
+    form.querySelector('input').select();
     return;
   }
   closePlaceMenu();
@@ -8672,6 +8676,12 @@ function openPlaceLink() {
 }
 addEventListener('hashchange', openPlaceLink);
 
+// Lang drukken op een naam of icoon op de kaart: dat is de plek (Rik, 1 jan). Ernaast: het adres van dat punt.
+function holdAt(pt, at) {
+  const p = termAt(pt, at) || snapAt(pt, 14) || publicAt(pt);
+  if (p) openPlaceMenu(p, favAt(p), { ...p, term: true });
+  else openPlaceMenu({ lat: at.lat, lon: at.lng });
+}
 // Lang drukken: 0,55 s stil op één plek. Met de muis werkt rechtsklikken ook.
 const lp = { timer: 0, x: 0, y: 0, opened: false, eatUntil: 0 };
 const canvasBox = map.getCanvasContainer();
@@ -8687,7 +8697,7 @@ canvasBox.addEventListener('pointerdown', e => {
     const r = canvasBox.getBoundingClientRect();
     const at = map.unproject([lp.x - r.left, lp.y - r.top]);
     lp.opened = true;
-    openPlaceMenu({ lat: at.lat, lon: at.lng });
+    holdAt(map.project(at), at);
   }, 550);
 });
 canvasBox.addEventListener('pointermove', e => { if (lp.timer && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpCancel(); });
@@ -8703,7 +8713,7 @@ map.on('contextmenu', e => {
   if (msmap || !$('search').hidden) return;
   lpCancel();
   lp.opened = true;
-  openPlaceMenu({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+  holdAt(e.point, e.lngLat);
 });
 // Een tik op de kaart vanaf het beginscherm kiest geen plek: dat gaat via het zoekveld (of het pinnetje erin)
 // of door lang te drukken. Even wachten: een dubbele tik is inzoomen.
@@ -8788,6 +8798,20 @@ function snapAt(pt, S = 6) {
   return best && best.p;
 }
 
+// De naam die op de kaart onder het punt staat, zoals hij er staat: plaats, wijk, straat, water, station, gebouw.
+// Een straat of water heeft geen middelpunt: dan telt de aangewezen plek zelf.
+function termAt(pt, at) {
+  const layers = map.getStyle().layers.filter(l => l.type === 'symbol' && JSON.stringify((l.layout || {})['text-field'] || '').includes('"name')).map(l => l.id);
+  const box = [[pt.x - 4, pt.y - 4], [pt.x + 4, pt.y + 4]];
+  for (const f of map.queryRenderedFeatures(box, { layers: [...layers, 'stations-3', 'metrostops'].filter(id => map.getLayer(id)) })) {
+    const name = f.properties['name:latin'] || f.properties.name;
+    if (!name) continue;
+    const [lon, lat] = f.geometry.type === 'Point' ? f.geometry.coordinates : [at.lng, at.lat];
+    return { lat, lon, name };
+  }
+  return null;
+}
+
 // Een openbaar gebouw (donkerder op de kaart) onder de tik, ook naast de naam
 function publicAt(pt) {
   const f = map.getLayer('public-building') && map.queryRenderedFeatures([pt.x, pt.y], { layers: ['public-building'] }).find(f => f.properties.name);
@@ -8820,7 +8844,7 @@ function favMark(f) {
   // Lang drukken: meteen het menu
   let held = 0, eat = false;
   el.addEventListener('pointerdown', () => { eat = false; held = setTimeout(() => { eat = true; if (!msmap && $('search').hidden) openPlaceMenu(f, f); }, 550); });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, () => clearTimeout(held)));
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, () => { clearTimeout(held); if (eat) lp.eatUntil = Date.now() + 500; }));
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('click', () => {
     if (eat) return;
@@ -8853,7 +8877,7 @@ drawFavs = () => {
 };
 // Plaats pin: een favoriet met een eigen naam
 async function addPin(p, label) {
-  const f = { lat: p.lat, lon: p.lon, name: p.name, label: label || undefined, pin: Date.now() };
+  const f = { lat: p.lat, lon: p.lon, name: p.name, label: label && label !== p.name ? label : undefined, pin: Date.now() };
   saveFavs([...loadFavs(), f]);
   if (!p.naming) return;
   await p.naming;
