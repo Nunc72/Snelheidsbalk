@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '599';
+const VERSION = '600';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -12796,16 +12796,20 @@ function maneuverInfo(m) {
 // Onder de instructie staat altijd iets (Rik, 25 dec): de richting van het bord, anders de naam van de straat of weg. De
 // wegnummers komen als bordje naast de afstand, ook als je op dezelfde weg blijft
 const TOWARD = / (?:richting|toward|Richtung|vers|en dirección a|verso|em direção a) (.+?)\.?$/;
+// Een tankstation is geen richting (Rik, 2 jan: "richting TotalEnergies, geen idee wat dat is"): op de borden in de kaart staat soms het
+// merk, los of met de weg erachter ("Shell A12 De Andel"). Alleen dan: plaatsen als Shell Beach of Corbeil-Essonnes blijven staan
+const PUMP = /^(?:total(?: ?energies)?|esso|shell|bp|texaco|q8|aral|agip|eni|repsol|cepsa|tamoil|lukoil|omv|tinq|tango|gulf|avia|circle k|jet|argos)(?: (?:express|easy|access|station|tankstation|[a-z]{1,2} ?\d.*))?$/i;
+const notPump = x => !PUMP.test(x.trim());
 function towardOf(m) {
   let l = ((m.sign && m.sign.exit_toward_elements) || []).map(e => e.text);
   // Soms staat de richting alleen in de zin ("… te blijven richting Rotterdam-Centrum.")
   const s = !l.length && m.sign && (m.instruction || '').match(TOWARD);
   if (s) l = s[1].split('/').map(x => x.trim()).filter(x => x && !refOf(x));
-  return l.slice(0, 2).join(', ');
+  return l.filter(notPump).slice(0, 2).join(', ');
 }
 function streetOf(m) {
   for (const l of [m.street_names, m.begin_street_names, ((m.sign && m.sign.exit_branch_elements) || []).map(e => e.text)]) {
-    const t = [...new Set(l || [])].filter(n => !refOf(n) && !/^Rijksweg\b/i.test(n)).slice(0, 2).join(' / ');
+    const t = [...new Set(l || [])].filter(n => !refOf(n) && !/^Rijksweg\b/i.test(n) && notPump(n)).slice(0, 2).join(' / ');
     if (t) return t;
   }
   return '';
@@ -12817,7 +12821,7 @@ const STAY_FROM = 5000, STAY_TYPES = new Set([7, 8, 17, 22, 23, 24, 25, 37, 38])
 const towardAll = m => {
   const l = ((m.sign && m.sign.exit_toward_elements) || []).map(e => e.text);
   const s = !l.length && m.sign && (m.instruction || '').match(TOWARD);
-  return s ? s[1].split('/').map(x => x.trim()).filter(x => x && !refOf(x)) : l;
+  return (s ? s[1].split('/').map(x => x.trim()).filter(x => x && !refOf(x)) : l).filter(notPump);
 };
 const stayPlaces = new Map();
 const stayKey = name => name.replace(/[-\s](centre|centrum|zentrum|centro|center)$/i, '');
