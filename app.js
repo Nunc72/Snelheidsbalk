@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '597';
+const VERSION = '598';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -10199,16 +10199,19 @@ function routeSpeed(r, at) {
   const m = r.maneuvers.find(q => r.cum[q.end_shape_index] >= at) || r.maneuvers[r.maneuvers.length - 1];
   return m && m.time ? Math.max(3, (m.length * 1000) / m.time) : 14;
 }
-// De weg op die plek: een wegnummer als dat er is (A4), anders de straatnaam
-function routeRoad(r, at) {
+// De weg op die plek: het wegnummer (A4), of de straatnaam
+function routeNames(r, at) {
   const m = r.maneuvers.find(q => r.cum[q.end_shape_index] >= at);
-  const names = (m && (m.street_names || m.begin_street_names)) || [];
-  return names.find(x => /^[ANE]\d+$/.test(x)) || '';
+  return (m && (m.street_names || m.begin_street_names)) || [];
 }
+const routeRoad = (r, at) => routeNames(r, at).find(x => /^[ANE]\d+$/.test(x)) || '';
+const routeStreet = (r, at) => { const l = routeNames(r, at); return l.find(x => !/^[A-Z]{1,2} ?\d+$/.test(x)) || l[0] || ''; };
 // Files op de route uit de trage stukken: per 100 m van de route de traagste snelheid in jouw rijrichting,
-// aaneengesloten stukken (gaten tot 300 m) worden één file. Vertraging: de normale tijd van dat stuk
-// keer hoeveel trager het nu gaat (op de helft van de snelheid kost het twee keer zo lang).
-const FLOW_BIN = 100;
+// aaneengesloten stukken (op grote wegen met gaten tot 300 m) worden één file. Vertraging: de normale tijd van dat
+// stuk keer hoeveel trager het nu gaat (op de helft van de snelheid kost het twee keer zo lang).
+// In de stad (Rik, 2 jan: ook daar, en ook korte stukken) rijdt het verkeer door stoplichten altijd al op zo'n 60% van de
+// vrije snelheid, en dat zit in de reistijd van de route: alleen wat trager is dan dat telt als vertraging.
+const FLOW_BIN = 100, CITY_FLOW = 0.6, JAM_MIN = 15;
 function flowJams(r, lines, from = 0) {
   const bins = new Map();
   for (const l of lines) {
@@ -10224,26 +10227,25 @@ function flowJams(r, lines, from = 0) {
   const jams = [];
   let cur = null;
   for (const k of keys) {
-    const b = bins.get(k), a = k * FLOW_BIN;
-    const t = FLOW_BIN / routeSpeed(r, a);
-    const delay = b.closed ? 0 : t * (1 / Math.max(0.1, b.lvl) - 1);
-    if (cur && a - cur.b <= 300) {
+    const b = bins.get(k), a = k * FLOW_BIN, v = routeSpeed(r, a + FLOW_BIN / 2);
+    // Stad: waar je normaal nog geen 50 rijdt, ook als de straat een nummer heeft (A4200 in Londen)
+    const city = v < 13.9;
+    if (city && !b.closed && b.lvl >= 0.5) continue;
+    const delay = b.closed ? 0 : FLOW_BIN / v * ((city ? CITY_FLOW : 1) / Math.max(0.1, b.lvl) - 1);
+    if (cur && cur.city === city && a - cur.b <= (city ? FLOW_BIN : 300)) {
       cur.b = a + FLOW_BIN; cur.delay += delay; cur.min = Math.min(cur.min, b.lvl); cur.closed = cur.closed || b.closed;
     } else {
-      cur = { a, b: a + FLOW_BIN, delay, min: b.lvl, closed: b.closed };
+      cur = { a, b: a + FLOW_BIN, delay, min: b.lvl, closed: b.closed, city };
       jams.push(cur);
     }
   }
-  // Alleen echte files: echt langzaam (onder de helft van de normale snelheid), een minuut of meer,
-  // op een genummerde weg of een doorgaande weg (50+). Stoplichten in de stad zijn geen file:
-  // die zitten al in de reistijd van de route.
-  return jams.map(j => ({ ...j, road: routeRoad(r, (j.a + j.b) / 2), v: routeSpeed(r, (j.a + j.b) / 2) }))
-    .filter(j => j.closed || (j.min < 0.5 && j.delay >= 60 && j.b - j.a >= 300 && (j.road || j.v >= 13.9))).map(j => {
-    const road = j.road;
-    return { id: 'flow:' + (road || '') + ':' + Math.round(j.a / 2000), a: j.a, b: j.b, delay: Math.round(j.delay),
+  // Echt langzaam (onder de helft van de vrije snelheid) en minstens JAM_MIN seconden vertraging
+  return jams.filter(j => j.closed || (j.min < 0.5 && j.delay >= JAM_MIN)).map(j => {
+    const mid = (j.a + j.b) / 2, road = routeRoad(r, mid);
+    return { id: 'flow:' + (j.city ? 'stad' : road || '') + ':' + Math.round(j.a / (j.city ? 500 : 2000)), city: j.city, a: j.a, b: j.b, delay: Math.round(j.delay),
       mag: j.closed ? 4 : j.min < 0.15 ? 3 : j.min < 0.35 ? 2 : 1, cat: j.closed ? 8 : 6,
       desc: j.closed ? 'Weg afgesloten' : j.min < 0.15 ? 'Stilstaand verkeer' : 'Langzaam verkeer',
-      from: '', to: '', len: j.b - j.a, roads: road ? [road] : [], flow: true };
+      from: road ? '' : routeStreet(r, mid), to: '', len: j.b - j.a, roads: road ? [road] : [], flow: true };
   });
 }
 
@@ -10328,9 +10330,11 @@ async function previewJams() {
 function jamFeatures(n, from = 0) {
   const out = [];
   for (const j of jamsOf(n) || []) {
-    if (j.b <= from || (j.delay < 60 && j.cat !== 8)) continue;
-    const pts = [];
-    for (let i = 0; i < n.shape.length; i++) if (n.cum[i] >= Math.max(j.a, from) && n.cum[i] <= j.b) pts.push(n.shape[i]);
+    if (j.b <= from) continue;
+    // Een recht stuk straat heeft vaak geen punten tussen begin en eind: die zelf toevoegen
+    const a = Math.max(j.a, from), b = Math.min(j.b, n.cum.at(-1)), at = m => { const p = alongPoint(n, m); return [p.lon, p.lat]; }, pts = [at(a)];
+    for (let i = 0; i < n.shape.length; i++) if (n.cum[i] > a && n.cum[i] < b) pts.push(n.shape[i]);
+    pts.push(at(b));
     if (pts.length < 2) continue;
     out.push({ ...lineFeature(pts), properties: { c: magColor(j.mag) } });
   }
@@ -10371,7 +10375,7 @@ function previewJamLine() {
   const jams = plan.jams && jamsOf(n);
   const s = jams ? jamSec(jams, 0, Infinity) : 0;
   let cls = '', icon = '<i class="ti ti-traffic-lights" aria-hidden="true"></i>', text = 'Verkeersinformatie';
-  if (s >= 60) {
+  if (s > 0) {
     const worst = jams.reduce((a, j) => (j.delay > a.delay ? j : a));
     cls = 'jam';
     icon = '<span class="fsq sm"><i class="ti ti-car" aria-hidden="true"></i></span>';
@@ -10403,7 +10407,7 @@ function openJamSheet(j) {
     return pre + fmtClock(d);
   };
   // Geschat uit de verkeerslaag: de omschrijving staat al bovenaan
-  const rows = [['Wat', j.flow ? '' : j.desc], ['Sinds', clock(j.start)], ['Verwacht weg', j.end && new Date(j.end) > new Date() ? 'ca. ' + clock(j.end) : '']]
+  const rows = [['Wat', j.flow && !j.from ? '' : j.desc], ['Sinds', clock(j.start)], ['Verwacht weg', j.end && new Date(j.end) > new Date() ? 'ca. ' + clock(j.end) : '']]
     .filter(r => r[1]);
   body.innerHTML = `<div class="jbig"><div class="v"></div><div class="s"></div></div><ul class="vlist jrows"></ul><div class="psrc"></div>`;
   // Met vertraging: groot de minuten; zonder (afsluiting, werk): groot hoe lang het stuk is
@@ -10420,7 +10424,7 @@ function openJamSheet(j) {
   body.querySelector('.psrc').textContent = (j.flow ? 'Geschat uit de verkeerslaag van TomTom · ' : 'Bron: TomTom · ') + fmtClock(new Date());
 }
 function openJamList() {
-  const jams = (jamsOf(previewNav) || []).filter(j => j.delay >= 60);
+  const jams = (jamsOf(previewNav) || []).filter(j => j.delay > 0);
   if (jams.length === 1) { openJamSheet(jams[0]); return; }
   const body = parkSheetShell('Files op je route', `${jams.length} files`, '<span class="fsq big"><i class="ti ti-car" aria-hidden="true"></i></span>');
   const ul = document.createElement('ul');
@@ -10540,7 +10544,7 @@ function trafficTick(n) {
   const inside = jams.find(j => j.a <= here && here < j.b && j.delay >= 60);
   $('injam').hidden = !inside;
   // Uit de file gereden
-  if (tr.inside && !inside && tr.inside.b <= here + 50 && voice.on) voicePlay(['file-einde'], true);
+  if (tr.inside && !tr.inside.city && !inside && tr.inside.b <= here + 50 && voice.on) voicePlay(['file-einde'], true);
   tr.inside = inside || null;
   // In de file: de waarschuwing heeft zijn werk gedaan
   if (inside && !$('jtoast').hidden && $('jtoast').classList.contains('warn')) hideJamToast();
@@ -10551,7 +10555,7 @@ function trafficTick(n) {
   const ahead = jams.filter(j => j.a > here);
   // Vlak voor de staart, en je rijdt nog hard: waarschuwen (met geluid)
   const kmh = state.fix && state.fix.speed != null ? state.fix.speed * 3.6 : 0;
-  const near = ahead.find(j => j.a - here <= TAIL_M && (j.delay >= 60 || j.mag >= 2));
+  const near = ahead.find(j => j.a - here <= TAIL_M && (j.delay >= 60 || j.cat === 8));
   if (near && !tr.tail.has(near.id) && kmh > TAIL_KMH) {
     tr.tail.add(near.id);
     tr.told.set(near.id, near.delay);
@@ -10572,7 +10576,7 @@ function trafficTick(n) {
       tr.told.set(j.id, j.delay);
       jamToast({ title: `File over ${fmtDist(Math.round((j.a - here) / 100) * 100)}`,
         sub: [fmtDist(j.len), '+' + minText(j.delay), j.desc].filter(Boolean).join(' · ') });
-      if (voice.on) voicePlay([j.mag >= 4 ? 'afsluiting' : 'file-verderop'], true);
+      if (voice.on && !j.city) voicePlay([j.mag >= 4 ? 'afsluiting' : 'file-verderop'], true);
       break;
     }
     if (Math.abs(j.delay - was) >= JAM_CHANGE) {
