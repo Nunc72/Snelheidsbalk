@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '594';
+const VERSION = '595';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2428,10 +2428,25 @@ function setTravelMode(mode) {
 
 // Laatst gekozen bestemmingen, per toestel bewaard
 function loadRecent() {
-  try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch (e) { return []; }
+  let list;
+  try { list = JSON.parse(localStorage.getItem('recent') || '[]'); } catch (e) { return []; }
+  // Dezelfde plek kan er twee keer in staan, met het adres net anders geschreven: alleen de laatste blijft, met het beste icoon van de twee
+  const out = [];
+  for (const d of list) {
+    const q = !stopsOf(d) && out.find(o => samePoint(o, d));
+    if (!q) out.push({ ...d });
+    else if (d.poi && (!q.poi || plainPoi(q.poi))) q.poi = d.poi;
+  }
+  return out;
 }
+const samePoint = (a, b) => !stopsOf(a) && a.lat != null && b.lat != null && fold(a.name.split(', ')[0]) === fold(b.name.split(', ')[0]) && dist(ll(a), ll(b)) < 150;
+// Een soort die niets zegt: het winkeltje voor alles wat we niet kennen
+const plainPoi = poi => !poi.kind && poi.icon === 'ti-building-store';
 function saveRecent(dest) {
-  const list = [dest, ...loadRecent().filter(d => d.name !== dest.name)].slice(0, 30);
+  // Weet deze keer niemand wat voor plek het is, maar de vorige keer wel: dat icoon houden
+  const old = !stopsOf(dest) && loadRecent().find(d => samePoint(d, dest));
+  if (old && old.poi && (!dest.poi || plainPoi(dest.poi))) dest = { ...dest, poi: old.poi };
+  const list = [dest, ...loadRecent().filter(d => !(old && samePoint(d, dest)) && d.name !== dest.name)].slice(0, 30);
   try { localStorage.setItem('recent', JSON.stringify(list)); } catch (e) { /* geen opslag */ }
 }
 
@@ -2764,7 +2779,7 @@ function recentItem(d, { star = false, handle = false } = {}) {
   li.className = 'recent';
   const fav = !list && isFav(d);
   li.innerHTML = '<div class="row">' + (handle ? '<span class="grip" aria-label="Verslepen"><i class="ti ti-grip-vertical" aria-hidden="true"></i></span>'
-    : route ? '<i class="ti ti-route" aria-hidden="true"></i>' : iconHtml(d.poi ? savedIcon(d.poi) : d.z ? 'ti-building-community' : isPoi(d) ? 'ti-building-store' : 'ti-map-pin'))
+    : route ? '<i class="ti ti-route" aria-hidden="true"></i>' : iconHtml(placeIcon(d)))
     + '<div class="rtext"><div class="r1" data-nt></div><div class="r2"></div></div></div>';
   li.querySelector('.r1').textContent = first;
   li.querySelector('.r2').textContent = rest.join(', ');
@@ -2909,7 +2924,7 @@ function looseCard() {
 function openPoi(d) {
   const parts = d.name.split(', ');
   const item = { lat: d.lat, lon: d.lon, title: parts[0], sub: parts.at(-1) === parts[0] ? '' : parts.filter(x => !/\d/.test(x)).slice(1).at(-1) || '',
-    name: d.name, d: dist(ll(cardFrom()), [d.lon, d.lat]), icon: (d.poi && savedIcon(d.poi)) || 'ti-building-store', kind: (d.poi && d.poi.kind) || '', named: true };
+    name: d.name, d: dist(ll(cardFrom()), [d.lon, d.lat]), icon: d.poi ? placeIcon(d) : 'ti-building-store', kind: (d.poi && d.poi.kind) || '', named: true };
   openPlaces(item, [item], looseCard());
 }
 
@@ -3031,6 +3046,21 @@ const ICON_SAME = [['pub', 'biergarten'], ['hotel', 'hostel', 'motel'], ['guest_
 // Bewaarde plekken (Recent, favorieten) hebben het icoon van toen; via de soort krijgen ze het huidige icoon
 const KIND_ICON = Object.fromEntries(Object.entries(KIND_NL).filter(([k]) => SHOP_ICON[k]).map(([k, v]) => [v, SHOP_ICON[k]]));
 const savedIcon = poi => KIND_ICON[poi.kind] || poi.icon;
+// Het icoon van een bewaarde plek. Weten we de soort niet, dan helpt de naam bij sport ("Piscine …" is een zwembad), anders het winkeltje
+const CLEAR_SPORT = ['swimming_pool', 'fitness_centre', 'tennis', 'padel', 'squash', 'golf_course', 'ice_rink', 'bowling_alley', 'sauna'];
+function placeIcon(d) {
+  if (d.poi && !plainPoi(d.poi) && ![KIND_NL.sports_centre, KIND_NL.sport].includes(d.poi.kind)) return savedIcon(d.poi);
+  if (!d.poi && d.z) return 'ti-building-community';
+  if (!isPoi(d)) return 'ti-map-pin';
+  const sport = CLEAR_SPORT.find(k => SPORTS[k][2].test(d.name.split(', ')[0]));
+  return sport ? SHOP_ICON[sport] : d.poi ? savedIcon(d.poi) : 'ti-building-store';
+}
+// De soort van een zoekresultaat. Een zwembad of tennispark heet in de kaart vaak 'sportcentrum': dan zegt de naam het, net als in de tab Sport
+function hitKind(pr) {
+  const tag = pr.osm_key + '.' + pr.osm_value, own = Object.keys(SPORTS).find(k => SPORTS[k][1].includes(tag));
+  const k = KIND_NL[pr.osm_value] && !SPORT_WIDE.includes(tag) ? pr.osm_value : own || (SPORT_WIDE.includes(tag) && Object.keys(SPORTS).find(x => SPORTS[x][2].test(pr.name || ''))) || pr.osm_value;
+  return { icon: SHOP_ICON[k] || 'ti-building-store', kind: KIND_NL[k] || '' };
+}
 let nearCat = 'fuel';
 try { nearCat = localStorage.getItem('nearCat') || 'fuel'; } catch (e) { /* geen opslag */ }
 if (nearCat === 'history') nearCat = 'culture';  // Cultuur en Historie zijn samengevoegd
@@ -3529,7 +3559,7 @@ const ownPin = f => !f.poi && (!!f.pin || !isPoi(f));
 function favItem(f, at) {
   const [first, ...rest] = f.name.split(', '), own = ownPin(f);
   return { lat: f.lat, lon: f.lon, name: f.name, title: f.label || first, sub: f.label ? f.name : rest.join(', '), find: first, d: dist(ll(at), ll(f)), fav: f, own,
-    icon: f.poi ? savedIcon(f.poi) : f.z ? 'ti-building-community' : own ? 'ti-map-pin' : 'ti-building-store', kind: (f.poi && f.poi.kind) || '', named: !own };
+    icon: f.poi ? placeIcon(f) : f.z ? 'ti-building-community' : own ? 'ti-map-pin' : 'ti-building-store', kind: (f.poi && f.poi.kind) || '', named: !own };
 }
 const favItems = at => favPlaces().map(f => favItem(f, at)).sort((a, b) => a.d - b.d);
 // Alle favorieten binnen 25 km; zijn het er geen 10, dan tot 100 km
@@ -4260,7 +4290,7 @@ function choose(f) {
   // Een winkel, bedrijf of organisatie (geen adres of plaats): eerst het kaartje, met Bel, Kies en Start, en een x-je
   // terug naar de zoekresultaten. Net als in de lijsten onder Nabij.
   if (p.name && POI_KEYS.has(p.osm_key)) {
-    openPoi({ ...dest, poi: { icon: SHOP_ICON[p.osm_value] || 'ti-building-store', kind: KIND_NL[p.osm_value] || '' } });
+    openPoi({ ...dest, poi: hitKind(p) });
     return;
   }
   useChoice(dest);
@@ -4507,7 +4537,7 @@ function resultsMapLink(features, recents = [], label = 'Resultaten') {
   const mine = recents.filter(d => !stopsOf(d) && d.lat != null).map(d => {
     const [title, ...sub] = (favLabel(d) ? [favLabel(d), d.name] : d.name.split(', '));
     return { lat: d.lat, lon: d.lon, title, sub: sub.join(', '), name: d.name, d: dist(at, [d.lon, d.lat]),
-      icon: d.poi ? savedIcon(d.poi) : d.z ? 'ti-building-community' : isPoi(d) ? 'ti-building-store' : 'ti-map-pin' };
+      icon: placeIcon(d) };
   });
   const list = mine.concat(features.map(f => mapItem(f, at)));
   const q = searchQuery();
@@ -4531,7 +4561,7 @@ function mapItem(f, at) {
   const poi = !f.station && isPoiF(f);
   const icon = f.station || isStationF(f) ? 'mi-station' : f.airport || isAirportF(f) ? 'mi-plane' : poi ? poiIcon(f) : 'ti-map-pin';
   return { lat, lon, title, sub, name: [title, sub].filter(Boolean).join(', '), d: dist(at, [lon, lat]), icon,
-    ...(poi && { card: true, named: true, kind: KIND_NL[f.properties.osm_value] || '', sub: f.properties.city || f.properties.town || f.properties.village || sub }) };
+    ...(poi && { card: true, named: true, kind: hitKind(f.properties).kind, sub: f.properties.city || f.properties.town || f.properties.village || sub }) };
 }
 
 // ---------- Wandelpaden (proef): Waymarked Trails, uit OpenStreetMap ----------
@@ -5724,7 +5754,7 @@ const airportItem = f => iconItem(f, 'mi-plane');
 const isStationF = f => f.properties.osm_key === 'railway' && ['station', 'halt'].includes(f.properties.osm_value)
   || f.properties.osm_key === 'public_transport' && f.properties.osm_value === 'station' && /\b(trein|train|bahnhof|gare|station)\b/i.test(f.properties.name || '');
 const isPoiF = f => !!f.properties && !!f.properties.name && POI_KEYS.has(f.properties.osm_key);
-const poiIcon = f => SHOP_ICON[f.properties.osm_value] || 'ti-building-store';
+const poiIcon = f => hitKind(f.properties).icon;
 const isAirportF = f => f.properties.osm_key === 'aeroway' && f.properties.osm_value === 'aerodrome';
 // Een stad, dorp of wijk zelf (geen adres erin): het plaats-icoon
 const PLACE_KINDS = new Set(['city', 'town', 'village', 'hamlet', 'municipality', 'borough', 'suburb', 'quarter', 'neighbourhood', 'island', 'isolated_dwelling']);
@@ -7367,7 +7397,7 @@ async function msOk() {
   if (ms.action || !msmap) return;
   if (ms.kind === 'row') {
     const poi = ms.hover.type === 'poi' && ms.pois.list[ms.hover.i], snap = !poi && msSnapped();
-    stops[ms.row] = poi ? { lat: poi.lat, lon: poi.lon, name: poi.name }
+    stops[ms.row] = poi ? { lat: poi.lat, lon: poi.lon, name: poi.name, ...(poi.icon && poi.kind && { poi: { icon: poi.icon, kind: poi.kind } }) }
       : snap ? { lat: snap.lat, lon: snap.lon, name: [snap.name, ms.snapSub].filter(Boolean).join(', ') } : pinPlace();
     streetCtx = null;
   } else {
