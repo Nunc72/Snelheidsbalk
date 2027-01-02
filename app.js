@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '598';
+const VERSION = '599';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2389,7 +2389,19 @@ document.addEventListener('pointerdown', () => { state.started = true; }, { once
 // Vertrekpunt, tussenstops en bestemming. Een lege regel is null; je eigen positie is HERE.
 const HERE = { here: true, name: 'Huidige locatie' };
 let stops = [HERE, null];
-const filled = () => stops.filter(Boolean);
+// Onderweg staat de hele rit in de lijst (Rik, 2 jan): het begin en de stops die je gehad hebt (done) blijven staan. Rekenen gaat
+// dan altijd vanaf je positie naar wat nog komt; passed: de regels die je gehad hebt.
+const passed = () => stops.filter(s => s && s.done);
+const filled = () => (passed().length ? [HERE, ...stops.filter(s => s && !s.done && !s.here)] : stops.filter(Boolean));
+// Een andere plek in een regel die je al gehad hebt: die blijft gehad
+const keepDone = (d, old) => (old && old.done && !d.here ? { ...d, done: true } : d);
+// De regel ervoor; heb je die al gehad, dan is dat je positie
+const stopBefore = i => { const s = stops.slice(0, i).filter(Boolean).pop(); return s && s.done && !(stops[i] && stops[i].done) ? HERE : s; };
+// De laatste regel is altijd waar je heen gaat
+function endAhead() {
+  const s = stops.at(-1);
+  if (s && s.done) { const { done, ...p } = s; stops[stops.length - 1] = p; }
+}
 // Je eigen positie met de coördinaten van nu
 const hereNow = () => state.fix && { here: true, name: 'Huidige locatie', lat: state.fix.lat, lon: state.fix.lon };
 const resolveStop = s => (s && s.here ? hereNow() : s);
@@ -2874,7 +2886,7 @@ function makeDraggable(li, grip, onDrop) {
 function useChoice(d, note) {
   // Vertrekpunt kiezen vanaf het beginscherm (Zoek locatie): terug naar het beginscherm
   if (textFrom === 'start') { pickStart(d); return; }
-  stops[editRow] = d;
+  stops[editRow] = keepDone(d, stops[editRow]);
   savedPick = null;
   showOverview(note);
 }
@@ -2910,7 +2922,7 @@ function isPoi(d) {
 // kies je het vertrekpunt, dan bij de plek erna. Anders bij je eigen positie (of het midden van de kaart).
 function cardFrom() {
   if (inSearch() && textFrom !== 'start') {
-    const i = editRow > 0 ? editRow - 1 : 1, s = stops[i];
+    const i = editRow > 0 ? editRow - 1 : 1, s = editRow > 0 && stops[i] ? stopBefore(editRow) : stops[i];
     if (s && !s.here && s.lat != null) return { lat: s.lat, lon: s.lon, from: s.name, kind: i === 0 ? 'start' : i === stops.length - 1 ? 'end' : 'via' };
   }
   return state.fix ? { lat: state.fix.lat, lon: state.fix.lon, from: 'jou' } : { ...nearCentre(), from: 'het midden van de kaart' };
@@ -3609,7 +3621,7 @@ function nearList(cat, at, want = 5) {
 // Heb je je positie als vertrek gekozen, dan is de regel niet leeg en kijkt Nabij gewoon vanaf jou.
 const nearAround = next => (editRow === 0 && !stops[0] && next && !next.here ? next : null);
 function nearLeg() {
-  const prev = resolveStop(stops.slice(0, editRow).filter(Boolean).pop());
+  const prev = resolveStop(stopBefore(editRow));
   const next = resolveStop(stops.slice(editRow + 1).find(Boolean));
   return { prev, next };
 }
@@ -4158,7 +4170,9 @@ function plannedStops() {
     setTravelMode(n.mode);
     // Langs een wandelpad blijft het het hele pad, niet een nieuwe route vanaf hier
     if (n.padStops) return n.padStops.map(place);
-    return [HERE, ...n.legStops.slice(n.legIdx).map(place)];
+    if (!n.ride) return [HERE, ...n.legStops.slice(n.legIdx).map(place)];
+    const k = n.ride.length - (n.legStops.length - n.legIdx);
+    return n.ride.map((s, i) => ({ ...place(s), ...(i < k && { done: true }), ...(s.home && { home: true }) }));
   }
   if (c) {
     setTravelMode(c.mode);
@@ -4166,6 +4180,33 @@ function plannedStops() {
   }
   // Geen vertrekpunt: een lege vertrekregel om in te vullen
   return homeStart ? [homeStart] : homeStart === false ? [null] : null;
+}
+
+// De hele rit bij vertrek: wat je al gehad hebt, en dan wat er komt. Vertrek je van je positie, dan is het begin die plek
+// (home), zodat hij blijft staan als je verder bent
+function wholeRide(list) {
+  const old = passed().map(({ done, ...s }) => s), at = hereNow();
+  if (old.length) return [...old, ...list.slice(1)];
+  return list.map((s, i) => (s.here && at ? { lat: at.lat, lon: at.lon, name: i ? s.name : 'Vertrekpunt', ...(!i && { home: true }) } : s));
+}
+// Het stuk dat al achter je ligt, van het begin tot waar je nu bent; null als de regels die je gehad hebt niet meer bij deze rit horen
+function drivenLine() {
+  const n = state.nav, gone = passed();
+  if (!n || !n.ride || !gone.length || dist(ll(gone[0]), ll(n.ride[0])) > 1) return null;
+  return [...(n.past || []), ...n.shape.slice(0, n.idx + 1), ll(alongPoint(n, n.along))];
+}
+// Het adres van je vertrekpunt, een keer per rit, pas als je de planner opent
+async function nameStart() {
+  const a = state.nav && state.nav.ride && state.nav.ride[0];
+  if (!a || !a.home || a.asked || a.name !== 'Vertrekpunt' || !navigator.onLine) return;
+  a.asked = true;
+  const name = await placeName(a.lat, a.lon);
+  if (/^-?[\d.]+, -?[\d.]+$/.test(name)) { a.asked = false; return; }
+  a.name = name;
+  const row = stops.find(s => s && s.done && s.name === 'Vertrekpunt' && s.lat === a.lat && s.lon === a.lon);
+  if (!row) return;
+  row.name = name;
+  if (planning()) renderStops();
 }
 
 // Potloodje: het overzicht van de route die loopt (of bekeken wordt)
@@ -4186,6 +4227,7 @@ function editRoute() {
   else if (c && c.trail) savedPick = { nav: c.nav, sig: sigOf(c.stops, c.mode), trail: true };
   plan.sig0 = planSig();
   showOverview();
+  nameStart();
 }
 
 function closeSearch() {
@@ -4300,7 +4342,7 @@ const POI_KEYS = new Set(['shop', 'amenity', 'tourism', 'leisure', 'craft', 'off
 // Zoeken rond het gekozen vertrekpunt (of het adres ervoor), anders rond je eigen positie of de kaart.
 // Zoom 14: wat dichtbij is telt flink mee (de standaard 12 gaf een Kerkstraat ver weg eerst)
 function searchFocus() {
-  const prev = textFrom === 'overview' && editRow > 0 ? stops[editRow - 1] : textFrom === 'home' ? homeStart : null;
+  const prev = textFrom === 'overview' && editRow > 0 ? stops[editRow - 1] && stopBefore(editRow) : textFrom === 'home' ? homeStart : null;
   if (prev && !prev.here && prev.lat != null) return { lat: prev.lat, lon: prev.lon };
   if (state.fix) return { lat: state.fix.lat, lon: state.fix.lon };
   const c = map.getCenter();
@@ -5827,7 +5869,7 @@ function renderStops(fresh = -1) {
   ul.innerHTML = '';
   stops.forEach((s, i) => {
     const li = document.createElement('li');
-    li.className = 'stop';
+    li.className = 'stop' + (s && s.done ? ' done' : '');
     li.dataset.i = i;
     const kind = i === 0 ? 'start' : i === stops.length - 1 ? 'end' : 'via';
     // Na Vanaf: de lege bestemming vraagt Waar naartoe?
@@ -5851,6 +5893,10 @@ function renderStops(fresh = -1) {
       const order = [...list.children].map(el => stops[+el.dataset.i]);
       const moved = order.some((s2, k) => s2 !== stops[k]);
       stops = order;
+      // Een stop die je gehad hebt onder een stop gezet die nog komt: daar wil je nog een keer heen
+      const k = stops.indexOf(s);
+      if (s && s.done && stops.slice(0, k).some(x => x && !x.done)) { const { done, ...p } = s; stops[k] = p; }
+      endAhead();
       renderStops();
       if (moved) { savedPick = null; computePreview(); }
     });
@@ -5864,7 +5910,11 @@ function renderStops(fresh = -1) {
 // de volgende regel het vertrekpunt; gaat de bestemming weg, dan de regel ervoor.
 function removeRow(i) {
   if (stops.length < 2) return;
+  const was = stops[i];
   stops.splice(i, 1);
+  endAhead();
+  // Het laatste wat je gehad hebt weggehaald: je vertrekt gewoon van je positie
+  if (was && was.done && !passed().length && stops.length && !stops[0]?.here) stops.unshift(HERE);
   savedPick = null;
   renderStops();
   computePreview();
@@ -5882,7 +5932,10 @@ function addRow() {
 // Richting omdraaien: alle adressen in omgekeerde volgorde. Een wandelpad of GPX houdt zijn eigen lijn, andersom.
 async function flipRoute() {
   const list = filled(), old = savedPick && savedPick.trail && savedPick.sig === sigOf(list, travelMode) && !list.some(s => s.here) ? savedPick.nav : null;
+  // Onderweg omdraaien: terug langs wat je gehad hebt, naar het begin
+  if (passed().length) stops = stops.map(s => { if (!s || s.here) return s; const { done, ...p } = s; return done ? p : { ...p, done: true }; });
   stops.reverse();
+  endAhead();
   savedPick = null;
   renderStops();
   if (!old) { computePreview(); return; }
@@ -6000,7 +6053,8 @@ function addPlanLayers(m) {
   m.addSource('palts', { type: 'geojson', data: EMPTY_FC });
   m.addSource('proute', { type: 'geojson', data: EMPTY_FC });
   line('palts-casing', 'palts', dark ? DARK_BG : '#ffffff', 9);
-  line('palts-line', 'palts', dark ? '#5A6270' : '#A9B4C2', 5.5);
+  // i -1: het stuk dat je al gereden hebt (zie drawPreview); donker iets lichter, anders valt het weg tussen de wegen
+  line('palts-line', 'palts', dark ? ['case', ['==', ['get', 'i'], -1], '#8E8E93', '#5A6270'] : '#A9B4C2', 5.5);
   // Tijdens een route iets gewijzigd: de lopende route gestippeld eronder, zodat je het verschil ziet
   m.addLayer({ id: 'pold-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' },
     paint: { 'line-color': dark ? '#3D8BFF' : '#1F6FE0', 'line-opacity': 0.6, 'line-width': 4, 'line-dasharray': [0.6, 2] } });
@@ -6050,12 +6104,13 @@ function hiddenDots(pts, cam) {
 function planFit(d) {
   const all = (d.routes || []).flatMap(r => r.shape);
   if (d.ov) all.push(...ovCoords());
+  if (d.dots && passed().length) all.push(...d.past, ...d.dots.map(ll));
   if (!all.length) all.push(...(d.coords.length ? d.coords : d.pts.map(p => [p.lon, p.lat])));
   if (!all.length) return false;
   d.fitted = true;
   const b = all.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(all[0], all[0]));
   map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 } });
-  const look = padding => { const cam = map.cameraForBounds(b, { padding, maxZoom: 16, bearing: 0 }); return { padding, zoom: cam ? cam.zoom : 0, ok: !!cam && !hiddenDots(d.pts, cam) }; };
+  const look = padding => { const cam = map.cameraForBounds(b, { padding, maxZoom: 16, bearing: 0 }); return { padding, zoom: cam ? cam.zoom : 0, ok: !!cam && !hiddenDots(d.dots || d.pts, cam) }; };
   let best = look(planPadding());
   if (!best.ok) {
     const box = $('overview').querySelector('.pfloats').getBoundingClientRect(), { padding } = best, w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
@@ -6079,7 +6134,7 @@ new ResizeObserver(() => {
   }, 200);
 }).observe($('overview'));
 function planRefit(d) {
-  if (previewData !== d || d.moved || !planning() || !hiddenDots(d.pts)) return;
+  if (previewData !== d || d.moved || !planning() || !hiddenDots(d.dots || d.pts)) return;
   if (planFit(d)) map.once('moveend', () => { if (previewData === d && planning()) { drawAltTags(); drawParkTag(); } });
 }
 
@@ -6087,9 +6142,14 @@ function drawPreview() {
   if (!previewData || !map.getSource('proute')) return;
   const d = previewData, { coords, pts, routes, sel } = d;
   map.getSource('proute').setData(lineFeature(coords));
-  map.getSource('palts').setData({ type: 'FeatureCollection',
-    features: (routes || []).map((r, i) => ({ ...lineFeature(r.shape), properties: { i } })).filter((_, i) => i !== sel) });
-  map.getSource('pends').setData(stopPoints(pts, planning() ? rowKinds() : null));
+  // Onderweg: wat je gehad hebt blijft op de kaart, de lijn grijs en de tussenstops met een grijze rand
+  const gone = planning() ? passed() : [], line = gone.length ? drivenLine() : null, ahead = pts.filter(p => !p.here);
+  d.dots = gone.length ? [...gone, ...ahead] : pts;
+  d.past = line || [];
+  map.getSource('palts').setData({ type: 'FeatureCollection', features: [...(line ? [{ ...lineFeature(line), properties: { i: -1 } }] : []),
+    ...(routes || []).map((r, i) => ({ ...lineFeature(r.shape), properties: { i } })).filter((_, i) => i !== sel)] });
+  map.getSource('pends').setData(stopPoints(d.dots, gone.length ? [...gone.map((_, i) => (i ? 'ghost' : 'start')), ...ahead.map((_, i) => (i === ahead.length - 1 ? 'end' : 'via'))]
+    : planning() ? rowKinds() : null));
   syncWalk();
   ovDraw();
   if (!planning()) return;
@@ -6134,7 +6194,7 @@ map.on('click', e => {
   if (!planning() || !map.getLayer('palts-line')) return;
   const { x, y } = e.point;
   const f = map.queryRenderedFeatures([[x - 18, y - 18], [x + 18, y + 18]], { layers: ['palts-line'] })[0];
-  if (f) { selectAlt(f.properties.i); return; }
+  if (f && f.properties.i >= 0) { selectAlt(f.properties.i); return; }
   // Een tik op de kaart klapt de planner in (de hele kaart in beeld) en weer uit;
   // niet als de tik een menu van lang drukken sluit
   if (Date.now() < lp.eatUntil || placeMenu || msmap || $('overview').hidden) return;
@@ -6377,6 +6437,15 @@ async function placeName(lat, lon, max = Infinity) {
 
 // Een gestarte of afgespeelde route: bij Recent, en onthouden voor de tab Routes
 function rememberStart(list, nav) {
+  // Onderweg iets gewijzigd: de hele rit, niet alleen wat er nog komt
+  if (passed().length) {
+    const all = wholeRide(list);
+    if (all[0].home) all[0] = { here: true, name: HERE.name, lat: all[0].lat, lon: all[0].lon };
+    saveRecent(all[0].here && all.length === 2 ? place(all[1]) : routeEntry(all, travelMode));
+    const line = drivenLine() || [], more = line.reduce((m, p, i) => (i ? m + dist(line[i - 1], p) : 0), 0);
+    rememberRoute(all, travelMode, { ...nav, total: nav.total + more });
+    return;
+  }
   saveRecent(list[0].here && list.length === 2 ? place(list[1]) : routeEntry(list, travelMode));
   rememberRoute(nav.legStops ? [resolveStop(list[0]), ...nav.legStops] : list.map(resolveStop), travelMode, nav);
 }
@@ -6385,7 +6454,7 @@ function confirmPreview() {
   const list = filled();
   let nav = previewNav;
   previewNav = null;
-  const fromHere = list[0].here;
+  const fromHere = list[0].here, ride = wholeRide(list), past = drivenLine();
   // Een ander vertrekpunt, maar je bent al onderweg (Rik, 28 dec: ook dan gewoon live). Niet op de gekozen route maar wel op
   // een andere die in beeld staat: dan die
   let join = fromHere ? null : onRouteAt(nav);
@@ -6403,7 +6472,7 @@ function confirmPreview() {
   closeSearch();
   // Eigen vertrekpunt: de route alleen tonen (gestippeld), niet navigeren. Ben je al ergens op die route, dan gewoon live,
   // ook op een bewaard wandelpad (Rik, 28 dec)
-  if (nav.trail) nav.padStops = list;
+  if (nav.trail) nav.padStops = list; else { nav.ride = ride; nav.past = past; }
   if (!fromHere && join == null) {
     showConcept({ nav, stops: list, mode: travelMode, trail: !!nav.trail });
     return;
@@ -6453,13 +6522,13 @@ function conceptJoin() {
   joinCount = at == null ? 0 : joinCount + 1;
   if (joinCount < 3) return;
   joinCount = 0;
-  if (c.trail) c.nav.padStops = c.stops;
+  if (c.trail) c.nav.padStops = c.stops; else c.nav.ride = [...c.stops];
   clearConcept(true);
   goLive(c.nav, c.stops[c.stops.length - 1], false, at);
 }
 // De route starten; join: je bent al onderweg op dit punt van de route (stops die je al voorbij bent tellen niet meer)
 function goLive(nav, dest, same, join = null) {
-  state.navStart = same && state.navStart || nav.shape[0];
+  state.navStart = nav.past && nav.past[0] || same && state.navStart || nav.shape[0];
   state.dest = dest;
   state.nav = nav;
   nav.legIdx = 0;
@@ -6551,7 +6620,7 @@ async function openMapSearch(kind, back, row = 0, pois = null) {
   ensureMsMap();
   if (!msmap) return;
   // Waar de kaart begint
-  const target = pois ? null : kind === 'row' ? stops[row] && resolveStop(stops[row]) || resolveStop(stops[row - 1]) || hereNow()
+  const target = pois ? null : kind === 'row' ? stops[row] && resolveStop(stops[row]) || resolveStop(stops[row - 1] && stopBefore(row)) || hereNow()
     : kind === 'build' ? resolveStop(stops[0]) || hereNow() : null;
   const routeCoords = kind === 'row' && previewData ? previewData.coords : ms.legs.flat();
   // Plekken met kaartjes: zo ingezoomd dat je de vijf dichtstbijzijnde ziet en je eigen positie
@@ -6889,7 +6958,7 @@ function msMove(force) {
   }
   // Eén adresregel wijzigen: hulplijn van de regel ervoor, via de pin, naar de regel erna
   else if (!a && ms.kind === 'row' && !ms.pois) {
-    const prev = resolveStop(stops[ms.row - 1]), next = resolveStop(stops[ms.row + 1]);
+    const prev = resolveStop(stops[ms.row - 1] && stopBefore(ms.row)), next = resolveStop(stops[ms.row + 1]);
     guide = [[prev && ll(prev), c, next && ll(next)].filter(Boolean)];
   }
   // Terug bij het vertrekpunt: de hulplijn blijft, ✓ maakt er een rondje van
@@ -7397,8 +7466,10 @@ async function msOk() {
   if (ms.action || !msmap) return;
   if (ms.kind === 'row') {
     const poi = ms.hover.type === 'poi' && ms.pois.list[ms.hover.i], snap = !poi && msSnapped();
+    const old = stops[ms.row];
     stops[ms.row] = poi ? { lat: poi.lat, lon: poi.lon, name: poi.name, ...(poi.icon && poi.kind && { poi: { icon: poi.icon, kind: poi.kind } }) }
       : snap ? { lat: snap.lat, lon: snap.lon, name: [snap.name, ms.snapSub].filter(Boolean).join(', ') } : pinPlace();
+    if (old && old.done) stops[ms.row].done = true;
     streetCtx = null;
   } else {
     // Aan het toevoegen en de pin staat vrij: die plek is het laatste punt (de hulplijn liep ernaartoe)
@@ -7412,7 +7483,9 @@ async function msOk() {
       put(s.here ? placeAt(s.lat, s.lon) : { lat: s.lat, lon: s.lon, name: s.name });
     }
     if (ms.prefix.length + ms.pts.length < 2) { toast('Schuif de kaart naar je bestemming en tik op ✓.'); return; }
-    stops = [...ms.prefix, ...ms.pts];
+    // Onderweg: wat je gehad hebt stond niet op deze kaart, maar hoort er nog bij
+    const gone = passed(), list = [...ms.prefix, ...ms.pts];
+    stops = gone.length ? [...gone, ...list.filter(s => !s.here)] : list;
   }
   const naming = stops.filter(s => s && s.naming).map(s => s.naming);
   if (naming.length) {
@@ -7420,7 +7493,8 @@ async function msOk() {
     await Promise.all(naming);
     $('msok').disabled = false;
   }
-  stops = stops.map(s => s && cleanPlace(s));
+  stops = stops.map(s => s && { ...keepDone(cleanPlace(s), s), ...(s.home && { home: true }) });
+  endAhead();
   if (ms.startPick && ms.kind === 'row') {
     const d = stops[ms.row];
     leaveMsMap(true);
@@ -8383,7 +8457,7 @@ function placeAction(act, p, pin, el) {
   if (p.naming) p.naming.then(() => { delete p.naming; if (!$('overview').hidden && stops.includes(p)) renderStops(); });
   // In de planner: de plek vervangt de bestemming of het vertrekpunt
   if (planning()) {
-    if (act === 'start') stops[0] = p;
+    if (act === 'start') { if (stops[0] && stops[0].done) p.done = true; stops[0] = p; }
     else if (stops.length < 2) stops.push(p);
     else stops[stops.length - 1] = p;
     if (stops.length < 2) stops.push(null);
@@ -8399,7 +8473,7 @@ function placeAction(act, p, pin, el) {
   const planned = plannedStops();
   openSheet();
   plan.backHome = true;
-  stops = act === 'start' ? [p, null] : [(planned && planned[0]) || HERE, p];
+  stops = act === 'start' ? [p, null] : [(planned && planned[0] && !planned[0].done && planned[0]) || HERE, p];
   showOverview();
 }
 
@@ -8605,7 +8679,8 @@ async function sharePlaces(list, show = spotText) {
 const sharePlace = p => sharePlaces([p]);
 // Vanuit de planner: de bestemming, de route als tekst (alle adressen onder elkaar), of de route als GPX: de open standaard voor
 // routes, voor een fietscomputer of een andere route-app. Nooit je huidige locatie.
-const shareStops = () => filled().filter(s => !s.here);
+// Onderweg de hele rit, met het begin en wat je gehad hebt
+const shareStops = () => stops.filter(s => s && !s.here);
 const shareDest = () => { const l = filled().at(-1); return l && !l.here ? l : null; };
 // Zit er een straat met huisnummer in de naam?
 const hasStreet = name => name.split(',').some(x => /\p{L}.*\s\d/u.test(x.trim()));
@@ -8620,10 +8695,10 @@ function syncShare() {
 function routeGpx(list) {
   const x = v => String(v).replace(/[\u0000-\u001f]/g, ' ').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const name = `<name>${x(list.map(p => p.name.split(', ')[0]).join(' → '))}</name>`, at = (tag, lat, lon, more = '') => `<${tag} lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}">${more}</${tag}>\n`;
-  const all = filled(), n = previewNav, segs = [];
+  const all = filled(), n = previewNav, past = drivenLine(), segs = past ? [{ pts: past, end: 0 }] : [];
   if (n && !ovOn && n.legs.length === all.length - 1) {
     n.legs.forEach((l, k) => {
-      if (all[k].here || all[k + 1].here) return;
+      if (all[k].here && !(past && !k) || all[k + 1].here) return;
       const from = k ? n.legs[k - 1].endIdx : 0, part = n.shape.slice(from, l.endIdx + 1);
       if (segs.length && segs.at(-1).end === from) { segs.at(-1).pts.push(...part.slice(1)); segs.at(-1).end = l.endIdx; }
       else segs.push({ pts: part, end: l.endIdx });
@@ -12196,6 +12271,8 @@ async function reroute() {
     if (ahead.length) withVia(nav, ahead);
     if (n.mooi) nav.mooi = true;
     nav.jams = n.jams;
+    nav.ride = n.ride;
+    nav.past = [...(n.past || []), ...n.shape.slice(0, n.idx + 1)];
     // De stem meteen weer aan het woord, zonder eerst 8 m te rijden (zie voiceGo)
     nav.goNow = true;
     state.nav = nav;
@@ -12218,6 +12295,8 @@ async function swapMooi(nav, later) {
   if (!m || state.nav !== nav || state.routing || Date.now() - t0 > 15000 || !state.fix) return;
   m.mooi = true;
   m.jams = nav.jams;
+  m.ride = nav.ride;
+  m.past = [...(nav.past || []), ...nav.shape.slice(0, nav.idx + 1)];
   m.voiceGo = true;
   m.stil = true;
   state.nav = m;

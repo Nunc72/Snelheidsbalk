@@ -229,6 +229,9 @@ body.routetest .playbig { display: flex; }
 .sdot.k-via { background: #fff; box-shadow: inset 0 0 0 3px #1F6FE0; }
 .sdot.k-end { background: #E5484D; }
 .sdot.k-look { background: #636366; }
+/* Onderweg: een regel die je al gehad hebt */
+.stop.done .sfield { color: #8E8E93; }
+.stop.done .sdot.k-via { box-shadow: inset 0 0 0 3px #A9B4C2; }
 .sfield { flex: 1; min-width: 0; text-align: left; font-size: 16px; padding: 10px 12px; border-radius: 11px; background: #F1F0EC;
   white-space: nowrap; overflow: hidden; }
 /* Lange namen: afkappen met … binnen het veld (de tekst staat in een span; op een knop zelf werkt … niet overal) */
