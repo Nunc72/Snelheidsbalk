@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '603';
+const VERSION = '604';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -2122,38 +2122,69 @@ const ROAD_SIGNS = {
 };
 // Finland: hoofdwegen 1–39 rood, 40–99 geel, 100–999 wit
 const FI_SIGN = n => (n < 40 ? ['a', 1] : n < 100 ? ['n', 1] : n < 1000 ? ['w', 1] : null);
-function refOf(name) {
+function refOf(name, cc = roadCC) {
   // Rijrichting erachter (VS: "I 95 South") hoort niet op het bordje
   const m = name.trim().replace(/\s+(North|South|East|West)$/i, '').match(/^([A-ZÀ-ŽΑ-Ω]{0,3})([\s/-]?)(\d+[a-z]?)$/iu);
   if (!m || (!m[1] && m[2])) return null;
   // E 04 en E4 zijn dezelfde weg (andere nummers houden hun nul, zoals BR-050)
   const L = m[1].toUpperCase(), num = L === 'E' ? m[3].replace(/^0+(?=\d)/, '') : m[3];
-  const text = !L ? num : m[2] === '-' || m[2] === '/' ? L + m[2] + num : ['US', 'MX'].includes(roadCC) && m[2] ? `${L} ${num}` : L + num;
+  const text = !L ? num : m[2] === '-' || m[2] === '/' ? L + m[2] + num : ['US', 'MX'].includes(cc) && m[2] ? `${L} ${num}` : L + num;
   if (L === 'E') return { cls: 'e', text, rank: 2 };
-  const t = ROAD_SIGNS[roadCC];
-  let r = roadCC === 'FI' && !L ? FI_SIGN(parseInt(num, 10)) : t && t[L || '#'];
+  const t = ROAD_SIGNS[cc];
+  let r = cc === 'FI' && !L ? FI_SIGN(parseInt(num, 10)) : t && t[L || '#'];
   if (r && r[2] && parseInt(num, 10) >= 10 ** r[2]) r = null;
   if (r) return { cls: r[0], text, rank: r[1] };
   // Onbekend: alleen een nummer met letters ervoor wordt een (neutraal) bordje
   if (!L) return null;
   return { cls: 'z', text, rank: ['A', 'M', 'I', 'D'].includes(L) ? 0 : 1 };
 }
-// Het land waar je nu rijdt (voor de kleur van de wegnummers); opnieuw na elke 5 km
-let ccAt = null, ccBusy = false;
-async function syncCountry(lon, lat) {
-  if (ccBusy || (ccAt && dist(ccAt, [lon, lat]) < 5000)) return;
+// Het land bij een punt; een vraag tegelijk, antwoorden onthouden. Nog niet bekend: null. Na een storing een halve minuut wachten
+const ccSeen = new Map();
+let ccBusy = false, ccRest = 0;
+async function countryAt(lon, lat) {
+  const key = lon.toFixed(2) + '/' + lat.toFixed(2);
+  if (ccSeen.has(key)) return ccSeen.get(key);
+  if (ccBusy || Date.now() < ccRest) return null;
   ccBusy = true;
-  ccAt = [lon, lat];
   try {
-    const p = (await (await fetch(`${PHOTON.replace('/api/', '/reverse')}?lat=${lat}&lon=${lon}&limit=1`)).json()).features[0].properties;
-    if (p.countrycode && p.countrycode.toUpperCase() !== roadCC) { roadCC = p.countrycode.toUpperCase(); renderBar(); }
-  } catch (e) { /* blijft het vorige land */ }
-  ccBusy = false;
+    const res = await fetch(`${PHOTON.replace('/api/', '/reverse')}?lat=${lat}&lon=${lon}&limit=1`, { signal: AbortSignal.timeout && AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(res.status);
+    const f = (await res.json()).features[0], cc = ((f && f.properties.countrycode) || '').toUpperCase();
+    ccSeen.set(key, cc);
+    return cc;
+  } catch (e) { ccRest = Date.now() + 30000; return null; } finally { ccBusy = false; }
 }
-function roadParts(names) {
+// Het land waar je nu rijdt (voor de kleur van de wegnummers); opnieuw na elke 5 km
+let ccAt = null;
+async function syncCountry(lon, lat) {
+  const n = state.nav;
+  if (n && n.maneuvers) {
+    // Een afslag in een ander land net gehad: vanaf daar geldt dat land. Ligt de volgende over de grens, dan vaker kijken
+    const k = n.maneuvers.findLastIndex(m => n.cum[m.begin_shape_index] <= n.along + 1), cur = n.maneuvers[k], next = n.maneuvers.slice(k + 1).find(m => m.cc);
+    if (cur && cur.cc && !cur.ccUsed) {
+      cur.ccUsed = true;
+      ccAt = n.shape[cur.begin_shape_index];
+      if (cur.cc !== roadCC) { roadCC = cur.cc; renderBar(); }
+    }
+    if (next && next.cc !== roadCC && ccAt && dist(ccAt, [lon, lat]) > 1000) ccAt = null;
+  }
+  if (ccAt && dist(ccAt, [lon, lat]) < 5000) return;
+  const cc = await countryAt(lon, lat);
+  if (cc == null) return;
+  ccAt = [lon, lat];
+  if (cc && cc !== roadCC) { roadCC = cc; renderBar(); }
+}
+// Het land van een afslag verderop: vlak voor de grens was de A27 wit, als een Belgische A-weg, en daarna pas rood (Rik, 2 jan)
+function turnCC(n, m) {
+  const p = n.shape[m.begin_shape_index];
+  if (m.cc) return m.cc;
+  if (n.mode === 'auto' && m.cc == null && state.fix && dist(p, [state.fix.lon, state.fix.lat]) > 1000) countryAt(...p).then(cc => { if (cc != null) m.cc = cc; });
+  return roadCC;
+}
+function roadParts(names, cc) {
   const refs = [];
   for (const n of names || []) {
-    const r = refOf(n);
+    const r = refOf(n, cc);
     if (r && !refs.some(x => x.text === r.text)) refs.push(r);
   }
   refs.sort((x, y) => x.rank - y.rank);
@@ -7670,13 +7701,27 @@ function syncLand() {
   map.resize();
 }
 // Gedraaid: de instructie en de camera meteen goed, ook als je stilstaat
-addEventListener('resize', () => {
+function turned() {
   syncLand();
   map.resize();
   if (!state.nav || !state.fix || planning()) return;
   updateNav([state.fix.lon, state.fix.lat]);
   if (state.following) map.jumpTo({ padding: camPadding() });
-});
+}
+addEventListener('resize', turned);
+// De iPhone geeft de nieuwe maat soms pas na de melding dat je draaide, zonder nog iets te laten weten: dan bleef het beeld staand
+// (Rik, 2 jan). Daarom nog een paar keer kijken, en alleen iets doen als het niet klopt
+const turnCheck = () => {
+  const c = map.getContainer(), before = landOn();
+  syncLand();
+  if (landOn() !== before || Math.abs(c.clientWidth - turnCheck.w) > 1 || Math.abs(c.clientHeight - turnCheck.h) > 1) turned();
+  turnCheck.w = c.clientWidth;
+  turnCheck.h = c.clientHeight;
+};
+const turnSoon = () => [0, 150, 400, 900, 1800].forEach(ms => setTimeout(turnCheck, ms));
+addEventListener('orientationchange', turnSoon);
+landMq.addEventListener('change', turnSoon);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') turnSoon(); });
 const bottomWatch = new ResizeObserver(placeRecenter);
 bottomCards.forEach(c => bottomWatch.observe(c));
 
@@ -12967,7 +13012,7 @@ function maneuverSub(m) {
   const exit = exitNo ? { cls: 'x', text: exitNo.text, left: m.type === 21 || m.type === 19 } : null;
   // De weg waar je nu op rijdt alleen weglaten als je eraf gaat: er komt een andere van dezelfde soort voor in de plaats
   // (van de A1 de A27 op), of je neemt een afrit naar een andere weg
-  const all = roadParts([...names, ...branch]), here = (roadKey || '').split('|');
+  const all = roadParts([...names, ...branch], i >= 0 ? turnCC(state.nav, m) : roadCC), here = (roadKey || '').split('|');
   const refs = all.filter(r => !here.includes(r.text) || !all.some(x => (exit || x.rank === r.rank) && !here.includes(x.text)));
   let text = towardOf(to) || (to !== m ? streetOf(to) : '') || said || streetOf(m);
   // Een pad zonder naam, of een weg met alleen een nummer: waar je daarna naartoe gaat. Een straat of je stop alleen als die er vlak

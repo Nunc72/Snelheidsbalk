@@ -11,9 +11,11 @@
   window.uiScale = k;
   if (k === 1) return;
   const wide = matchMedia('(orientation: landscape)'), long = Math.max(screen.width, screen.height), meta = document.querySelector('meta[name=viewport]');
-  const set = () => { meta.content = `width=${Math.round((wide.matches ? long : side) / k)},viewport-fit=cover,user-scalable=no`; };
+  const set = () => { const c = `width=${Math.round((wide.matches ? long : side) / k)},viewport-fit=cover,user-scalable=no`; if (meta.content !== c) meta.content = c; };
   set();
   wide.addEventListener('change', set);
+  // De iPhone meldt het draaien soms te vroeg: nog een paar keer kijken
+  addEventListener('orientationchange', () => [0, 150, 400, 900].forEach(ms => setTimeout(set, ms)));
 })();
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -28,7 +30,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=603">
+<link rel="stylesheet" href="style.css?v=604">
 </head>
 <body>
 <div id="map"></div>
@@ -261,10 +263,10 @@
 
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="i18n.js?v=603"></script>
-<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=603"><\/script>');</script>
-<script src="stem.js?v=603"></script>
-<script src="app.js?v=603"></script>
-<script src="ov.js?v=603"></script>
+<script src="i18n.js?v=604"></script>
+<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=604"><\/script>');</script>
+<script src="stem.js?v=604"></script>
+<script src="app.js?v=604"></script>
+<script src="ov.js?v=604"></script>
 </body>
 </html>
