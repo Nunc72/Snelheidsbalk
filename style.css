@@ -868,6 +868,11 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
 .vlist .vagain { flex: none; color: #1F6FE0; font-weight: 600; font-size: 15px; }
 .vlist .vadd { color: #1F6FE0; font-weight: 600; cursor: pointer; }
 .vlist .vadd .ti { font-size: 22px; }
+.shparts li { cursor: pointer; }
+.shcheck { flex: none; font-size: 22px; color: #1F6FE0; visibility: hidden; }
+.shparts li[aria-checked="true"] .shcheck { visibility: visible; }
+.shgo { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 14px; border-radius: 12px; background: #1F6FE0; color: #fff; font-size: 16px; font-weight: 600; }
+.shgo .ti { font-size: 20px; }
 .vexpl { font-size: 13.5px; color: #555; line-height: 1.45; margin-top: 14px; }
 .vexpl .mine { color: #1E7B3A; }
 /* Gebied kiezen op de kaart */
@@ -1006,6 +1011,7 @@ body.metroview .ptoast.mcard { bottom: calc(env(safe-area-inset-bottom) + 12px);
   .pday .arr { box-shadow: 0 0 0 1.5px #1c1c1e; }
   .ptoast .ts, .vlist .v2, .phead .t2, .vexpl { color: #a1a1a6; }
   .vlist li, .vlist li:last-child { border-color: #2c2c2e; }
+  .shcheck { color: #5EA0FF; }
   .mmsep { background: #3a3a3c; }
   .zonepick { background: #23262B; }
   .tchips span { background: #2c2c2e; color: #d1d1d6; }

@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '596';
+const VERSION = '597';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8581,8 +8581,21 @@ function spotLines(p, a) {
 }
 const geoText = p => `geo (${coordText(p)})`, plusText = p => plusCode(p.lat, p.lon);
 const spotText = (p, a) => [...spotLines(p, a), geoText(p), plusText(p)].join('\n');
-// Een route (Rik, 2 jan): elk adres op een eigen regel, met erachter de coordinaten of de plus code, wat je kiest
-const stopText = code => (p, a) => [...spotLines(p, a), code(p)].join(', ');
+// Een route (Rik, 2 jan): elk adres op een eigen regel, met daarin wat je hebt aangevinkt. Een adres zonder eigen naam heet naar zijn straat.
+const SHARE_PARTS = { name: 'Naam', addr: 'Adres', geo: 'Geo', plus: 'Plus code' };
+let sharePick = [];   // ingelezen bij store
+function stopPart(p, a, k) {
+  if (k === 'geo') return geoText(p);
+  if (k === 'plus') return plusText(p);
+  const l = spotLines(p, a);
+  return k === 'addr' ? l.at(-1) || '' : l.length > 1 ? l[0] : (l[0] || '').split(', ')[0];
+}
+function stopText(p, a) {
+  const on = k => sharePick.includes(k), part = k => stopPart(p, a, k);
+  // Zonder eigen naam staat de naam al vooraan in het adres
+  const name = on('name') && !(on('addr') && spotLines(p, a).length < 2);
+  return [name && part('name'), on('addr') && part('addr'), on('geo') && part('geo'), on('plus') && part('plus')].filter(Boolean).join(', ') || geoText(p);
+}
 // De adressen erbij; duurt het te lang, dan zonder: het deelmenu mag alleen vlak na de tik open
 async function sharePlaces(list, show = spotText) {
   const late = new Promise(r => setTimeout(r, 2500, null));
@@ -8778,6 +8791,38 @@ function pasteRoute(text) {
   $('results').replaceChildren(li);
   return true;
 }
+// Route als tekst: aanvinken wat er per adres in komt, met het eerste adres als voorbeeld. Minstens een blijft aan; de keuze blijft bewaard.
+function openRouteShare(list) {
+  const body = parkSheetShell('Route', '', '<i class="ti ti-share bkic" aria-hidden="true"></i>'), ul = document.createElement('ul'), p = list[0];
+  ul.className = 'vlist shparts';
+  const rows = Object.entries(SHARE_PARTS).map(([k, label]) => {
+    const li = document.createElement('li');
+    li.dataset.part = k;
+    li.setAttribute('role', 'checkbox');
+    li.innerHTML = `<div class="vt"><div>${label}</div><div class="v2" data-nt></div></div><i class="ti ti-check shcheck" aria-hidden="true"></i>`;
+    li.addEventListener('click', () => {
+      const next = Object.keys(SHARE_PARTS).filter(x => (x === k) !== sharePick.includes(x));
+      if (!next.length) return;
+      sharePick = next;
+      store.set('sharePick', next.join(','));
+      show();
+    });
+    ul.append(li);
+    return li;
+  });
+  const show = a => rows.forEach(li => {
+    li.setAttribute('aria-checked', String(sharePick.includes(li.dataset.part)));
+    if (a !== undefined) li.querySelector('.v2').textContent = stopPart(p, a, li.dataset.part);
+  });
+  const go = document.createElement('button');
+  go.type = 'button';
+  go.className = 'shgo';
+  go.innerHTML = '<i class="ti ti-share" aria-hidden="true"></i>Deel';
+  go.addEventListener('click', () => { closeParkSheet(); sharePlaces(list, stopText); });
+  body.append(ul, go);
+  show(null);
+  addressOf(p).then(a => { if (a && ul.isConnected) show(a); });
+}
 $('pshare').addEventListener('click', e => {
   e.stopPropagation();
   const d = shareDest(), list = shareStops();
@@ -8797,8 +8842,7 @@ $('pshare').addEventListener('click', e => {
   };
   if (d) row('ti-map-pin', 'Bestemming', withoutPostcode(d.name), () => sharePlace(d));
   const names = list.map(p => p.name.split(', ')[0]).join(' → ');
-  row('ti-route', 'Route (geo)', names, () => sharePlaces(list, stopText(geoText)));
-  row('ti-route', 'Route (plus code)', names, () => sharePlaces(list, stopText(plusText)));
+  row('ti-route', 'Route', names, () => openRouteShare(list));
   row('ti-file-export', 'Route (GPX)', names, () => shareGpx(list));
   body.append(ul);
 });
@@ -14301,12 +14345,13 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 // installeren of op een ander toestel. Uit de code volgen het adres van de back-up, de schrijfsleutel
 // en de sleutel waarmee alles op de telefoon versleuteld wordt: de server ziet alleen onleesbare tekst.
 const BACKUP_URL = 'https://verlocidad-backup.verlocidad.workers.dev';
-const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'sportPick', 'sportChips', 'shopsPick', 'shopsChips', 'culturePick', 'cultureChips', 'foodPick', 'foodChips', 'outPick', 'outChips', 'archPick', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
+const BACKUP_KEYS = ['bookmarks1', 'ovOff', 'sharePick', 'sportPick', 'sportChips', 'shopsPick', 'shopsChips', 'culturePick', 'cultureChips', 'foodPick', 'foodChips', 'outPick', 'outChips', 'archPick', 'voiceName', 'favorites', 'listTab', 'mapKind', 'nearCat', 'parkNoPermit', 'parkPermits', 'pins',
   'moreText', 'recent', 'routes', 'savedRoutes', 'screenOn', 'traffic', 'trailOff2', 'travelMode', 'walks'];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* geen opslag */ } },
 };
+sharePick = (store.get('sharePick') || 'name,addr,geo').split(',').filter(k => SHARE_PARTS[k]);
 const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const shaBytes = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
