@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '602';
+const VERSION = '603';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -928,7 +928,7 @@ function watchPublicBuildings(m) {
 }
 
 // Geheugen sparen: scherpte maximaal 2x en een beperkte voorraad kaarttegels
-const PIXEL_RATIO = Math.min(devicePixelRatio || 1, 2);
+const PIXEL_RATIO = Math.min(devicePixelRatio || 1, 2) * (window.uiScale || 1);
 const SMALL_MAP = { pixelRatio: PIXEL_RATIO, maxTileCacheSize: 30, transformRequest };
 
 const map = new maplibregl.Map({
@@ -3140,7 +3140,7 @@ function decodePois(buf, tx, ty, z = POI_Z, straat = null) {
     while (pos < end) {
       const key = varint();
       if (key >> 3 === 1 && (key & 7) === 2) v = str();
-      else if ((key & 7) === 0) v = varint();
+      else if ((key & 7) === 0) { v = varint(); if (key >> 3 === 6) v = zz(v); }
       else skip(key & 7);
     }
     return v;
@@ -3194,7 +3194,7 @@ function decodePois(buf, tx, ty, z = POI_Z, straat = null) {
       const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (ty + py / extent) / n))) * 180 / Math.PI;
       // Soms staat bij de Nederlandse naam per ongeluk het adres ('Oosterdokskade 143'): dan de gewone naam
       const nl = pr['name:nl'], label = (nl && pr.name && /\D \d+\w?$/.test(nl) && !/\d/.test(pr.name) ? pr.name : nl || pr.name) || '';
-      if (name === 'place') { if (label && PLACE_CLASSES.has(pr.class)) out.places.push({ lon, lat, name: label, cls: pr.class }); }
+      if (name === 'place') { if (label && PLACE_CLASSES.has(pr.class)) out.places.push({ lon, lat, name: label, cls: pr.class, ...(z < POI_Z && { rank: pr.rank || 99, own: pr.name || label, latin: pr['name:latin'], alias: ['nl', 'en', 'fr', 'de'].map(k => pr['name:' + k]).filter(Boolean) }) }); }
       else if (SUB_CAT.has(pr.subclass)) out.pois.push({ lon, lat, cats: SUB_CAT.get(pr.subclass), sub: pr.subclass, name: label });
     }
     pos = end;
@@ -12843,7 +12843,7 @@ function streetOf(m) {
   return '';
 }
 // Auto, nog ver van de volgende actie (Rik, 28 dec: 80 km lang alleen "rechts, Esso"): een pijl rechtdoor, de richting van de borden
-// en de weg waar je op blijft. De richting is die van het laatste bord dat de kaart kent; plaatsen die je al voorbij bent vallen weg.
+// en de weg waar je op blijft. De richting is die van het laatste bord waar je langs kwam, aangevuld met de steden die aan je weg liggen.
 // Geen naam: het wegnummer, anders de straat
 const STAY_FROM = 5000, STAY_TYPES = new Set([7, 8, 17, 22, 23, 24, 25, 37, 38]);
 const towardAll = m => {
@@ -12853,47 +12853,93 @@ const towardAll = m => {
 };
 const stayPlaces = new Map();
 const stayKey = name => name.replace(/[-\s](centre|centrum|zentrum|centro|center)$/i, '');
-// Ben je deze plaats al voorbij? Pas vragen als het bord een eind terug is; weten we het niet, dan blijft hij staan
-function stayPassed(n, name) {
-  const key = stayKey(name);
+const placeKey = name => stayKey(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// De steden langs de weg die voor je ligt, uit de kaart (Rik, 2 jan: 80 km voor Antwerpen stond er "Breda, Haven"). De borden langs een
+// doorgaande weg kent de routedienst niet, alleen die bij een splitsing. Echte borden noemen de volgende stad en een grotere verderop
+const CITY_Z = 8, CITY_AHEAD = 300000, CITY_NEAR = 10000, CITY_RANK = 12;
+const cityTiles = new Map();
+function cityTile(key) {
+  const t = { places: [] };
+  cityTiles.set(key, t);
+  const [x, y] = key.split('/').map(Number);
+  poiTileTpl().then(tpl => mapFetch(tileUrl(tpl, CITY_Z, x, y))).then(res => { if (!res.ok) throw new Error(res.status); return res.arrayBuffer(); })
+    .then(b => { t.places = decodePois(b, x, y, CITY_Z).places.filter(p => p.cls === 'city' || p.cls === 'town'); t.ok = true; })
+    .catch(() => setTimeout(() => cityTiles.delete(key), 60000));
+  return t;
+}
+// Alle steden uit die tegels met hoe ver ze van de route liggen (d) en waar langs de route (at)
+function routeCities(n) {
+  if (n.mode !== 'auto') return [];
+  if (n.cityAt == null || Math.abs(n.along - n.cityAt) > 20000) {
+    n.cityAt = n.along;
+    n.cityKeys = n.cityKeys || new Set();
+    for (let x = n.along; x <= Math.min(n.total, n.along + CITY_AHEAD); x += 5000) n.cityKeys.add(tileAt(...shapeAt(n.shape, n.cum, x), CITY_Z).join('/'));
+  }
+  const tiles = [...n.cityKeys].map(k => cityTiles.get(k) || cityTile(k)), ready = tiles.filter(t => t.ok).length;
+  if (n.cities && n.cityReady === ready) return n.cities;
+  n.cityReady = ready;
+  const pts = [];
+  for (let x = 0; x <= n.total; x += 1000) pts.push([x, shapeAt(n.shape, n.cum, x)]);
+  return n.cities = tiles.flatMap(t => t.places).map(p => {
+    let d = Infinity, at = 0;
+    for (const [x, c] of pts) { const q = dist(c, [p.lon, p.lat]); if (q < d) { d = q; at = x; } }
+    const two = p.own.split(' - '), text = two.length > 1 ? two.find(x => p.alias[0] === x && LANG === 'nl') || two[0] : p.latin || p.own;
+    return { text, d, at, rank: p.cls === 'city' ? p.rank : 99, keys: new Set([p.own, ...two, p.name, ...p.alias].map(placeKey)) };
+  }).sort((a, b) => a.at - b.at);
+}
+// De eerstvolgende stad en de eerste grotere daarna
+function citiesAhead(n, from) {
+  const l = routeCities(n).filter(c => c.rank <= CITY_RANK && c.d < CITY_NEAR && c.at > from + 3000);
+  const far = l.slice(1).find(c => c.rank < l[0].rank) || l[1];
+  return [l[0], far].filter(Boolean);
+}
+// Een naam op een bord: is het een plaats (niet "Haven"), en ligt hij nog voor je? Eerst de kaart, anders een keer de zoekdienst
+function signPlace(n, name) {
+  const key = placeKey(name), own = [name, ...name.split(/[()]/)].map(placeKey).filter(Boolean); // ook "Rijsel (Lille)"
+  const hit = routeCities(n).filter(c => own.some(k => c.keys.has(k))).sort((a, b) => a.d - b.d)[0];
+  if (hit) return hit;
   if (!stayPlaces.has(key)) {
     stayPlaces.set(key, null);
     const f = state.fix;
     // Mislukt: pas na een minuut nog eens, niet bij elke nieuwe positie
-    if (f && navigator.onLine) photonGet(PHOTON, [['q', key], ['lat', f.lat.toFixed(1)], ['lon', f.lon.toFixed(1)], ['limit', '1'],
-      ['osm_tag', 'place:city'], ['osm_tag', 'place:town'], ['osm_tag', 'place:village']])
-      .then(l => { if (l[0]) stayPlaces.set(key, l[0].geometry.coordinates); }).catch(() => setTimeout(() => stayPlaces.delete(key), 60000));
+    if (f && navigator.onLine) photonGet(PHOTON, [['q', stayKey(name)], ['lat', f.lat.toFixed(1)], ['lon', f.lon.toFixed(1)], ['limit', '3'],
+      ['osm_tag', 'place:city'], ['osm_tag', 'place:town']])
+      .then(l => { const x = l.find(x => placeKey(x.properties.name || '') === key && dist(x.geometry.coordinates, [f.lon, f.lat]) < 800000); if (x) stayPlaces.set(key, x.geometry.coordinates); })
+      .catch(() => setTimeout(() => stayPlaces.delete(key), 60000));
+    else stayPlaces.delete(key);
   }
   const p = stayPlaces.get(key);
-  if (!p) return false;
+  if (!p) return null;
   n.stayAt = n.stayAt || {};
   if (n.stayAt[key] == null) {
     let best = Infinity;
     n.shape.forEach((c, i) => { const d = dist(c, p); if (d < best) { best = d; n.stayAt[key] = n.cum[i]; } });
   }
-  return n.stayAt[key] < n.along - 2000;
+  return { at: n.stayAt[key], keys: new Set([key]) };
 }
 function stayInfo(n) {
   const list = n.maneuvers, now = list.findLastIndex(m => n.cum[m.begin_shape_index] <= n.along + 1), cur = list[now];
   if (!cur) return null;
   const names = cur.street_names || cur.begin_street_names || [], refs = roadParts(names);
-  let places = [];
+  // Het laatste bord waar je langs kwam. Het volgende bord hoort hier niet: dat kan nog 80 km weg zijn
+  let sign = [], far = false;
   for (let k = now; k >= 0; k--) {
     const l = towardAll(list[k]);
-    if (l.length) { const far = n.along - n.cum[list[k].begin_shape_index] > 10000; places = l.filter(x => !far || !stayPassed(n, x)); break; }
+    if (l.length) { far = n.along - n.cum[list[k].begin_shape_index] > 10000; sign = l; break; }
     // Verder terug alleen zolang je de weg bleef volgen
     if (!STAY_TYPES.has(list[k].type)) break;
   }
-  // Nog geen naam: het eerstvolgende bord, als je daar ook de weg blijft volgen
-  const next = list.slice(now + 1).find(m => !SKIP_TYPES.has(m.type));
-  if (!places.length && next && STAY_TYPES.has(next.type)) places = towardAll(next);
   // Voorop de naam die het vaakst op de borden van je route staat: naar Lyon niet eerst "Clermont-Ferrand"
-  if (places.length > 1) {
+  if (sign.length > 1) {
     if (!n.signs) { n.signs = {}; for (const m of list) for (const x of new Set(towardAll(m).map(stayKey))) n.signs[x] = (n.signs[x] || 0) + 1; }
     const often = x => n.signs[stayKey(x)] || 0;
-    places = [...places].sort((a, b) => often(b) - often(a));
+    sign = [...sign].sort((a, b) => often(b) - often(a));
   }
-  const text = places.slice(0, 2).join(', ') || (refs[0] && refs[0].text) || streetOf(cur);
+  const places = [], keys = new Set(), add = (text, c) => { if (places.length < 2 && ![...c.keys].some(k => keys.has(k))) { places.push(text); c.keys.forEach(k => keys.add(k)); } };
+  for (const x of sign) { const c = signPlace(n, x); if (c && !(far && c.at < n.along - 2000)) add(x, c); }
+  for (const c of citiesAhead(n, n.along)) add(c.text, c);
+  // Kaart nog niet binnen (geen bereik): het bord zoals het is, maar niet verder dan 10 km erna
+  const text = places.join(', ') || (!far && sign.slice(0, 2).join(', ')) || (refs[0] && refs[0].text) || streetOf(cur);
   return text ? { text, refs, cur } : null;
 }
 // Eén keer "houd rechtdoor aan", als de vorige actie achter je ligt en er niets anders klinkt
@@ -12931,8 +12977,11 @@ function maneuverSub(m) {
     if (list[k].type >= 4 && list[k].type <= 6) {
       if (!soon(list[k])) break;
       const stop = state.nav.legStops && state.nav.legStops[list[k].leg]; text = (stop && stop.name) || ''; break; }
-    text = towardOf(list[k]) || (soon(list[k]) ? streetOf(list[k]) : '');
+    // Ook een bord verderop alleen als het er vlak na komt; anders de steden langs de weg die je dan op gaat
+    if (!soon(list[k])) break;
+    text = towardOf(list[k]) || streetOf(list[k]);
   }
+  if (!text && i >= 0 && all.length) text = citiesAhead(state.nav, state.nav.cum[m.begin_shape_index]).map(c => c.text).join(', ');
   const cross = ((m.sign && m.sign.exit_name_elements) || []).map(e => e.text)[0], { verb } = maneuverInfo(m);
   return { refs, text: text || all.map(r => r.text).join(' / ') || cross || verb[0].toUpperCase() + verb.slice(1), exit };
 }

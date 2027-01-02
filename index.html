@@ -3,6 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<script>
+// Op een breder telefoonscherm alles naar verhouding groter, tot 20% (Rik, 2 jan: op een iPhone 17 is alles net te klein). Het beeld
+// wordt nooit smaller dan 320 punten, de maat waar de app voor getekend is. Niet op tablet of computer, en niet in de simulator
+(() => {
+  const side = Math.min(screen.width, screen.height), k = window === top && side <= 500 ? Math.max(1, Math.min(1.2, side / 320)) : 1;
+  window.uiScale = k;
+  if (k === 1) return;
+  const wide = matchMedia('(orientation: landscape)'), long = Math.max(screen.width, screen.height), meta = document.querySelector('meta[name=viewport]');
+  const set = () => { meta.content = `width=${Math.round((wide.matches ? long : side) / k)},viewport-fit=cover,user-scalable=no`; };
+  set();
+  wide.addEventListener('change', set);
+})();
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -15,7 +28,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
-<link rel="stylesheet" href="style.css?v=602">
+<link rel="stylesheet" href="style.css?v=603">
 </head>
 <body>
 <div id="map"></div>
@@ -248,10 +261,10 @@
 
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="i18n.js?v=602"></script>
-<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=602"><\/script>');</script>
-<script src="stem.js?v=602"></script>
-<script src="app.js?v=602"></script>
-<script src="ov.js?v=602"></script>
+<script src="i18n.js?v=603"></script>
+<script>if (/[?&]sim\b/.test(location.search)) document.write('<script src="simgps.js?v=603"><\/script>');</script>
+<script src="stem.js?v=603"></script>
+<script src="app.js?v=603"></script>
+<script src="ov.js?v=603"></script>
 </body>
 </html>
