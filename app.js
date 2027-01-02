@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '601';
+const VERSION = '602';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -68,6 +68,11 @@ function keepList(memo, key, make) {
 const TT = 'https://verlocidad-backup.verlocidad.workers.dev/tt';
 const JAM_SHOW = 180, JAM_CHANGE = 300, TAIL_M = 1000, TAIL_KMH = 70, TRAFFIC_EVERY = 5 * 60 * 1000;
 // Verkeersinformatie op de kaart staat standaard uit; aanzetten via het kaartmenu (en dat blijft bewaard)
+// Geluid van de app mag naast je muziek klinken (Rik, 2 jan: "Muziek stopt met spelen als ik deze navigatie app open").
+// Zonder dit neemt de iPhone aan dat de app alleen wil klinken. Moet gezet zijn voor het eerste geluid
+const audioMode = type => { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) { /* niet ondersteund */ } };
+const AUDIO_REST = 'ambient';
+audioMode(AUDIO_REST);
 let trafficOn = false;
 try { trafficOn = localStorage.getItem('traffic') === '1'; } catch (e) { /* geen opslag */ }
 const trafficReady = () => true;
@@ -10600,8 +10605,11 @@ function hideJamToast() { clearTimeout(tr.toastTimer); $('jtoast').hidden = true
 // Kort, duidelijk geluid (twee tonen) voor de waarschuwing vlak voor de file
 function beep() {
   try {
-    const ac = tr.beep || (tr.beep = new (window.AudioContext || window.webkitAudioContext)());
-    if (ac.state === 'suspended') ac.resume();
+    const ac = (voice.on && voice.ac) || tr.beep;
+    if (!ac) return;
+    if (ac.state !== 'running') ac.resume().catch(() => {});
+    voiceDuck(true);
+    setTimeout(() => { if (!voice.playing.length) voiceDuck(false); }, 600);
     [0, 0.18].forEach((t, i) => {
       const o = ac.createOscillator(), g = ac.createGain();
       o.frequency.value = i ? 660 : 880;
@@ -10614,11 +10622,16 @@ function beep() {
     });
   } catch (e) { /* geen geluid */ }
 }
-// Het geluid mag pas na een tik van jezelf (iOS): bij de eerste tik alvast klaarzetten
-document.addEventListener('pointerdown', () => {
-  if (tr.beep) return;
-  try { tr.beep = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* geen geluid */ }
-}, { once: true });
+// Het geluid mag pas na een tik van jezelf (iOS). Alleen klaarzetten als de piep er echt kan komen: spraak uit, met de
+// auto op weg en verkeersinformatie aan. Dus nooit al bij het openen van de app
+function beepReady() {
+  if (tr.beep || voice.on || !trafficOn || !trafficMode()) return;
+  try {
+    tr.beep = new (window.AudioContext || window.webkitAudioContext)();
+    if (tr.beep.state !== 'running') tr.beep.resume().catch(() => {});
+  } catch (e) { /* geen geluid */ }
+}
+document.addEventListener('touchend', () => { if (state.nav) beepReady(); }, true);
 
 function trafficTick(n) {
   if (!trafficReady() || n.mode !== 'auto') { $('injam').hidden = true; return; }
@@ -13126,6 +13139,7 @@ voice.name = 'roos';
 try { const v = localStorage.getItem('voiceName'); if (VOICES.some(x => x[0] === v)) voice.name = v; } catch (e) { /* geen opslag */ }
 // Geluid mag pas na een tik van jezelf (iOS): de klankkast bij een tik aanmaken en wekken
 function voiceWake() {
+  if (!voice.on) return; // spraak uit: helemaal geen geluid aanmaken
   try {
     if (!voice.ac) voice.ac = new (window.AudioContext || window.webkitAudioContext)();
     if (voice.ac.state !== 'running') voice.ac.resume().catch(() => {});
@@ -13148,7 +13162,7 @@ function voiceElReady() {
   voice.el.play().catch(() => {}).finally(() => voiceDuck(false));
 }
 function voiceFresh() {
-  if (!voice.on) return;
+  if (!voice.on) { beepReady(); return; }
   voiceElReady();
   voiceStop();
   try {
@@ -13171,8 +13185,7 @@ let duckT = 0;
 function voiceDuck(on) {
   clearTimeout(duckT);
   if (vtest.mic) return; // de microfoon staat open (zie vlisten)
-  const set = type => { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) { /* niet ondersteund */ } };
-  if (on) set('transient'); else duckT = setTimeout(() => set('auto'), 1200);
+  if (on) audioMode('transient'); else duckT = setTimeout(() => audioMode(AUDIO_REST), 1200);
 }
 // Komt er nog geluid uit de klankkast? iOS zegt soms "running" terwijl zijn klok stilstaat
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -13907,7 +13920,6 @@ function vbeep(...tones) {
     });
   } catch (e) { /* geen geluid */ }
 }
-const vmicSession = type => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) { /* niet ondersteund */ } };
 function vmicButton(on) {
   const b = $('voicebad');
   clearTimeout(vtest.doneT);
@@ -13938,7 +13950,7 @@ function vlisten(entry) {
     clearTimeout(timer);
     clearTimeout(maxT);
     if (stream) stream.getTracks().forEach(x => x.stop());
-    vmicSession('auto');
+    audioMode(AUDIO_REST);
     vmicButton(false);
     if (msg) toast(msg, 4000);
     voice.freshAt = 0; // bij de eerstvolgende tik sowieso een verse
@@ -13980,7 +13992,7 @@ function vlisten(entry) {
   };
   const record = async () => {
     wait(VMIC_START);
-    vmicSession('play-and-record');
+    audioMode('play-and-record');
     try {
       const st = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (over) { st.getTracks().forEach(x => x.stop()); return; }
@@ -14009,6 +14021,8 @@ function vlisten(entry) {
     ready();
   };
   if (noText) { record(); return; }
+  // Inspreken: de iPhone kiest zelf, in de ruststand mag de microfoon niet
+  audioMode('auto');
   const s = sr = new SR();
   s.lang = LOCALE;
   s.interimResults = true;
