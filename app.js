@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '593';
+const VERSION = '594';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -1785,6 +1785,32 @@ function addRouteEnds(m) {
   drawRouteEnds();
 }
 
+// De ruitjes van de favorieten. De tik en de naam zitten in een onzichtbaar knopje erboven (favMark)
+function addFavLayer(m) {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 72;
+  g.scale(3, 3);
+  g.translate(12, 12);
+  g.rotate(Math.PI / 4);
+  const box = (half, round, color) => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(half, 0);
+    for (const [x, y, u, v] of [[half, half, -half, half], [-half, half, -half, -half], [-half, -half, half, -half], [half, -half, half, 0]]) g.arcTo(x, y, u, v, round);
+    g.fill();
+  };
+  g.shadowColor = 'rgba(0,0,0,.45)';
+  g.shadowBlur = 9;
+  box(6, 2, '#ffffff');
+  g.shadowColor = 'transparent';
+  box(4.5, 1, '#8E4EC6');
+  if (m.hasImage('favdot')) m.removeImage('favdot');
+  m.addImage('favdot', g.getImageData(0, 0, 72, 72), { pixelRatio: 3 });
+  m.addSource('favs', { type: 'geojson', data: EMPTY_FC });
+  m.addLayer({ id: 'favs', type: 'symbol', source: 'favs', layout: { 'icon-image': 'favdot', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  drawFavs();
+}
+
 let endsFor = null, endsLeg = -1;
 function drawRouteEnds() {
   const src = map.getSource('route-ends');
@@ -1801,7 +1827,8 @@ function drawRouteEnds() {
 
 // De bolletjes (begin, tussenstops, eind) altijd bovenop de kaart: een laag die later
 // bovenop komt (verkeer, wandelroutes) schuift eronder
-const DOT_LAYERS = ['route-ends', 'concept-ends', 'pends', 'pts'];
+// De ruitjes van de favorieten liggen daar weer onder: van een stip van de route zie je zo altijd het geheel
+const DOT_LAYERS = ['favs', 'ov-dots', 'ov-changes', 'route-ends', 'concept-ends', 'pends', 'pts'];
 {
   const add = map.addLayer.bind(map);
   map.addLayer = (layer, before) => {
@@ -1815,7 +1842,7 @@ map.on('style.load', () => {
   addZoneLayers(map);
   // De lege kaart tijdens het opstarten heeft geen lettertypes; dan nog geen namen
   if (map.getStyle().glyphs) addStationLayers(map);
-  addRouteLayers(map, routeCoords); addPlanLayers(map); addJamLayer(map, 8); addRouteEnds(map); addConceptLayers(map);
+  addRouteLayers(map, routeCoords); addPlanLayers(map); addJamLayer(map, 8); addFavLayer(map); addRouteEnds(map); addConceptLayers(map);
   addPlanEnds(map);
   addWalkLayer(map);
   addTrafficLayers(map);
@@ -5870,7 +5897,7 @@ function fuel(nav) {
   return l;
 }
 
-// Plek voor het tijdlabel: zo ver mogelijk van de andere routes, maar niet op een ander label
+// Plek voor het tijdlabel: zo ver mogelijk van de andere routes, maar niet op een ander label of op een stip (vertrek, tussenstop, bestemming)
 function labelPoint(route, others, taken) {
   const step = r => Math.max(1, Math.floor(r.shape.length / 80));
   const pts = others.flatMap(r => r.shape.filter((_, i) => i % step(r) === 0));
@@ -5881,8 +5908,10 @@ function labelPoint(route, others, taken) {
   const pad = planPadding(), w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
   const inside = cands.filter(c => c.px.x > 72 && c.px.x < w - 72 && c.px.y > pad.top && c.px.y < h - pad.bottom + 30);
   const pool = inside.length ? inside : cands;
-  const free = pool.find(c => !taken.some(t => Math.abs(t.x - c.px.x) < 130 && Math.abs(t.y - c.px.y) < 28));
-  return (free || pool[0]).p;
+  const free = pool.filter(c => !taken.some(t => Math.abs(t.x - c.px.x) < 130 && Math.abs(t.y - c.px.y) < 28));
+  const dots = [route, ...others].flatMap(r => [r.shape[0], ...(r.legs || []).map(l => r.shape[l.endIdx]), r.shape.at(-1)]).filter(Boolean).map(q => map.project(q));
+  const clear = free.find(c => !dots.some(t => Math.abs(t.x - c.px.x) < 62 && Math.abs(t.y - c.px.y) < 28));
+  return (clear || free[0] || pool[0]).p;
 }
 
 let previewTags = [];
@@ -5978,6 +6007,52 @@ function planPadding() {
   return { top: top + 30, bottom: Math.max(120, h - card.top + (ovOn ? 22 : 64)), left: 40, right: 40 };
 }
 
+// De stippen die achter een ronde knop of de planner zouden vallen (cam: zoals de kaart dan staat; zonder: zoals hij nu staat)
+function hiddenDots(pts, cam) {
+  const el = map.getContainer(), w = el.clientWidth, h = el.clientHeight, at = p => maplibregl.MercatorCoordinate.fromLngLat(p), R = 13;
+  const mid = cam && at(cam.center), size = cam && 512 * 2 ** cam.zoom;
+  const px = p => { if (!cam) return map.project(p); const m = at(p); return { x: w / 2 + (m.x - mid.x) * size, y: h / 2 + (m.y - mid.y) * size }; };
+  const boxes = [...document.querySelectorAll('.pfloats .pfl, #mapset, #overview')].map(b => b.getBoundingClientRect()).filter(b => b.width);
+  return pts.map(p => px([p.lon, p.lat])).some(q => boxes.some(b => q.x > b.left - R && q.x < b.right + R && q.y > b.top - R && q.y < b.bottom + R));
+}
+// Alle routes in beeld boven de planner, zo groot mogelijk, maar met elke stip helemaal zichtbaar (Rik, 2 jan):
+// valt er een achter een ronde knop, dan blijft de strook rechts of onderaan vrij
+function planFit(d) {
+  const all = (d.routes || []).flatMap(r => r.shape);
+  if (d.ov) all.push(...ovCoords());
+  if (!all.length) all.push(...(d.coords.length ? d.coords : d.pts.map(p => [p.lon, p.lat])));
+  if (!all.length) return false;
+  d.fitted = true;
+  const b = all.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(all[0], all[0]));
+  map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+  const look = padding => { const cam = map.cameraForBounds(b, { padding, maxZoom: 16, bearing: 0 }); return { padding, zoom: cam ? cam.zoom : 0, ok: !!cam && !hiddenDots(d.pts, cam) }; };
+  let best = look(planPadding());
+  if (!best.ok) {
+    const box = $('overview').querySelector('.pfloats').getBoundingClientRect(), { padding } = best, w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
+    const other = [{ ...padding, right: Math.min(w * 0.4, w - box.left + 16) }, { ...padding, bottom: Math.min(h - padding.top - 60, h - box.top + 16) }].map(look).filter(o => o.ok);
+    if (other.length) best = other.sort((x, y) => y.zoom - x.zoom)[0];
+  }
+  map.fitBounds(b, { padding: best.padding, duration: 700, maxZoom: 16, bearing: 0, pitch: 0 });
+  return true;
+}
+// Wordt de planner daarna hoger (parkeren, een waarschuwing) en schuift hij over een stip, dan past de kaart zich aan.
+// Niet als je de kaart zelf hebt verschoven.
+let planCheck = 0;
+map.on('movestart', e => { if (e.originalEvent && previewData && planning()) previewData.moved = true; });
+new ResizeObserver(() => {
+  clearTimeout(planCheck);
+  planCheck = setTimeout(() => {
+    const d = previewData, o = $('overview');
+    if (!d || !d.fitted || d.moved || !(d.routes || []).length || !planning() || msmap || trailView || o.hidden || o.classList.contains('peek')) return;
+    if (map.isMoving()) { map.once('moveend', () => planRefit(d)); return; }
+    planRefit(d);
+  }, 200);
+}).observe($('overview'));
+function planRefit(d) {
+  if (previewData !== d || d.moved || !planning() || !hiddenDots(d.pts)) return;
+  if (planFit(d)) map.once('moveend', () => { if (previewData === d && planning()) { drawAltTags(); drawParkTag(); } });
+}
+
 function drawPreview() {
   if (!previewData || !map.getSource('proute')) return;
   const d = previewData, { coords, pts, routes, sel } = d;
@@ -5992,17 +6067,7 @@ function drawPreview() {
   // Eén keer inzoomen op nieuwe routes; daarna blijft de kaart waar jij hem neerzet
   // Eén punt zonder route (Vanaf, Vertrekpunt): de kaart blijft precies staan
   if (!d.fitted && !(routes || []).length && !coords.length && pts.length === 1) d.fitted = true;
-  if (!d.fitted) {
-    const all = (routes || []).flatMap(r => r.shape);
-    if (d.ov) all.push(...ovCoords());
-    if (!all.length) all.push(...(coords.length ? coords : pts.map(p => [p.lon, p.lat])));
-    if (all.length) {
-      d.fitted = true;
-      const b = all.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(all[0], all[0]));
-      map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 } });
-      map.fitBounds(b, { padding: planPadding(), duration: 700, maxZoom: 16, bearing: 0, pitch: 0 });
-    }
-  }
+  if (!d.fitted) planFit(d);
   // De labels pas als de kaart stilstaat, anders staan ze op de verkeerde plek
   const tags = () => { if (previewData === d && planning()) { drawAltTags(); drawParkTag(); } };
   if (map.isMoving()) map.once('moveend', tags); else tags();
@@ -8934,6 +8999,7 @@ drawFavs = () => {
   const now = new Map(favPlaces().map(f => [favKey(f) + '|' + (f.label || ''), f]));
   for (const [k, m] of favMarks) if (!now.has(k)) { m.remove(); favMarks.delete(k); }
   for (const [k, f] of now) if (!favMarks.has(k)) favMarks.set(k, favMark(f));
+  map.getSource('favs')?.setData({ type: 'FeatureCollection', features: [...now.values()].map(f => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [f.lon, f.lat] } })) });
 };
 // Plaats pin: een favoriet met een eigen naam
 async function addPin(p, label) {
