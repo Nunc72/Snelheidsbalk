@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '600';
+const VERSION = '601';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -5964,6 +5964,21 @@ function showOverview(note) {
   if (!stops.length) stops.push(null);
   renderStops();
   computePreview(note);
+  nameStops();
+}
+// Plekken zonder naam, bijvoorbeeld uit een gedeelde route met alleen coordinaten: het adres erbij, anders staan er onderweg alleen
+// cijfers (Rik, 2 jan). Een voor een. De lopende route gebruikt dezelfde plek, dus die krijgt de naam ook
+let namingStops = false;
+async function nameStops() {
+  if (namingStops || savedPick || !navigator.onLine) return;
+  namingStops = true;
+  for (const p of stops.filter(s => s && !s.here && s.lat != null && !s.naming && s.name === coordText(s))) {
+    const old = p.name, name = await placeName(p.lat, p.lon, 200);
+    if (p.name !== old || name === old) continue;
+    p.name = name;
+    if (planning() && stops.includes(p)) renderStops();
+  }
+  namingStops = false;
 }
 
 // Geschat brandstofverbruik (liter): per stuk route de gemiddelde snelheid, met het
@@ -12896,12 +12911,17 @@ function maneuverSub(m) {
   const all = roadParts([...names, ...branch]), here = (roadKey || '').split('|');
   const refs = all.filter(r => !here.includes(r.text) || !all.some(x => (exit || x.rank === r.rank) && !here.includes(x.text)));
   let text = towardOf(to) || (to !== m ? streetOf(to) : '') || said || streetOf(m);
-  // Een pad zonder naam, of een weg met alleen een nummer: waar je daarna naartoe gaat. Anders het nummer zelf
+  // Een pad zonder naam, of een weg met alleen een nummer: waar je daarna naartoe gaat. Een straat of je stop alleen als die er vlak
+  // na komt (Rik, 2 jan: "over 3,7 km links, TotalEnergies", terwijl dat zijn stop over 40 minuten was). Anders het nummer zelf
+  const soon = x => state.nav.cum[x.begin_shape_index] - state.nav.cum[m.begin_shape_index] < 2000;
   for (let k = i + 1; !text && i >= 0 && k < list.length; k++) {
-    if (list[k].type >= 4 && list[k].type <= 6) { const stop = state.nav.legStops && state.nav.legStops[list[k].leg]; text = (stop && stop.name) || ''; break; }
-    text = towardOf(list[k]) || streetOf(list[k]);
+    if (list[k].type >= 4 && list[k].type <= 6) {
+      if (!soon(list[k])) break;
+      const stop = state.nav.legStops && state.nav.legStops[list[k].leg]; text = (stop && stop.name) || ''; break; }
+    text = towardOf(list[k]) || (soon(list[k]) ? streetOf(list[k]) : '');
   }
-  return { refs, text: text || roadParts([...names, ...branch]).map(r => r.text).join(' / '), exit };
+  const cross = ((m.sign && m.sign.exit_name_elements) || []).map(e => e.text)[0], { verb } = maneuverInfo(m);
+  return { refs, text: text || all.map(r => r.text).join(' / ') || cross || verb[0].toUpperCase() + verb.slice(1), exit };
 }
 
 // Standaard korte instructies (pijl en afstand); 'Meer tekst' in het menu geeft de hele zin
