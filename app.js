@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '595';
+const VERSION = '596';
 // Onderin het beginscherm, zodat je ziet of de nieuwste versie geladen is
 document.getElementById('ver').textContent = 'v' + VERSION;
 const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -8473,7 +8473,7 @@ function spotIn(text) {
     || new RegExp(`^(\\(?)${deg(1)}([NS])?\\s*[,;\\s]\\s*${deg(1)}([EWO])?\\)?$`, 'i').exec(v);
   if (m) {
     const west = /w/i.test(m[5] || '') || (/o/i.test(m[5] || '') && !['nl', 'de', 'en'].includes(LANG));
-    return ok(/s/i.test(m[3] || '') ? -Math.abs(m[2]) : +m[2], west ? -Math.abs(m[4]) : +m[4], v.slice(0, m.index));
+    return ok(/s/i.test(m[3] || '') ? -Math.abs(m[2]) : +m[2], west ? -Math.abs(m[4]) : +m[4], m[1] === '(' ? v.slice(0, m.index).replace(/(^|[\s,;])geo\s*$/i, '') : v.slice(0, m.index));
   }
   // Met een komma als decimaalteken
   m = /^\(?(-?\d{1,2}),(\d{2,})\s*[;\s]\s*(-?\d{1,3}),(\d{2,})\)?$/.exec(v);
@@ -8579,12 +8579,15 @@ function spotLines(p, a) {
   if (place) return [[title, same(title, town) ? '' : city, same(title, land) ? '' : end].filter(Boolean).join(', ')];
   return [same(title, street) ? '' : title, [street, city, end].filter(Boolean).join(', ')].filter(Boolean);
 }
-const spotText = (p, a) => [...spotLines(p, a), coordText(p), plusCode(p.lat, p.lon), 'geo:' + coordText(p).replace(' ', '')].join('\n');
+const geoText = p => `geo (${coordText(p)})`, plusText = p => plusCode(p.lat, p.lon);
+const spotText = (p, a) => [...spotLines(p, a), geoText(p), plusText(p)].join('\n');
+// Een route (Rik, 2 jan): elk adres op een eigen regel, met erachter de coordinaten of de plus code, wat je kiest
+const stopText = code => (p, a) => [...spotLines(p, a), code(p)].join(', ');
 // De adressen erbij; duurt het te lang, dan zonder: het deelmenu mag alleen vlak na de tik open
-async function sharePlaces(list) {
+async function sharePlaces(list, show = spotText) {
   const late = new Promise(r => setTimeout(r, 2500, null));
   const found = await Promise.all(list.map(p => Promise.race([Promise.all([addressOf(p), p.naming]).then(x => x[0], () => null), late])));
-  shareText(list.map((p, i) => spotText(p, found[i])).join('\n\n'));
+  shareText(list.map((p, i) => show(p, found[i])).join('\n'));
 }
 const sharePlace = p => sharePlaces([p]);
 // Vanuit de planner: de bestemming, de route als tekst (alle adressen onder elkaar), of de route als GPX: de open standaard voor
@@ -8794,7 +8797,8 @@ $('pshare').addEventListener('click', e => {
   };
   if (d) row('ti-map-pin', 'Bestemming', withoutPostcode(d.name), () => sharePlace(d));
   const names = list.map(p => p.name.split(', ')[0]).join(' → ');
-  row('ti-route', 'Route', names, () => sharePlaces(list));
+  row('ti-route', 'Route (geo)', names, () => sharePlaces(list, stopText(geoText)));
+  row('ti-route', 'Route (plus code)', names, () => sharePlaces(list, stopText(plusText)));
   row('ti-file-export', 'Route (GPX)', names, () => shareGpx(list));
   body.append(ul);
 });
